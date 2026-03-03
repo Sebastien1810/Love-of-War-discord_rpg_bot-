@@ -1,0 +1,16 @@
+{
+  "name": "discord-rpg-bot",
+  "version": "1.0.0",
+  "description": "Discord RPG Bot with classes, combat, inventory and trading",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "deploy": "node deploy-commands.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.14.1",
+    "pg": "^8.11.3",
+    "dotenv": "^16.4.1"
+  }
+}

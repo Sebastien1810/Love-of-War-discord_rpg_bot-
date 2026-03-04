@@ -1,115 +1,88 @@
-# ⚔️ Discord RPG Bot
+# ⚔️ Love of War — Discord RPG Bot
 
-Bot RPG complet pour Discord avec classes, combat, inventaire et échanges entre joueurs.
+> **Combattez, évoluez, dominez.** / **Fight, evolve, dominate.**
 
-## Commandes
+Un RPG complet sur Discord — affrontez des monstres, collectez des équipements légendaires et prouvez que vous êtes le meilleur joueur du monde.
 
-| Commande | Description |
-|----------|-------------|
-| `/start` | Créer son personnage et choisir une classe |
-| `/profile [@joueur]` | Voir sa fiche de personnage (ou celle d'un autre) |
-| `/attack` | Attaquer un monstre (5x/heure) |
-| `/monsters` | Liste des monstres disponibles |
-| `/inventory` | Voir ses objets |
-| `/equip <id>` | Équiper un objet |
-| `/trade @joueur <ton_id> <leur_id>` | Proposer un échange |
-| `/daily` | Récompense quotidienne |
-| `/top` | Classement du serveur |
-| `/help` | Guide des commandes |
-
-## Classes
-
-- ⚔️ **Guerrier** — HP élevés, défense solide
-- 🔮 **Mage** — ATK très haute, HP faibles, DPS maximum
-- 🏹 **Archer** — Équilibré, 20% de chance de coup critique
+_A complete RPG on Discord — battle monsters, collect legendary gear and prove you're the best player in the world._
 
 ---
 
-## 🚀 Installation
+## 🌍 Français
 
-### 1. Prérequis
-- [Node.js](https://nodejs.org/) v18+
-- Une base de données PostgreSQL
-- Un bot Discord (voir étape 2)
+### ✨ Fonctionnalités
 
-### 2. Créer le bot Discord
-1. Aller sur [discord.com/developers/applications](https://discord.com/developers/applications)
-2. Cliquer **New Application** → donner un nom
-3. Onglet **Bot** → **Reset Token** → copier le token
-4. Activer **Server Members Intent** et **Message Content Intent**
-5. Onglet **OAuth2 → URL Generator** → cocher `bot` + `applications.commands`
-6. Permissions : **Send Messages**, **Use Slash Commands**, **Embed Links**, **Read Message History**
-7. Copier l'URL générée et inviter le bot sur votre serveur
+- ⚔️ **Combat** — Affrontez des monstres dans 5 zones différentes (Forêt, Ruines, Mines, Château, Dragon)
+- 🎒 **Inventaire** — Collectez et équipez des objets avec 4 raretés : Commun, Rare, Épique, Légendaire
+- 🧙 **3 Classes** — Guerrier, Mage, Archer — chacun avec ses propres compétences
+- 📈 **Progression** — Montez en niveau, améliorez vos stats, débloquez de nouvelles zones
+- 🏆 **Classement** — Comparez-vous aux meilleurs joueurs du monde entier
+- 💰 **Économie** — Gagnez de l'or, soignez-vous, échangez avec d'autres joueurs
+- 🎁 **Récompenses quotidiennes** — Connectez-vous chaque jour pour des bonus
 
-### 3. Configurer le projet
-```bash
-# Cloner / dézipper le projet
-cd discord-rpg-bot
+### 📋 Commandes
 
-# Installer les dépendances
-npm install
+| Commande      | Description                   |
+| ------------- | ----------------------------- |
+| `/start`      | Créer votre personnage        |
+| `/attack`     | Partir au combat              |
+| `/profile`    | Voir votre profil             |
+| `/inventory`  | Gérer votre inventaire        |
+| `/daily`      | Récompense quotidienne        |
+| `/heal`       | Se soigner avec de l'or       |
+| `/rest`       | Récupérer des HP gratuitement |
+| `/top`        | Classement mondial            |
+| `/reset`      | Recommencer à zéro            |
+| `/setcountry` | Changer de pays               |
+| `/help`       | Aide complète                 |
 
-# Copier le fichier d'environnement
-cp .env.example .env
-```
+### 🚀 Ajouter le bot
 
-Éditer `.env` :
-```env
-DISCORD_TOKEN=votre_token_ici
-CLIENT_ID=id_de_votre_application_discord
-DATABASE_URL=postgresql://user:password@host:5432/nom_db
-ATTACKS_PER_HOUR=5
-```
-
-> **CLIENT_ID** : se trouve sur la page OAuth2 de votre application Discord.
-
-### 4. Enregistrer les commandes slash
-```bash
-npm run deploy
-```
-
-### 5. Lancer le bot
-```bash
-npm start
-```
+[👉 Cliquez ici pour inviter Love of War sur votre serveur](#)
 
 ---
 
-## ☁️ Déploiement sur Railway (recommandé, gratuit)
+## 🌍 English
 
-1. Créer un compte sur [railway.app](https://railway.app)
-2. **New Project** → **Deploy from GitHub repo** (ou upload ZIP)
-3. Ajouter un service **PostgreSQL** dans le projet
-4. Dans les variables d'environnement du bot, ajouter :
-   - `DISCORD_TOKEN`
-   - `CLIENT_ID`
-   - `DATABASE_URL` (copier depuis le service PostgreSQL de Railway)
-   - `NODE_ENV=production`
-   - `ATTACKS_PER_HOUR=5`
-5. Railway lance automatiquement `npm start`
+### ✨ Features
+
+- ⚔️ **Combat** — Battle monsters across 5 unique zones (Forest, Ruins, Mines, Castle, Dragon Lair)
+- 🎒 **Inventory** — Collect and equip items with 4 rarities: Common, Rare, Epic, Legendary
+- 🧙 **3 Classes** — Warrior, Mage, Archer — each with unique skills
+- 📈 **Progression** — Level up, boost your stats, unlock new zones
+- 🏆 **Leaderboard** — Compete against the best players worldwide
+- 💰 **Economy** — Earn gold, heal yourself, trade with other players
+- 🎁 **Daily Rewards** — Log in every day for bonuses
+
+### 📋 Commands
+
+| Command       | Description           |
+| ------------- | --------------------- |
+| `/start`      | Create your character |
+| `/attack`     | Go into battle        |
+| `/profile`    | View your profile     |
+| `/inventory`  | Manage your inventory |
+| `/daily`      | Claim daily reward    |
+| `/heal`       | Heal with gold        |
+| `/rest`       | Recover HP for free   |
+| `/top`        | World leaderboard     |
+| `/reset`      | Start over            |
+| `/setcountry` | Change your country   |
+| `/help`       | Full help guide       |
+
+### 🚀 Add the Bot
+
+[👉 Click here to invite Love of War to your server](#)
 
 ---
 
-## 🔧 Structure du projet
+## 🛠️ Tech Stack
 
-```
-discord-rpg-bot/
-├── index.js              # Point d'entrée principal
-├── deploy-commands.js    # Script d'enregistrement des commandes
-├── package.json
-├── .env.example
-├── commands/
-│   ├── start.js          # Création de personnage
-│   ├── profile.js        # Fiche personnage
-│   ├── attack.js         # Système de combat
-│   ├── inventory.js      # Inventaire
-│   ├── equip.js          # Équipement
-│   ├── trade.js          # Échanges multijoueur
-│   ├── monsters.js       # Bestiaire
-│   ├── daily.js          # Récompense quotidienne
-│   ├── top.js            # Classement
-│   └── help.js           # Aide
-└── utils/
-    ├── database.js        # Connexion PostgreSQL + schéma
-    └── game.js            # Formules, constantes, helpers
-```
+- **Runtime** — Node.js
+- **Framework** — Discord.js v14
+- **Database** — PostgreSQL (Neon)
+- **Hosting** — Railway
+
+---
+
+_Made with ❤️ by Sebastien1810 · Developed with the help of [Claude (Anthropic)](https://claude.ai) as a development assistant._

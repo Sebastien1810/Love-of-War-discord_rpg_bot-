@@ -12,46 +12,84 @@ export const pool = new Pool({
       : false,
 });
 
+// ─── ROLL STATS AU DROP ────────────────────────────────────────────────────────
+const ROLL_RANGES = {
+  common: { min: 0.7, max: 1.0 },
+  rare: { min: 0.8, max: 1.2 },
+  epic: { min: 0.9, max: 1.4 },
+  legendary: { min: 1.0, max: 1.8 },
+};
+
+export function rollItemStats(item) {
+  const range = ROLL_RANGES[item.rarity] || ROLL_RANGES.common;
+  const mult = range.min + Math.random() * (range.max - range.min);
+  return {
+    rolled_atk:
+      item.atk_bonus > 0 ? Math.max(1, Math.round(item.atk_bonus * mult)) : 0,
+    rolled_def:
+      item.def_bonus > 0 ? Math.max(1, Math.round(item.def_bonus * mult)) : 0,
+    rolled_hp:
+      item.hp_bonus > 0 ? Math.max(1, Math.round(item.hp_bonus * mult)) : 0,
+    rolled_effect_val:
+      item.effect_1_val > 0
+        ? Math.max(1, Math.round(item.effect_1_val * mult))
+        : null,
+  };
+}
+
 export async function initDatabase() {
   const client = await pool.connect();
   try {
     await client.query(`
       CREATE TABLE IF NOT EXISTS players (
-        user_id       TEXT PRIMARY KEY,
-        username      TEXT NOT NULL,
-        class         TEXT NOT NULL DEFAULT 'warrior',
-        level         INTEGER NOT NULL DEFAULT 1,
-        xp            INTEGER NOT NULL DEFAULT 0,
-        xp_next       INTEGER NOT NULL DEFAULT 100,
-        hp            INTEGER NOT NULL DEFAULT 100,
-        max_hp        INTEGER NOT NULL DEFAULT 100,
-        atk           INTEGER NOT NULL DEFAULT 15,
-        def           INTEGER NOT NULL DEFAULT 5,
-        gold          INTEGER NOT NULL DEFAULT 0,
-        monsters_killed INTEGER NOT NULL DEFAULT 0,
-        attacks_used  INTEGER NOT NULL DEFAULT 0,
-        last_attack_reset TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        equipped_weapon   INTEGER DEFAULT NULL,
-        equipped_armor    INTEGER DEFAULT NULL,
-        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        user_id             TEXT PRIMARY KEY,
+        username            TEXT NOT NULL,
+        class               TEXT NOT NULL DEFAULT 'warrior',
+        level               INTEGER NOT NULL DEFAULT 1,
+        xp                  INTEGER NOT NULL DEFAULT 0,
+        xp_next             INTEGER NOT NULL DEFAULT 100,
+        hp                  INTEGER NOT NULL DEFAULT 100,
+        max_hp              INTEGER NOT NULL DEFAULT 100,
+        atk                 INTEGER NOT NULL DEFAULT 15,
+        def                 INTEGER NOT NULL DEFAULT 5,
+        gold                INTEGER NOT NULL DEFAULT 0,
+        monsters_killed     INTEGER NOT NULL DEFAULT 0,
+        attacks_used        INTEGER NOT NULL DEFAULT 0,
+        last_attack_reset   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        equipped_weapon     INTEGER DEFAULT NULL,
+        equipped_armor      INTEGER DEFAULT NULL,
+        equipped_accessory  INTEGER DEFAULT NULL,
+        country             TEXT DEFAULT NULL,
+        created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
       CREATE TABLE IF NOT EXISTS items (
-        id          SERIAL PRIMARY KEY,
-        name        TEXT NOT NULL,
-        type        TEXT NOT NULL CHECK (type IN ('weapon','armor','accessory')),
-        rarity      TEXT NOT NULL DEFAULT 'common' CHECK (rarity IN ('common','rare','epic','legendary')),
-        atk_bonus   INTEGER NOT NULL DEFAULT 0,
-        def_bonus   INTEGER NOT NULL DEFAULT 0,
-        hp_bonus    INTEGER NOT NULL DEFAULT 0,
-        description TEXT
+        id            SERIAL PRIMARY KEY,
+        name          TEXT NOT NULL,
+        type          TEXT NOT NULL CHECK (type IN ('weapon','armor','accessory')),
+        rarity        TEXT NOT NULL DEFAULT 'common' CHECK (rarity IN ('common','rare','epic','legendary')),
+        atk_bonus     INTEGER NOT NULL DEFAULT 0,
+        def_bonus     INTEGER NOT NULL DEFAULT 0,
+        hp_bonus      INTEGER NOT NULL DEFAULT 0,
+        effect_1      TEXT DEFAULT NULL,
+        effect_1_val  INTEGER DEFAULT NULL,
+        effect_2      TEXT DEFAULT NULL,
+        effect_2_val  INTEGER DEFAULT NULL,
+        effect_3      TEXT DEFAULT NULL,
+        effect_3_val  INTEGER DEFAULT NULL,
+        zone_min      TEXT DEFAULT NULL,
+        description   TEXT
       );
 
       CREATE TABLE IF NOT EXISTS inventory (
-        id        SERIAL PRIMARY KEY,
-        user_id   TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
-        item_id   INTEGER NOT NULL REFERENCES items(id),
-        obtained_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        id                SERIAL PRIMARY KEY,
+        user_id           TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+        item_id           INTEGER NOT NULL REFERENCES items(id),
+        rolled_atk        INTEGER NOT NULL DEFAULT 0,
+        rolled_def        INTEGER NOT NULL DEFAULT 0,
+        rolled_hp         INTEGER NOT NULL DEFAULT 0,
+        rolled_effect_val INTEGER DEFAULT NULL,
+        obtained_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
       CREATE TABLE IF NOT EXISTS trade_offers (
@@ -66,63 +104,114 @@ export async function initDatabase() {
       );
 
       CREATE TABLE IF NOT EXISTS monsters (
-        id      SERIAL PRIMARY KEY,
-        name    TEXT NOT NULL,
-        emoji   TEXT NOT NULL DEFAULT '👾',
-        min_level INTEGER NOT NULL DEFAULT 1,
-        hp      INTEGER NOT NULL,
-        atk     INTEGER NOT NULL,
-        def     INTEGER NOT NULL,
-        xp_reward INTEGER NOT NULL,
-        gold_min  INTEGER NOT NULL DEFAULT 5,
-        gold_max  INTEGER NOT NULL DEFAULT 20,
-        loot_chance REAL NOT NULL DEFAULT 0.25,
-        image_url   TEXT DEFAULT NULL
+        id              SERIAL PRIMARY KEY,
+        name            TEXT NOT NULL,
+        emoji           TEXT NOT NULL DEFAULT '👾',
+        zone_key        TEXT NOT NULL DEFAULT 'forest',
+        min_level       INTEGER NOT NULL DEFAULT 1,
+        hp              INTEGER NOT NULL,
+        atk             INTEGER NOT NULL,
+        def             INTEGER NOT NULL,
+        xp_reward       INTEGER NOT NULL,
+        gold_min        INTEGER NOT NULL DEFAULT 5,
+        gold_max        INTEGER NOT NULL DEFAULT 20,
+        loot_chance     REAL NOT NULL DEFAULT 0.25,
+        trait           TEXT NOT NULL DEFAULT 'none',
+        skill_name      TEXT DEFAULT NULL,
+        skill_emoji     TEXT DEFAULT NULL,
+        skill_dmg_mult  REAL DEFAULT NULL,
+        skill_cooldown  INTEGER DEFAULT NULL
       );
     `);
 
-    // Seed items if empty
-    const { rows: itemCount } = await client.query(
-      "SELECT COUNT(*) FROM items",
-    );
-    if (parseInt(itemCount[0].count) === 0) {
+    const { rows: ic } = await client.query("SELECT COUNT(*) FROM items");
+    if (parseInt(ic[0].count) === 0) {
       await client.query(`
-        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, description) VALUES
-        ('Epee rouillée', 'weapon', 'common', 3, 0, 0, 'Une vieille epee.'),
-        ('Dague effilee', 'weapon', 'common', 5, 0, 0, 'Rapide et discrete.'),
-        ('Arc de bois', 'weapon', 'common', 4, 0, 0, 'Simple mais efficace.'),
-        ('Epee de fer', 'weapon', 'rare', 10, 0, 0, 'Forgee par un artisan.'),
-        ('Baton de feu', 'weapon', 'rare', 12, 0, 0, 'Crepite de magie.'),
-        ('Lame du Chaos', 'weapon', 'epic', 20, 0, 0, 'Metal maudit.'),
-        ('Foudre Eternelle', 'weapon', 'legendary', 35, 0, 0, 'Arme divine.'),
-        ('Tunique de cuir', 'armor', 'common', 0, 4, 10, 'Legere et souple.'),
-        ('Armure de mailles', 'armor', 'common', 0, 7, 15, 'Protection correcte.'),
-        ('Plastron de fer', 'armor', 'rare', 0, 12, 25, 'Solide et intimidante.'),
-        ('Robe de Archimage', 'armor', 'rare', 5, 8, 20, 'Tissee de sorts.'),
-        ('Armure du Dragon', 'armor', 'epic', 0, 22, 40, 'Ecailles de dragon.'),
-        ('Egide Celeste', 'armor', 'legendary', 0, 35, 60, 'Forgee dans les etoiles.');
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_min) VALUES
+        ('Épée Rouillée','weapon','common',3,0,0,NULL,NULL,'forest'),
+        ('Dague Émoussée','weapon','common',4,0,0,NULL,NULL,'forest'),
+        ('Arc de Bois','weapon','common',3,0,0,NULL,NULL,'forest'),
+        ('Gourdin Clouté','weapon','common',5,0,0,NULL,NULL,'forest'),
+        ('Hache Rouillée','weapon','common',4,0,0,NULL,NULL,'forest'),
+        ('Épée de Fer','weapon','rare',10,0,0,'crit_bonus',5,'ruins'),
+        ('Bâton de Feu','weapon','rare',12,0,0,'ignore_def',8,'ruins'),
+        ('Arc Long','weapon','rare',9,0,0,'crit_bonus',8,'ruins'),
+        ('Hache de Guerre','weapon','rare',13,0,0,NULL,NULL,'ruins'),
+        ('Dague du Serpent','weapon','rare',8,0,0,'poison',6,'ruins'),
+        ('Lame du Chaos','weapon','epic',20,0,0,'ignore_def',20,'mines'),
+        ('Bâton des Tempêtes','weapon','epic',22,0,0,'crit_bonus',15,'mines'),
+        ('Arc du Chasseur','weapon','epic',18,0,0,'lifesteal',12,'castle'),
+        ('Faux Maudite','weapon','epic',25,0,0,'poison',15,'castle'),
+        ('Marteau de Guerre','weapon','epic',23,0,0,'ignore_def',25,'castle'),
+        ('Foudre Éternelle','weapon','legendary',35,0,0,'crit_bonus',25,'dragon'),
+        ('Lame du Destin','weapon','legendary',40,0,0,'ignore_def',35,'dragon'),
+        ('Bâton du Néant','weapon','legendary',38,0,0,'lifesteal',20,'dragon'),
+        ('Arc de Lumière','weapon','legendary',33,0,0,'enrage_self',30,'dragon'),
+        ('Épée du Roi Démon','weapon','legendary',45,0,0,'poison',25,'dragon'),
+        ('Tunique de Cuir','armor','common',0,4,10,NULL,NULL,'forest'),
+        ('Bouclier de Bois','armor','common',0,5,5,NULL,NULL,'forest'),
+        ('Robe de Novice','armor','common',0,3,15,NULL,NULL,'forest'),
+        ('Jambières de Cuir','armor','common',0,4,8,NULL,NULL,'forest'),
+        ('Armure de Mailles','armor','rare',0,12,25,'thorns',8,'ruins'),
+        ('Plastron de Fer','armor','rare',0,14,20,NULL,NULL,'ruins'),
+        ('Robe d''Archimage','armor','rare',5,8,30,NULL,NULL,'ruins'),
+        ('Cape de l''Ombre','armor','rare',0,10,20,'absorb',10,'ruins'),
+        ('Armure du Dragon','armor','epic',0,22,40,'thorns',15,'castle'),
+        ('Robe des Arcanes','armor','epic',8,15,35,'regen',12,'castle'),
+        ('Cuirasse de Guerre','armor','epic',0,25,45,'absorb',20,'castle'),
+        ('Manteau du Spectre','armor','epic',0,18,50,'thorns',18,'castle'),
+        ('Égide Céleste','armor','legendary',0,35,60,'absorb',35,'dragon'),
+        ('Armure du Néant','armor','legendary',0,40,70,'thorns',30,'dragon'),
+        ('Robe de l''Éternité','armor','legendary',10,30,80,'regen',25,'dragon'),
+        ('Bouclier Divin','armor','legendary',0,45,65,'absorb',40,'dragon'),
+        ('Anneau de Cuivre','accessory','common',2,2,5,NULL,NULL,'forest'),
+        ('Amulette Usée','accessory','common',0,0,15,NULL,NULL,'forest'),
+        ('Bague Terne','accessory','common',3,0,0,NULL,NULL,'forest'),
+        ('Anneau de Vigueur','accessory','rare',0,5,20,'regen',8,'ruins'),
+        ('Amulette de Sang','accessory','rare',5,0,0,'lifesteal',8,'ruins'),
+        ('Bague du Critique','accessory','rare',0,0,0,'crit_bonus',10,'ruins'),
+        ('Talisman de Pierre','accessory','rare',0,8,15,'thorns',6,'ruins'),
+        ('Anneau du Chaos','accessory','epic',8,8,20,'lifesteal',15,'castle'),
+        ('Amulette Maudite','accessory','epic',0,0,0,'crit_bonus',20,'castle'),
+        ('Pierre de Frénésie','accessory','epic',0,0,0,'enrage_self',25,'castle'),
+        ('Talisman du Vampire','accessory','epic',10,0,0,'lifesteal',20,'castle'),
+        ('Œil du Dragon','accessory','legendary',15,15,30,'lifesteal',25,'dragon'),
+        ('Anneau de l''Abysse','accessory','legendary',0,0,0,'crit_bonus',30,'dragon'),
+        ('Cœur de Liche','accessory','legendary',0,20,50,'regen',30,'dragon'),
+        ('Sceau du Roi Démon','accessory','legendary',20,0,0,'enrage_self',40,'dragon');
       `);
     }
 
-    // Seed monsters if empty
-    const { rows: monsterCount } = await client.query(
-      "SELECT COUNT(*) FROM monsters",
-    );
-    if (parseInt(monsterCount[0].count) === 0) {
+    const { rows: mc } = await client.query("SELECT COUNT(*) FROM monsters");
+    if (parseInt(mc[0].count) === 0) {
       await client.query(`
-        INSERT INTO monsters (name, emoji, min_level, hp, atk, def, xp_reward, gold_min, gold_max, loot_chance) VALUES
-        ('Rat des Égouts',      '🐀', 1,  30,  4,  1,  20,  3, 10, 0.15),
-        ('Gobelin',             '👺', 1,  50,  7,  2,  35,  5, 15, 0.20),
-        ('Loup Sauvage',        '🐺', 1,  65,  9,  3,  50,  8, 20, 0.22),
-        ('Squelette',           '💀', 2,  80, 11,  4,  65, 10, 25, 0.25),
-        ('Orc Pillard',         '👹', 3, 110, 14,  6,  90, 15, 35, 0.28),
-        ('Araignée Géante',     '🕷️', 3, 120, 16,  5, 100, 15, 35, 0.28),
-        ('Vampire',             '🧛', 5, 160, 20,  8, 140, 25, 50, 0.32),
-        ('Golem de Pierre',     '🗿', 6, 200, 18, 15, 170, 30, 60, 0.35),
-        ('Nécromancien',        '🧙', 7, 220, 25, 10, 200, 35, 70, 0.38),
-        ('Wyrm des Abysses',    '🐲', 8, 280, 30, 12, 250, 50, 90, 0.40),
-        ('Liche Ancienne',      '☠️', 10,350, 38, 18, 320, 70,120, 0.45),
-        ('Dragon Rouge',        '🔥', 12,500, 50, 22, 450,100,200, 0.55);
+        INSERT INTO monsters (name,emoji,zone_key,min_level,hp,atk,def,xp_reward,gold_min,gold_max,loot_chance,trait,skill_name,skill_emoji,skill_dmg_mult,skill_cooldown) VALUES
+        ('Rat des Égouts','🐀','forest',1,35,8,1,20,3,10,0.20,'none',NULL,NULL,NULL,NULL),
+        ('Gobelin','👺','forest',1,55,12,2,35,5,15,0.25,'gold_steal',NULL,NULL,NULL,NULL),
+        ('Loup Sauvage','🐺','forest',1,70,15,3,50,8,20,0.25,'double_attack',NULL,NULL,NULL,NULL),
+        ('Bandit','🗡️','forest',2,80,14,4,60,8,22,0.25,'none','Coup Bas','🗡️',1.5,3),
+        ('Squelette','💀','forest',2,90,16,5,70,10,25,0.28,'high_def',NULL,NULL,NULL,NULL),
+        ('Sanglier Enragé','🐗','forest',3,110,18,4,85,12,28,0.28,'atk_growth','Charge','💨',1.8,3),
+        ('Orc Pillard','👹','ruins',4,140,22,7,110,15,35,0.30,'enrage','Rage Bestiale','😡',2.0,4),
+        ('Araignée Géante','🕷️','ruins',4,130,20,5,100,15,35,0.30,'atk_reduce','Venin Mortel','🕸️',1.3,3),
+        ('Fantôme','👻','ruins',5,150,25,8,130,20,40,0.32,'def_reduce',NULL,NULL,NULL,NULL),
+        ('Minotaure','🐂','ruins',5,180,28,9,150,22,45,0.32,'double_attack','Piétinement','🐾',1.6,4),
+        ('Sorcière','🧙','ruins',6,160,30,6,160,25,50,0.35,'atk_growth','Malédiction','🔮',1.7,3),
+        ('Vampire','🧛','mines',7,200,32,9,180,30,60,0.35,'lifesteal','Morsure Profonde','🩸',1.8,3),
+        ('Golem de Pierre','🗿','mines',7,260,28,18,200,35,65,0.38,'def_growth',NULL,NULL,NULL,NULL),
+        ('Nécromancien','💀','mines',8,240,38,11,220,38,75,0.38,'resurrection','Drain d''Âme','💜',1.5,4),
+        ('Troll des Cavernes','👾','mines',8,300,30,15,240,40,80,0.40,'atk_growth','Coup de Masse','🪨',2.0,4),
+        ('Manticore','🦁','mines',9,280,42,13,260,45,90,0.40,'double_attack','Griffes','🦎',1.6,3),
+        ('Chevalier Noir','🗡️','castle',10,350,45,20,300,60,110,0.42,'counter','Frappe d''Élite','⚔️',2.2,4),
+        ('Liche Ancienne','☠️','castle',10,380,48,18,320,65,120,0.45,'resurrection','Nova de Mort','💀',2.0,3),
+        ('Banshee','👤','castle',11,320,52,14,340,68,125,0.45,'def_reduce','Cri de la Mort','😱',1.9,3),
+        ('Wyrm des Abysses','🐲','castle',12,450,50,16,380,75,140,0.48,'fire_breath','Morsure','🦷',1.7,3),
+        ('Géant de Givre','❄️','castle',14,520,46,25,420,85,155,0.50,'atk_growth','Avalanche','🌨️',2.1,4),
+        ('Gardien des Flammes','🔥','dragon',15,580,58,22,480,100,180,0.52,'fire_breath','Flammes Éternelles','🔥',2.5,3),
+        ('Dragon Rouge','🐉','dragon',15,700,65,25,550,120,220,0.55,'fire_breath','Souffle Dévastateur','🔥',3.0,3),
+        ('Dragon de l''Ombre','🌑','dragon',17,750,70,28,600,130,240,0.55,'def_reduce','Déchirure des Ombres','🌑',2.8,3),
+        ('Hydre','🐍','dragon',18,820,60,30,650,140,260,0.58,'resurrection','Triple Morsure','💚',2.2,2),
+        ('Dragon Ancien','👑','dragon',20,999,80,35,800,160,300,0.60,'fire_breath','Extinction','☄️',3.5,3);
       `);
     }
 

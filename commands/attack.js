@@ -6,7 +6,7 @@ import {
   ButtonStyle,
   ComponentType,
 } from "discord.js";
-import { pool } from "../utils/database.js";
+import { pool, rollItemStats } from "../utils/database.js";
 import {
   CLASSES,
   ZONES,
@@ -31,8 +31,6 @@ export const data = new SlashCommandBuilder()
   .setName("attack")
   .setDescription("Partir à l'aventure dans une zone !");
 
-// ─── DB HELPERS ───────────────────────────────────────────────────────────────
-
 async function getPlayer(userId) {
   const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [
     userId,
@@ -41,39 +39,61 @@ async function getPlayer(userId) {
 }
 
 async function getEquipped(player) {
-  const weapon = player.equipped_weapon
-    ? (
-        await pool.query(
-          "SELECT i.* FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1",
-          [player.equipped_weapon],
-        )
-      ).rows[0] || null
-    : null;
-  const armor = player.equipped_armor
-    ? (
-        await pool.query(
-          "SELECT i.* FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1",
-          [player.equipped_armor],
-        )
-      ).rows[0] || null
-    : null;
-  return { weapon, armor };
+  async function fetchInvItem(invId) {
+    if (!invId) return null;
+    const { rows } = await pool.query(
+      `
+      SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+      FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1
+    `,
+      [invId],
+    );
+    return rows[0] || null;
+  }
+  const [weapon, armor, accessory] = await Promise.all([
+    fetchInvItem(player.equipped_weapon),
+    fetchInvItem(player.equipped_armor),
+    fetchInvItem(player.equipped_accessory),
+  ]);
+  return { weapon, armor, accessory };
 }
 
 async function rollLoot(zoneKey, userId) {
   const zone = ZONES[zoneKey];
-  const rarity =
-    zone.lootRarities[Math.floor(Math.random() * zone.lootRarities.length)];
+  const legendaryChance = {
+    forest: 0,
+    ruins: 0,
+    mines: 0.01,
+    castle: 0.03,
+    dragon: 0.06,
+  };
+  let rarity;
+  if (Math.random() < (legendaryChance[zoneKey] || 0)) {
+    rarity = "legendary";
+  } else {
+    const pool_rarities = zone.lootRarities.filter((r) => r !== "legendary");
+    rarity = pool_rarities[Math.floor(Math.random() * pool_rarities.length)];
+  }
   const { rows } = await pool.query(
     "SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1",
     [rarity],
   );
   if (!rows.length) return null;
-  await pool.query("INSERT INTO inventory (user_id, item_id) VALUES ($1,$2)", [
-    userId,
-    rows[0].id,
-  ]);
-  return rows[0];
+  const item = rows[0];
+  const rolled = rollItemStats(item);
+  const { rows: invRows } = await pool.query(
+    `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [
+      userId,
+      item.id,
+      rolled.rolled_atk,
+      rolled.rolled_def,
+      rolled.rolled_hp,
+      rolled.rolled_effect_val,
+    ],
+  );
+  return { ...item, ...rolled, inv_id: invRows[0].id };
 }
 
 async function processVictory(
@@ -116,15 +136,13 @@ async function processVictory(
   return { xpEarned, goldEarned, lootItem, leveledUp, newLevel: level };
 }
 
-// ─── UI BUILDERS ─────────────────────────────────────────────────────────────
-
 function zoneMenuEmbed(fp) {
   const availableZones = Object.entries(ZONES).filter(
     ([, z]) => z.minLevel <= fp.level,
   );
   const embed = new EmbedBuilder()
     .setTitle("🗺️ Choisissez votre zone")
-    .setColor(0xc9a84c)
+    .setColor(0x2dd4bf)
     .setDescription(`**${5 - fp.attacks_used}/5** attaques restantes.`)
     .addFields(
       availableZones.map(([, z]) => ({
@@ -149,7 +167,7 @@ function modeMenuEmbed(zoneKey) {
   const zone = ZONES[zoneKey];
   const embed = new EmbedBuilder()
     .setTitle(`${zone.emoji} ${zone.name}`)
-    .setColor(0xc9a84c)
+    .setColor(0x2dd4bf)
     .setDescription(
       "**⚡ Automatique** — Résultat immédiat.\n**🎮 Interactif** — Tour par tour avec vos compétences.",
     );
@@ -180,17 +198,13 @@ function replayRow(zoneKey) {
   );
 }
 
-// ─── MAIN COMMAND ─────────────────────────────────────────────────────────────
-
 export async function execute(interaction) {
   await interaction.deferReply();
   const userId = interaction.user.id;
-
   let player = await getPlayer(userId);
   if (!player)
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
 
-  // Reset attacks if needed
   if ((Date.now() - new Date(player.last_attack_reset)) / 3600000 >= 1) {
     await pool.query(
       "UPDATE players SET attacks_used=0, last_attack_reset=NOW() WHERE user_id=$1",
@@ -198,7 +212,6 @@ export async function execute(interaction) {
     );
     player = await getPlayer(userId);
   }
-
   if (player.attacks_used >= 5) {
     return interaction.editReply(
       `⏳ Plus d'attaques ! Recharge dans **${formatMs(Math.max(0, nextResetMs(player)))}**.\nUtilisez \`/rest\` pour récupérer.`,
@@ -211,12 +224,9 @@ export async function execute(interaction) {
     components: rows,
   });
 
-  // ── SINGLE COLLECTOR FOR EVERYTHING ───────────────────────────────────────
-  // State machine: zone → mode → combat → replay
   let state = {
-    phase: "zone", // zone | mode | combat_auto | combat_interactive | replay
+    phase: "zone",
     zoneKey: null,
-    // combat state
     monster: null,
     monsterBase: null,
     variant: null,
@@ -229,8 +239,10 @@ export async function execute(interaction) {
     baseAtk: 0,
     weapon: null,
     armor: null,
+    accessory: null,
     availSkills: [],
     skillCooldowns: { 1: 0, 2: 0, 3: 0 },
+    monsterSkillCd: 0,
     poisonTurns: 0,
     poisonDmg: 0,
     absorbUsed: false,
@@ -253,28 +265,25 @@ export async function execute(interaction) {
     await btn.deferUpdate();
     const { phase } = state;
 
-    // ── ZONE SELECTION ──────────────────────────────────────────────────────
     if (phase === "zone" && btn.customId.startsWith("zone_")) {
       state.zoneKey = btn.customId.replace("zone_", "");
       state.phase = "mode";
       const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
       await mainMsg.edit({ embeds: [mEmbed], components: [row] });
-
-      // ── MODE SELECTION ──────────────────────────────────────────────────────
     } else if (
       phase === "mode" &&
       (btn.customId === "mode_auto" || btn.customId === "mode_interactive")
     ) {
-      const mode = btn.customId === "mode_auto" ? "auto" : "interactive";
-      await startCombat(state, mainMsg, player, mode, collector);
-
-      // ── COMBAT INTERACTIVE ──────────────────────────────────────────────────
+      await startCombat(
+        state,
+        mainMsg,
+        player,
+        btn.customId === "mode_auto" ? "auto" : "interactive",
+      );
     } else if (phase === "combat_interactive") {
-      await handleCombatTurn(btn, state, mainMsg, player, collector);
-
-      // ── REPLAY ──────────────────────────────────────────────────────────────
+      await handleCombatTurn(btn, state, mainMsg, player);
     } else if (phase === "replay") {
-      if (btn.customId === "replay_change") {
+      const reloadPlayer = async () => {
         player = await getPlayer(userId);
         if ((Date.now() - new Date(player.last_attack_reset)) / 3600000 >= 1) {
           await pool.query(
@@ -283,33 +292,26 @@ export async function execute(interaction) {
           );
           player = await getPlayer(userId);
         }
-        if (player.attacks_used >= 5) {
+        return player.attacks_used >= 5;
+      };
+      if (btn.customId === "replay_change") {
+        if (await reloadPlayer())
           return mainMsg.edit({
             content: `⏳ Plus d'attaques ! Recharge dans **${formatMs(Math.max(0, nextResetMs(player)))}**.`,
             embeds: [],
             components: [],
           });
-        }
         state.phase = "zone";
         const { embed: zEmbed, rows: zRows } = zoneMenuEmbed(player);
         await mainMsg.edit({ embeds: [zEmbed], components: zRows });
       } else if (btn.customId.startsWith("replay_")) {
         state.zoneKey = btn.customId.replace("replay_", "");
-        player = await getPlayer(userId);
-        if ((Date.now() - new Date(player.last_attack_reset)) / 3600000 >= 1) {
-          await pool.query(
-            "UPDATE players SET attacks_used=0, last_attack_reset=NOW() WHERE user_id=$1",
-            [userId],
-          );
-          player = await getPlayer(userId);
-        }
-        if (player.attacks_used >= 5) {
+        if (await reloadPlayer())
           return mainMsg.edit({
             content: `⏳ Plus d'attaques ! Recharge dans **${formatMs(Math.max(0, nextResetMs(player)))}**.`,
             embeds: [],
             components: [],
           });
-        }
         state.phase = "mode";
         const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
         await mainMsg.edit({ embeds: [mEmbed], components: [row] });
@@ -318,19 +320,16 @@ export async function execute(interaction) {
   });
 
   collector.on("end", async (_, reason) => {
-    if (reason === "time") {
+    if (reason === "time")
       await mainMsg
         .edit({ content: "⏰ Session expirée.", embeds: [], components: [] })
         .catch(() => {});
-    }
   });
 }
 
-// ─── START COMBAT ─────────────────────────────────────────────────────────────
-
-async function startCombat(state, msg, player, mode, collector) {
+async function startCombat(state, msg, player, mode) {
   const userId = player.user_id;
-  const { weapon, armor } = await getEquipped(player);
+  const { weapon, armor, accessory } = await getEquipped(player);
   const { rows: monsters } = await pool.query(
     "SELECT * FROM monsters WHERE zone_key=$1 ORDER BY RANDOM() LIMIT 1",
     [state.zoneKey],
@@ -349,12 +348,11 @@ async function startCombat(state, msg, player, mode, collector) {
     atk: Math.floor(base.atk * variant.atkMult),
     def: Math.floor(base.def * variant.defMult),
   };
-
   const {
     atk: baseAtk,
     def: baseDef,
     maxHp,
-  } = computeStats(player, weapon, armor);
+  } = computeStats(player, weapon, armor, accessory);
   let pDef = baseDef;
   if (base.trait === "def_reduce") pDef = Math.floor(pDef * 0.8);
 
@@ -373,6 +371,7 @@ async function startCombat(state, msg, player, mode, collector) {
       mStats,
       weapon,
       armor,
+      accessory,
       baseAtk,
       pDef,
       maxHp,
@@ -381,41 +380,41 @@ async function startCombat(state, msg, player, mode, collector) {
       cls,
     );
   } else {
-    // Set up interactive combat state
-    state.phase = "combat_interactive";
-    state.monster = { ...base, ...mStats };
-    state.monsterBase = base;
-    state.variant = variant;
-    state.mHp = mStats.hp;
-    state.monsterMaxHp = mStats.hp;
-    state.mAtk = mStats.atk;
-    state.mDef = mStats.def;
-    state.pHp = player.hp;
-    state.pDef = pDef;
-    state.maxHp = maxHp;
-    state.baseAtk = baseAtk;
-    state.weapon = weapon;
-    state.armor = armor;
-    state.availSkills = getAvailableSkills(player.class, player.level);
-    state.skillCooldowns = { 1: 0, 2: 0, 3: 0 };
-    state.poisonTurns = 0;
-    state.poisonDmg = 0;
-    state.absorbUsed = false;
-    state.resurrected = false;
-    state.combatLog = [];
-    state.turn = 0;
-    state.variantLabel = variantLabel;
-    state.traitInfo = traitInfo;
-    state.cls = cls;
-
+    Object.assign(state, {
+      phase: "combat_interactive",
+      monster: { ...base, ...mStats },
+      monsterBase: base,
+      variant,
+      mHp: mStats.hp,
+      monsterMaxHp: mStats.hp,
+      mAtk: mStats.atk,
+      mDef: mStats.def,
+      pHp: player.hp,
+      pDef,
+      maxHp,
+      baseAtk,
+      weapon,
+      armor,
+      accessory,
+      availSkills: getAvailableSkills(player.class, player.level),
+      skillCooldowns: { 1: 0, 2: 0, 3: 0 },
+      monsterSkillCd: 0,
+      poisonTurns: 0,
+      poisonDmg: 0,
+      absorbUsed: false,
+      resurrected: false,
+      combatLog: [],
+      turn: 0,
+      variantLabel,
+      traitInfo,
+      cls,
+    });
     await msg.edit({
       embeds: [buildCombatEmbed(state)],
       components: [buildCombatRow(state)],
     });
   }
 }
-
-// ─── AUTO FIGHT ───────────────────────────────────────────────────────────────
 
 async function runAutoFight(
   state,
@@ -426,6 +425,7 @@ async function runAutoFight(
   mStats,
   weapon,
   armor,
+  accessory,
   baseAtk,
   pDef,
   maxHp,
@@ -435,15 +435,16 @@ async function runAutoFight(
 ) {
   const userId = player.user_id;
   let mHp = mStats.hp,
-    pHp = player.hp;
-  let mAtk = mStats.atk,
+    pHp = player.hp,
+    mAtk = mStats.atk,
     mDef = mStats.def;
-  const ignoreDef = getStatBonus(weapon, armor, "ignore_def");
-  const lifesteal = getStatBonus(weapon, armor, "lifesteal");
-  const thorns = getStatBonus(weapon, armor, "thorns");
-  const critBonus = getStatBonus(weapon, armor, "crit_bonus");
+  const ignoreDef = getStatBonus(weapon, armor, "ignore_def", accessory);
+  const lifesteal = getStatBonus(weapon, armor, "lifesteal", accessory);
+  const thorns = getStatBonus(weapon, armor, "thorns", accessory);
+  const critBonus = getStatBonus(weapon, armor, "crit_bonus", accessory);
   const availSkills = getAvailableSkills(player.class, player.level);
   let skillCd = 0,
+    monsterSkillCd = 0,
     poisonTurns = 0,
     poisonDmg = 0,
     resurrected = false;
@@ -456,7 +457,7 @@ async function runAutoFight(
       mAtk = Math.floor(base.atk * variant.atkMult * Math.pow(1.1, t - 1));
     if (base.trait === "def_growth")
       mDef = Math.floor(base.def * variant.defMult * Math.pow(1.1, t - 1));
-    const enrageBonus = getStatBonus(weapon, armor, "enrage_self");
+    const enrageBonus = getStatBonus(weapon, armor, "enrage_self", accessory);
     const enrageMult =
       enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
     const atk = Math.floor(baseAtk * enrageMult);
@@ -485,8 +486,11 @@ async function runAutoFight(
         poisonDmg = pow.poisonDmg;
       }
     } else {
-      const isCrit = Math.random() < critChance(player.class, critBonus);
-      pdmg = calcDamage(atk, mDef, { ignoreDef, isCrit, critMult: 1.8 });
+      pdmg = calcDamage(atk, mDef, {
+        ignoreDef,
+        isCrit: Math.random() < critChance(player.class, critBonus),
+        critMult: 1.8,
+      });
     }
 
     if (lifesteal > 0)
@@ -509,7 +513,23 @@ async function runAutoFight(
       base.trait === "enrage" && mHp / monsterMaxHp < 0.5
         ? Math.floor(mAtk * 2)
         : mAtk;
-    let mdmg = Math.max(1, calcDamage(effMAtk, pDef));
+    let mdmg = 0,
+      mAtkLabel = "";
+    if (
+      monsterSkillCd === 0 &&
+      base.skill_name &&
+      base.skill_dmg_mult &&
+      t % (base.skill_cooldown || 3) === 0
+    ) {
+      mdmg = Math.max(
+        1,
+        Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
+      );
+      mAtkLabel = ` ${base.skill_emoji || "⚡"} **${base.skill_name}**`;
+      monsterSkillCd = base.skill_cooldown || 3;
+    } else {
+      mdmg = Math.max(1, calcDamage(effMAtk, pDef));
+    }
     if (thorns > 0) mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
     if (base.trait === "lifesteal")
       mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
@@ -520,13 +540,13 @@ async function runAutoFight(
     }
     pHp -= mdmg;
     log.push(
-      `Tour ${t}${skillUsed ? " " + skillUsed.emoji : ""} — Vous **${pdmg}** | Monstre **${mdmg}**`,
+      `Tour ${t}${skillUsed ? " " + skillUsed.emoji : ""} — Vous **${pdmg}** | Monstre${mAtkLabel} **${mdmg}**`,
     );
     if (skillCd > 0) skillCd--;
+    if (monsterSkillCd > 0) monsterSkillCd--;
   }
 
   state.phase = "replay";
-
   if (won) {
     const outcome = await processVictory(
       player,
@@ -571,26 +591,29 @@ async function runAutoFight(
       "UPDATE players SET hp=$1,attacks_used=attacks_used+1 WHERE user_id=$2",
       [respawnHp, userId],
     );
-    const embed = new EmbedBuilder()
-      .setTitle(`💀 ${base.emoji}${variantLabel} ${base.name} — Défaite`)
-      .setColor(0xe74c3c)
-      .setDescription(log.slice(-5).join("\n") || "Combat terminé !")
-      .addFields(
-        {
-          name: "😵",
-          value: `Vous vous réveillez avec **${respawnHp}** HP.`,
-          inline: true,
-        },
-        { name: "⚡", value: `${5 - player.attacks_used - 1}/5`, inline: true },
-      );
     return msg.edit({
-      embeds: [embed],
+      embeds: [
+        new EmbedBuilder()
+          .setTitle(`💀 ${base.emoji}${variantLabel} ${base.name} — Défaite`)
+          .setColor(0xe74c3c)
+          .setDescription(log.slice(-5).join("\n") || "Combat terminé !")
+          .addFields(
+            {
+              name: "😵",
+              value: `Vous vous réveillez avec **${respawnHp}** HP.`,
+              inline: true,
+            },
+            {
+              name: "⚡",
+              value: `${5 - player.attacks_used - 1}/5`,
+              inline: true,
+            },
+          ),
+      ],
       components: [replayRow(state.zoneKey)],
     });
   }
 }
-
-// ─── COMBAT EMBED & ROW ───────────────────────────────────────────────────────
 
 function buildCombatEmbed(state) {
   const {
@@ -609,6 +632,9 @@ function buildCombatEmbed(state) {
   const traitStr = traitInfo?.label
     ? `⚠️ **${traitInfo.label}** — *${traitInfo.desc}*`
     : "";
+  const skillStr = monster.skill_name
+    ? `⚡ Skill ennemi: **${monster.skill_name}** (CD:${monster.skill_cooldown} tours)`
+    : "";
   return new EmbedBuilder()
     .setTitle(
       `⚔️ ${ZONES[zoneKey].emoji} ${ZONES[zoneKey].name} — Tour ${turn + 1}`,
@@ -616,9 +642,10 @@ function buildCombatEmbed(state) {
     .setColor(cls.color)
     .setDescription(
       [
-        `${cls.emoji} **${monster.username || "Vous"}** ❤️ ${hpBar(pHp, maxHp)} ${pHp}/${maxHp}`,
+        `${cls.emoji} **Vous** ❤️ ${hpBar(pHp, maxHp)} ${pHp}/${maxHp}`,
         `${monster.emoji}${variantLabel} **${monster.name}** ❤️ ${hpBar(mHp, monsterMaxHp)} ${mHp}/${monsterMaxHp}`,
         traitStr,
+        skillStr,
         "━━━━━━━━━━━━━━━━━━━━━━",
         combatLog.slice(-3).join("\n") || "…",
       ]
@@ -651,15 +678,13 @@ function buildCombatRow(state) {
   );
 }
 
-// ─── HANDLE INTERACTIVE TURN ──────────────────────────────────────────────────
-
-async function handleCombatTurn(btn, state, msg, player, collector) {
+async function handleCombatTurn(btn, state, msg, player) {
   const userId = player.user_id;
   state.turn++;
-
   const {
     weapon,
     armor,
+    accessory,
     zoneKey,
     monsterBase: base,
     variant,
@@ -675,12 +700,12 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
     baseAtk,
     monsterMaxHp,
     skillCooldowns,
+    monsterSkillCd,
     poisonTurns,
     poisonDmg,
     absorbUsed,
     resurrected,
     combatLog,
-    variantLabel,
   } = state;
 
   if (base.trait === "atk_growth") {
@@ -696,14 +721,13 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
     state.mDef = mDef;
   }
 
-  const enrageBonus = getStatBonus(weapon, armor, "enrage_self");
+  const enrageBonus = getStatBonus(weapon, armor, "enrage_self", accessory);
   const enrageMult =
     enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
   const atk = Math.floor(baseAtk * enrageMult);
-  const ignoreDef = getStatBonus(weapon, armor, "ignore_def");
-  const lifesteal = getStatBonus(weapon, armor, "lifesteal");
-  const thorns = getStatBonus(weapon, armor, "thorns");
-
+  const ignoreDef = getStatBonus(weapon, armor, "ignore_def", accessory);
+  const lifesteal = getStatBonus(weapon, armor, "lifesteal", accessory);
+  const thorns = getStatBonus(weapon, armor, "thorns", accessory);
   let pdmg = 0,
     turnDesc = "";
 
@@ -722,7 +746,7 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
             .setTitle("🏃 Fuite réussie")
             .setColor(0x95a5a6)
             .setDescription(
-              `Vous fuyez. Attaque consommée, HP préservés.\n⚡ ${5 - player.attacks_used - 1}/5`,
+              `Vous fuyez. Attaque consommée.\n⚡ ${5 - player.attacks_used - 1}/5`,
             ),
         ],
         components: [replayRow(zoneKey)],
@@ -730,15 +754,17 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
     }
     combatLog.push(`Tour ${state.turn} — 🏃 Fuite échouée !`);
     state.combatLog = combatLog;
-    await msg.edit({
+    return msg.edit({
       embeds: [buildCombatEmbed(state)],
       components: [buildCombatRow(state)],
     });
-    return;
   } else if (btn.customId === "atk") {
     const isCrit =
       Math.random() <
-      critChance(player.class, getStatBonus(weapon, armor, "crit_bonus"));
+      critChance(
+        player.class,
+        getStatBonus(weapon, armor, "crit_bonus", accessory),
+      );
     pdmg = calcDamage(atk, mDef, { ignoreDef, isCrit, critMult: 1.8 });
     turnDesc = isCrit ? "💥 CRITIQUE — " : "";
   } else if (btn.customId.startsWith("sk_")) {
@@ -748,7 +774,6 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
     const pow = skillPower(`${player.class}_${skId}`, player.level);
     skillCooldowns[skId] = sk.cooldownTurns;
     turnDesc = `${sk.emoji} **${sk.name}** — `;
-
     pdmg = computeSkillDamage(
       player.class,
       skId,
@@ -759,7 +784,6 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
       mHp,
       monsterMaxHp,
     );
-
     if (player.class === "warrior" && skId === 2) {
       state.mAtk = Math.floor(mAtk * (1 - pow.atkReduce / 100));
       mAtk = state.mAtk;
@@ -854,14 +878,33 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
     return msg.edit({ embeds: [e], components: [replayRow(zoneKey)] });
   }
 
-  // Monster attacks
   const effMAtk =
     base.trait === "enrage" && mHp / monsterMaxHp < 0.5
       ? Math.floor(mAtk * 2)
       : mAtk;
-  let mdmg = Math.max(1, calcDamage(effMAtk, pDef));
+  let mdmg = 0,
+    mAtkLabel = "";
+  if (
+    monsterSkillCd === 0 &&
+    base.skill_name &&
+    base.skill_dmg_mult &&
+    state.turn % (base.skill_cooldown || 3) === 0
+  ) {
+    mdmg = Math.max(
+      1,
+      Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
+    );
+    mAtkLabel = ` ${base.skill_emoji || "⚡"} **${base.skill_name}**`;
+    state.monsterSkillCd = base.skill_cooldown || 3;
+    monsterSkillCd = state.monsterSkillCd;
+  } else {
+    mdmg = Math.max(1, calcDamage(effMAtk, pDef));
+  }
+
   if (absorbUsed) {
-    mdmg = Math.floor(mdmg * (1 - getStatBonus(weapon, armor, "absorb") / 100));
+    mdmg = Math.floor(
+      mdmg * (1 - getStatBonus(weapon, armor, "absorb", accessory) / 100),
+    );
     state.absorbUsed = false;
   }
   if (thorns > 0) mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
@@ -875,11 +918,10 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
   pHp -= mdmg;
 
   combatLog.push(
-    `Tour ${state.turn} — ${turnDesc}Vous **${pdmg}** dmg | ${base.emoji} **${mdmg}** dmg`,
+    `Tour ${state.turn} — ${turnDesc}Vous **${pdmg}** dmg | ${base.emoji}${mAtkLabel} **${mdmg}** dmg`,
   );
   for (const id of [1, 2, 3]) if (skillCooldowns[id] > 0) skillCooldowns[id]--;
-
-  // Update state
+  if (monsterSkillCd > 0) state.monsterSkillCd--;
   state.mHp = mHp;
   state.pHp = pHp;
   state.combatLog = combatLog;
@@ -911,14 +953,11 @@ async function handleCombatTurn(btn, state, msg, player, collector) {
       components: [replayRow(zoneKey)],
     });
   }
-
   await msg.edit({
     embeds: [buildCombatEmbed(state)],
     components: [buildCombatRow(state)],
   });
 }
-
-// ─── SKILL DAMAGE HELPER ──────────────────────────────────────────────────────
 
 function computeSkillDamage(
   cls,

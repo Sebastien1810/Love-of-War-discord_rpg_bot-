@@ -1,4 +1,4 @@
-// ─── CLASSES ────────────────────────────────────────────────────────────────
+// ─── CLASSES ─────────────────────────────────────────────────────────────────
 export const CLASSES = {
   warrior: {
     name: "Guerrier",
@@ -29,6 +29,7 @@ export const SKILLS = {
       id: 1,
       name: "Frappe Puissante",
       emoji: "💥",
+      desc: "Inflige 1.6× les dégâts normaux. Puissance augmente avec le niveau.",
       unlockLevel: 1,
       cooldownTurns: 3,
     },
@@ -36,6 +37,7 @@ export const SKILLS = {
       id: 2,
       name: "Cri de Guerre",
       emoji: "📣",
+      desc: "Attaque et réduit l'ATK du monstre de 20-35% pour le reste du combat.",
       unlockLevel: 8,
       cooldownTurns: 4,
     },
@@ -43,6 +45,7 @@ export const SKILLS = {
       id: 3,
       name: "Bouclier Divin",
       emoji: "🛡️",
+      desc: "Attaque et absorbe 40-60% des dégâts reçus au prochain tour.",
       unlockLevel: 15,
       cooldownTurns: 5,
     },
@@ -52,6 +55,7 @@ export const SKILLS = {
       id: 1,
       name: "Boule de Feu",
       emoji: "🔥",
+      desc: "Ignore 25-55% de la DEF ennemie. Parfait contre les blindés.",
       unlockLevel: 1,
       cooldownTurns: 3,
     },
@@ -59,6 +63,7 @@ export const SKILLS = {
       id: 2,
       name: "Drain de Mana",
       emoji: "💜",
+      desc: "Draine 15-30% des HP actuels du monstre directement.",
       unlockLevel: 8,
       cooldownTurns: 4,
     },
@@ -66,6 +71,7 @@ export const SKILLS = {
       id: 3,
       name: "Tempête Arcanique",
       emoji: "⚡",
+      desc: "Frappe à 2.5× les dégâts mais coûte 10% de vos propres HP.",
       unlockLevel: 15,
       cooldownTurns: 5,
     },
@@ -75,6 +81,7 @@ export const SKILLS = {
       id: 1,
       name: "Tir Précis",
       emoji: "🎯",
+      desc: "Coup critique garanti à 1.8-2.5× les dégâts selon le niveau.",
       unlockLevel: 1,
       cooldownTurns: 3,
     },
@@ -82,6 +89,7 @@ export const SKILLS = {
       id: 2,
       name: "Flèche Empoisonnée",
       emoji: "🕸️",
+      desc: "Empoisonne le monstre pour 8-20 dégâts/tour pendant 3 tours.",
       unlockLevel: 8,
       cooldownTurns: 4,
     },
@@ -89,6 +97,7 @@ export const SKILLS = {
       id: 3,
       name: "Pluie de Flèches",
       emoji: "🌧️",
+      desc: "Tire 2-3 flèches à 60% ATK chacune. Total souvent supérieur à une attaque normale.",
       unlockLevel: 15,
       cooldownTurns: 5,
     },
@@ -128,13 +137,12 @@ export const ZONES = {
   },
 };
 
-// Taux de drop légendaire ultra rares
 export const LEGENDARY_DROP_CHANCE = {
   forest: 0,
   ruins: 0,
-  mines: 0.01, // 1%
-  castle: 0.03, // 3%
-  dragon: 0.06, // 6%
+  mines: 0.01,
+  castle: 0.03,
+  dragon: 0.06,
 };
 
 export const VARIANTS = [
@@ -313,13 +321,10 @@ export function critChance(playerClass, critBonus = 0) {
   );
 }
 
-// ─── STAT BONUS depuis les stats ROLLÉES (inventory) ─────────────────────────
-// weapon et armor sont maintenant des objets avec rolled_atk, rolled_def, rolled_hp, rolled_effect_val
 export function getStatBonus(weapon, armor, effectKey, accessory = null) {
   let val = 0;
   for (const item of [weapon, armor, accessory]) {
     if (!item) continue;
-    // Effets rollés (effect_1 avec rolled_effect_val)
     if (item.effect_1 === effectKey && item.rolled_effect_val)
       val += item.rolled_effect_val;
     if (item.effect_2 === effectKey && item.effect_2_val)
@@ -386,7 +391,6 @@ export function xpBar(xp, xpNext, length = 10) {
 
 export function formatItemEffects(item) {
   const lines = [];
-  // Utilise rolled_effect_val si disponible, sinon effect_1_val
   const val1 = item.rolled_effect_val ?? item.effect_1_val;
   if (item.effect_1 && val1 && EFFECTS[item.effect_1])
     lines.push(`✦ ${EFFECTS[item.effect_1].desc(val1)}`);

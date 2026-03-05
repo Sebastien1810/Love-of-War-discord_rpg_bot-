@@ -42,10 +42,8 @@ async function getEquipped(player) {
   async function fetchInvItem(invId) {
     if (!invId) return null;
     const { rows } = await pool.query(
-      `
-      SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
-      FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1
-    `,
+      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+       FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1`,
       [invId],
     );
     return rows[0] || null;
@@ -319,11 +317,9 @@ export async function execute(interaction) {
     }
   });
 
+  // ✅ Session expirée → supprime le message au lieu de laisser "Session expirée"
   collector.on("end", async (_, reason) => {
-    if (reason === "time")
-      await mainMsg
-        .edit({ content: "⏰ Session expirée.", embeds: [], components: [] })
-        .catch(() => {});
+    if (reason === "time") await mainMsg.delete().catch(() => {});
   });
 }
 

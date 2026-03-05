@@ -37,7 +37,6 @@ export async function execute(interaction) {
   const country = COUNTRIES.find((c) => c.code === p.country);
   const remaining = Math.max(0, ATTACKS_PER_HOUR - p.attacks_used);
 
-  // Equipped items avec stats rollées
   async function fetchEquipped(invId) {
     if (!invId) return null;
     const { rows } = await pool.query(
@@ -53,12 +52,14 @@ export async function execute(interaction) {
     fetchEquipped(p.equipped_accessory),
   ]);
 
-  // Skills
+  // ✅ Skills avec description
   const skills = getAvailableSkills(p.class, p.level);
   const skillStr = skills.length
     ? skills
-        .map((s) => `${s.emoji} **${s.name}** (Niv.${s.unlockLevel})`)
-        .join("\n")
+        .map(
+          (s) => `${s.emoji} **${s.name}** (Niv.${s.unlockLevel})\n*${s.desc}*`,
+        )
+        .join("\n\n")
     : "Aucune compétence débloquée";
 
   function itemStr(item) {
@@ -89,7 +90,7 @@ export async function execute(interaction) {
       },
       {
         name: "✨ XP",
-        value: `${hpBar(p.xp, p.xp_next)} ${p.xp}/${p.xp_next}`,
+        value: `${xpBar(p.xp, p.xp_next)} ${p.xp}/${p.xp_next}`,
         inline: false,
       },
       { name: "⚔️ ATK", value: `${p.atk}`, inline: true },

@@ -12,11 +12,13 @@ import {
   ZONES,
   RARITY,
   TRAITS,
+  SPEC_TREE,
   pickVariant,
   calcDamage,
   critChance,
   computeStats,
   getAvailableSkills,
+  getPlayerSkills,
   skillPower,
   getStatBonus,
   nextResetMs,
@@ -112,6 +114,7 @@ async function processVictory(
   let { level, xp, xp_next, atk, def, max_hp } = player;
   xp += xpEarned;
   let leveledUp = false;
+  let newLevel = level;
   const gains = statGainOnLevelUp(player.class);
   while (xp >= xp_next) {
     xp -= xp_next;
@@ -121,6 +124,7 @@ async function processVictory(
     def += gains.def;
     max_hp += gains.hp;
     leveledUp = true;
+    newLevel = level;
   }
   const effectiveMaxHp = realMaxHp || max_hp;
   const hpAfter = Math.min(
@@ -131,7 +135,18 @@ async function processVictory(
     `UPDATE players SET xp=$1,xp_next=$2,level=$3,atk=$4,def=$5,max_hp=$6,hp=$7,gold=gold+$8,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
     [xp, xp_next, level, atk, def, max_hp, hpAfter, goldEarned, userId],
   );
-  return { xpEarned, goldEarned, lootItem, leveledUp, newLevel: level };
+  // Vérifier si un palier de spé est atteint
+  let specUnlocked = null;
+  if (leveledUp) {
+    const tree = SPEC_TREE[player.class] || {};
+    for (let lvl = player.level + 1; lvl <= newLevel; lvl++) {
+      if (tree[lvl]) {
+        specUnlocked = lvl;
+        break;
+      }
+    }
+  }
+  return { xpEarned, goldEarned, lootItem, leveledUp, newLevel, specUnlocked };
 }
 
 function zoneMenuEmbed(fp) {
@@ -196,6 +211,254 @@ function replayRow(zoneKey) {
   );
 }
 
+// ─── Initialisation des cooldowns pour tous les skills ──────────────────────
+function initCooldowns(skills) {
+  const cd = {};
+  for (const s of skills) cd[s.id] = 0;
+  return cd;
+}
+
+// ─── Calcul des dégâts d'un skill ───────────────────────────────────────────
+function computeSkillDamage(
+  skillId,
+  pow,
+  atk,
+  mDef,
+  ignoreDef,
+  mHp,
+  monsterMaxHp,
+) {
+  // GUERRIER BASE
+  if (skillId === "w1")
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
+  if (skillId === "w2") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "w3") return calcDamage(atk, mDef, { ignoreDef });
+  // GUERRIER NOUVEAUX
+  if (skillId === "w4") {
+    // Tourbillon
+    let d = 0;
+    for (let h = 0; h < pow.hits; h++)
+      d += calcDamage(Math.floor(atk * pow.atkMult), mDef, { ignoreDef });
+    return d;
+  }
+  if (skillId === "w5") {
+    // Exécution
+    if (mHp / monsterMaxHp < pow.threshold)
+      return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
+    return calcDamage(atk, mDef, { ignoreDef });
+  }
+  if (skillId === "w6")
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult); // Rage des Titans
+  if (skillId === "w_ult") {
+    // Jugement Divin
+    if (mHp / monsterMaxHp < pow.threshold) return mHp; // instakill
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
+  }
+  // MAGE BASE
+  if (skillId === "m1")
+    return calcDamage(atk, mDef, { ignoreDef: ignoreDef + pow.ignoreDef });
+  if (skillId === "m2") return Math.floor((mHp * pow.drain) / 100); // Drain
+  if (skillId === "m3")
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
+  // MAGE NOUVEAUX
+  if (skillId === "m4") return calcDamage(atk, mDef, { ignoreDef }); // Distorsion
+  if (skillId === "m5") return Math.floor(atk * pow.familiarAtk) * pow.turns; // Invocation (total)
+  if (skillId === "m6") return Math.floor(mHp * pow.drainPct); // Singularité
+  if (skillId === "m_ult")
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * pow.mult);
+  // ARCHER BASE
+  if (skillId === "a1")
+    return calcDamage(atk, mDef, {
+      ignoreDef,
+      isCrit: true,
+      critMult: pow.critMult,
+    });
+  if (skillId === "a2") return calcDamage(atk, mDef, { ignoreDef }); // Poison
+  if (skillId === "a3") {
+    // Pluie de flèches
+    let d = 0;
+    for (let h = 0; h < pow.hits; h++)
+      d += calcDamage(Math.floor(atk * 0.6), mDef, { ignoreDef });
+    return d;
+  }
+  // ARCHER NOUVEAUX
+  if (skillId === "a4")
+    return calcDamage(atk, mDef, {
+      ignoreDef: 100,
+      isCrit: true,
+      critMult: pow.critMult,
+    }); // Œil de Lynx
+  if (skillId === "a5")
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.atkMult); // Tir de l'Ombre
+  if (skillId === "a6") {
+    // Barrage Final
+    let d = 0;
+    for (let h = 0; h < pow.hits; h++)
+      d += calcDamage(atk, mDef, { ignoreDef });
+    return d;
+  }
+  if (skillId === "a_ult") {
+    // Tempête Mortelle
+    let d = 0;
+    for (let h = 0; h < pow.hits; h++)
+      d += calcDamage(Math.floor(atk * pow.atkMult), mDef, { ignoreDef });
+    return d;
+  }
+  return calcDamage(atk, mDef, { ignoreDef });
+}
+
+// ─── Applique les effets secondaires d'un skill ──────────────────────────────
+function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
+  let desc = "";
+  const s = state;
+
+  // GUERRIER
+  if (skillId === "w2") {
+    // Cri de Guerre
+    const reduce =
+      specs.w2_var === "A"
+        ? 0.6
+        : specs.w2_var2 === "A"
+          ? 0.8
+          : pow.atkReduce / 100;
+    s.mAtk = Math.floor(s.mAtk * (1 - reduce));
+    desc += `ATK -${Math.floor(reduce * 100)}% ! `;
+  }
+  if (skillId === "w3") {
+    // Bouclier Divin
+    s.absorbUsed = true;
+    desc += `Absorption ${pow.absorb}% ! `;
+  }
+  if (skillId === "w4") {
+    // Tourbillon
+    if (specs.w4_var === "A" || specs.w4_var2 === "A") {
+      s.burnTurns = specs.w4_var2 === "A" ? 5 : 3;
+      s.burnDmg = specs.w4_var2 === "A" ? 25 : 15;
+      desc += `🔥 Brûlure ${s.burnDmg}/tour x${s.burnTurns} ! `;
+    }
+    if (specs.w4_var === "B" || specs.w4_var2 === "B") {
+      const pct = specs.w4_var2 === "B" ? 0.7 : 0.4;
+      s.pHp = Math.min(s.pHp + Math.floor(pdmg * pct), s.maxHp);
+      desc += `🩸 Vol de vie ${Math.floor(pct * 100)}% ! `;
+    }
+  }
+  if (skillId === "w5") {
+    // Exécution
+    if (s.mHp - pdmg <= 0 && (specs.w5_var === "A" || specs.w5_var2 === "A"))
+      desc += "☠️ Instakill ! ";
+    else desc += `💀 ${pow.mult}× dégâts ! `;
+  }
+  if (skillId === "w6") {
+    // Rage des Titans
+    s.immuneTurns = specs.w6_var2 === "A" ? 2 : 1;
+    desc += `🔱 Immunité ${s.immuneTurns} tour(s) ! `;
+  }
+  if (skillId === "w_ult") {
+    s.immuneTurns = 2;
+    desc += "💫 JUGEMENT DIVIN ! ";
+  }
+
+  // MAGE
+  if (skillId === "m2") {
+    // Drain de Mana
+    const healMult = specs.m2_var === "B" ? 2 : 1;
+    s.pHp = Math.min(s.pHp + Math.floor(pdmg * healMult), s.maxHp);
+    desc += `💜 Drain ${pow.drain}% — soigne **${Math.floor(pdmg * healMult)}** HP ! `;
+  }
+  if (skillId === "m3") {
+    // Tempête Arcanique
+    const sd = Math.floor((pdmg * pow.selfDmg) / 100);
+    s.pHp -= sd;
+    desc += `⚡ x${pow.mult} (-${sd} HP) ! `;
+  }
+  if (skillId === "m4") {
+    // Distorsion Temporelle
+    s.monsterSkipTurns =
+      specs.m4_var2 === "A" ? 2 : specs.m4_var === "A" ? 1 : 0;
+    s.invertNextAttack = specs.m4_var === "B" || specs.m4_var2 === "B";
+    desc += specs.m4_var === "A" ? "⏳ Gel ! " : "🔄 Inversion ! ";
+  }
+  if (skillId === "m5") {
+    // Invocation
+    const turns =
+      specs.m5_var2 === "A"
+        ? 5
+        : specs.m5_var === "A"
+          ? 5
+          : specs.m5_var2 === "B"
+            ? 4
+            : 3;
+    const famCount = specs.m5_var2 === "B" ? 3 : specs.m5_var === "B" ? 2 : 1;
+    const famAtk =
+      specs.m5_var2 === "A" ? 1.2 : specs.m5_var === "A" ? 0.8 : 0.5;
+    s.familiarTurns = turns;
+    s.familiarAtk = famAtk;
+    s.familiarCount = famCount;
+    desc += `🔯 Invocation x${famCount} pendant ${turns} tours ! `;
+  }
+  if (skillId === "m6") {
+    desc += `🌌 Singularité — aspire **${pdmg}** HP ! `;
+  }
+  if (skillId === "m_ult") {
+    desc += "💫 APOCALYPSE ARCANIQUE ! ";
+  }
+
+  // ARCHER
+  if (skillId === "a1") desc += `🎯 Critique x${pow.critMult.toFixed(1)} ! `;
+  if (skillId === "a2") {
+    // Flèche Empoisonnée
+    const turns = specs.a2_var2 === "A" ? 8 : specs.a2_var === "A" ? 5 : 3;
+    s.poisonTurns = turns;
+    s.poisonDmg = pow.poisonDmg;
+    desc += `🕸️ Poison ${pow.poisonDmg}/tour x${turns} ! `;
+  }
+  if (skillId === "a3") {
+    // Pluie de Flèches
+    const hits =
+      specs.a3_var2 === "A"
+        ? 8
+        : specs.a3_var === "A"
+          ? 5
+          : specs.a3_var2 === "B"
+            ? 5
+            : 3;
+    if (specs.a3_var === "B" || specs.a3_var2 === "B") {
+      const bTurns = specs.a3_var2 === "B" ? 5 : 3;
+      s.burnTurns = bTurns;
+      s.burnDmg = 12;
+      desc += `🔥 Brûlure x${bTurns} ! `;
+    }
+    desc += `🌧️ ${hits} tirs ! `;
+  }
+  if (skillId === "a4") {
+    // Œil de Lynx
+    desc += `🦅 Crit x${pow.critMult} garanti ! `;
+    if (specs.a4_var === "B" || specs.a4_var2 === "B") {
+      s.ignoreDefTurns = specs.a4_var2 === "B" ? 5 : 3;
+      desc += "🎯 Ignore DEF ! ";
+    }
+  }
+  if (skillId === "a5") {
+    // Tir de l'Ombre
+    const noRetTurns = specs.a5_var2 === "A" ? 3 : specs.a5_var === "A" ? 2 : 1;
+    s.monsterSkipTurns = noRetTurns;
+    desc += `🌑 Pas de riposte x${noRetTurns} tour(s) ! `;
+    if (specs.a5_var === "B" || specs.a5_var2 === "B") {
+      s.poisonTurns = 3;
+      s.poisonDmg = 15;
+      desc += "🕸️ Poison ! ";
+    }
+  }
+  if (skillId === "a6") {
+    desc += `💥 Barrage ${pow.hits} flèches ! `;
+  }
+  if (skillId === "a_ult") {
+    desc += `💫 TEMPÊTE MORTELLE ${pow.hits} flèches ! `;
+  }
+
+  return desc;
+}
+
 export async function execute(interaction) {
   await interaction.deferReply();
   const userId = interaction.user.id;
@@ -239,13 +502,22 @@ export async function execute(interaction) {
     armor: null,
     accessory: null,
     availSkills: [],
-    skillCooldowns: { 1: 0, 2: 0, 3: 0 },
+    skillCooldowns: {},
     monsterSkillCd: 0,
     poisonTurns: 0,
     poisonDmg: 0,
+    burnTurns: 0,
+    burnDmg: 0,
     absorbUsed: false,
+    immuneTurns: 0,
+    monsterSkipTurns: 0,
+    invertNextAttack: false,
+    ignoreDefTurns: 0,
+    familiarTurns: 0,
+    familiarAtk: 0,
+    familiarCount: 1,
+    ultUsed: false,
     resurrected: false,
-    atkReduceApplied: false,
     combatLog: [],
     turn: 0,
     monsterMaxHp: 0,
@@ -355,6 +627,8 @@ async function startCombat(state, msg, player, mode) {
   const variantLabel = variant.label ? ` [${variant.label}]` : "";
   const traitInfo = TRAITS[base.trait];
   const cls = CLASSES[player.class];
+  const skillSpecs = player.skill_specs || {};
+  const availSkills = getPlayerSkills(player.class, player.level, skillSpecs);
 
   if (mode === "auto") {
     state.phase = "combat_auto";
@@ -374,6 +648,8 @@ async function startCombat(state, msg, player, mode) {
       variantLabel,
       traitInfo,
       cls,
+      availSkills,
+      skillSpecs,
     );
   } else {
     Object.assign(state, {
@@ -392,14 +668,24 @@ async function startCombat(state, msg, player, mode) {
       weapon,
       armor,
       accessory,
-      availSkills: getAvailableSkills(player.class, player.level),
-      skillCooldowns: { 1: 0, 2: 0, 3: 0 },
+      availSkills,
+      skillSpecs,
+      skillCooldowns: initCooldowns(availSkills),
       monsterSkillCd: 0,
       poisonTurns: 0,
       poisonDmg: 0,
+      burnTurns: 0,
+      burnDmg: 0,
       absorbUsed: false,
+      immuneTurns: 0,
+      monsterSkipTurns: 0,
+      invertNextAttack: false,
+      ignoreDefTurns: 0,
+      familiarTurns: 0,
+      familiarAtk: 0,
+      familiarCount: 1,
+      ultUsed: false,
       resurrected: false,
-      atkReduceApplied: false,
       combatLog: [],
       turn: 0,
       variantLabel,
@@ -429,6 +715,8 @@ async function runAutoFight(
   variantLabel,
   traitInfo,
   cls,
+  availSkills,
+  skillSpecs,
 ) {
   const userId = player.user_id;
   let mHp = mStats.hp,
@@ -439,19 +727,34 @@ async function runAutoFight(
   const lifesteal = getStatBonus(weapon, armor, "lifesteal", accessory);
   const thorns = getStatBonus(weapon, armor, "thorns", accessory);
   const critBonus = getStatBonus(weapon, armor, "crit_bonus", accessory);
-  const availSkills = getAvailableSkills(player.class, player.level);
-  let skillCd = 0,
-    monsterSkillCd = 0,
+  const cds = initCooldowns(availSkills);
+  let monsterSkillCd = 0,
     poisonTurns = 0,
-    poisonDmg = 0;
+    poisonDmg = 0,
+    burnTurns = 0,
+    burnDmg = 0;
   let resurrected = false,
     absorbNext = false,
     mAtkReduced = false;
+  let familiarTurns = 0,
+    familiarAtk = 0,
+    familiarCount = 1;
+  let immuneTurns = 0,
+    monsterSkipTurns = 0;
   const log = [];
   let won = false;
   const monsterMaxHp = mStats.hp;
 
-  for (let t = 1; t <= 25 && mHp > 0 && pHp > 0; t++) {
+  // Sélection auto du meilleur skill disponible
+  function pickBestSkill(t) {
+    for (const sk of [...availSkills].reverse()) {
+      if (sk.id.endsWith("_ult") && state.ultUsed) continue;
+      if (cds[sk.id] === 0) return sk;
+    }
+    return null;
+  }
+
+  for (let t = 1; t <= 30 && mHp > 0 && pHp > 0; t++) {
     if (base.trait === "atk_growth")
       mAtk = Math.floor(base.atk * variant.atkMult * Math.pow(1.1, t - 1));
     if (base.trait === "def_growth")
@@ -461,64 +764,98 @@ async function runAutoFight(
     const enrageMult =
       enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
     const atk = Math.floor(baseAtk * enrageMult);
+    const effIgnoreDef = ignoreDef + (monsterSkipTurns > 0 ? 30 : 0);
     let pdmg = 0,
       skillUsed = null;
 
-    if (skillCd === 0 && availSkills.length > 0 && mHp / monsterMaxHp < 0.55) {
-      const sk = availSkills[availSkills.length - 1];
-      const pow = skillPower(`${player.class}_${sk.id}`, player.level);
-      skillCd = sk.cooldownTurns;
+    // Familier actif
+    if (familiarTurns > 0) {
+      const famDmg = Math.floor(atk * familiarAtk) * familiarCount;
+      mHp -= famDmg;
+      log.push(`Tour ${t} 🔯 Familier x${familiarCount} — **${famDmg}** dmg`);
+      familiarTurns--;
+      if (mHp <= 0) {
+        won = true;
+        break;
+      }
+    }
+
+    // Utiliser skill si disponible et monstre < 60% HP (auto)
+    const sk = mHp / monsterMaxHp < 0.65 ? pickBestSkill(t) : null;
+    if (sk) {
+      const pow = skillPower(sk.id, player.level);
+      cds[sk.id] = sk.cooldownTurns;
       skillUsed = sk;
+      if (sk.id.endsWith("_ult")) state.ultUsed = true;
+
+      // Effets spéciaux auto
+      if (sk.id === "w2" && !mAtkReduced) {
+        mAtk = Math.floor(mAtk * 0.65);
+        mAtkReduced = true;
+      }
+      if (sk.id === "w3") absorbNext = true;
+      if (sk.id === "w4" && skillSpecs.w4_var === "A") {
+        burnTurns = 3;
+        burnDmg = 15;
+      }
+      if (sk.id === "w4" && skillSpecs.w4_var === "B") {
+        /* lifesteal appliqué après */
+      }
+      if (sk.id === "w6" || sk.id === "w_ult")
+        immuneTurns = sk.id === "w_ult" ? 2 : 1;
+      if (sk.id === "m2") {
+        /* heal appliqué après */
+      }
+      if (sk.id === "m3") {
+        /* selfDmg appliqué après */
+      }
+      if (sk.id === "m4") monsterSkipTurns = skillSpecs.m4_var === "A" ? 1 : 0;
+      if (sk.id === "m5") {
+        familiarTurns = 3;
+        familiarAtk = 0.5;
+        familiarCount = 1;
+      }
+      if (sk.id === "a2") {
+        poisonTurns = skillSpecs.a2_var === "A" ? 5 : 3;
+        poisonDmg = pow.poisonDmg;
+      }
+      if (sk.id === "a5") monsterSkipTurns = 1;
+
       pdmg = computeSkillDamage(
-        player.class,
         sk.id,
         pow,
         atk,
         mDef,
-        ignoreDef,
+        effIgnoreDef,
         mHp,
         monsterMaxHp,
       );
 
-      // ✅ FIX: Drain de Mana — heal le joueur
-      if (player.class === "mage" && sk.id === 2) {
-        pHp = Math.min(pHp + pdmg, maxHp);
-      }
-      // ✅ FIX: Tempête Arcanique — selfDmg correct
-      if (player.class === "mage" && sk.id === 3) {
-        pHp -= Math.floor(pdmg * (pow.selfDmg / 100));
-      }
-      // ✅ FIX: Cri de Guerre — réduire mAtk en auto
-      if (player.class === "warrior" && sk.id === 2 && !mAtkReduced) {
-        mAtk = Math.floor(mAtk * (1 - pow.atkReduce / 100));
-        mAtkReduced = true;
-      }
-      // ✅ FIX: Bouclier Divin — absorb au prochain tour en auto
-      if (player.class === "warrior" && sk.id === 3) {
-        absorbNext = true;
-      }
-      if (player.class === "archer" && sk.id === 2) {
-        poisonTurns = 3;
-        poisonDmg = pow.poisonDmg;
-      }
+      // Post-skill heal/dmg
+      if (sk.id === "m2") pHp = Math.min(pHp + pdmg, maxHp);
+      if (sk.id === "m3") pHp -= Math.floor((pdmg * pow.selfDmg) / 100);
+      if (sk.id === "w4" && skillSpecs.w4_var === "B")
+        pHp = Math.min(pHp + Math.floor(pdmg * 0.4), maxHp);
     } else {
       pdmg = calcDamage(atk, mDef, {
-        ignoreDef,
+        ignoreDef: effIgnoreDef,
         isCrit: Math.random() < critChance(player.class, critBonus),
         critMult: 1.8,
       });
     }
 
-    // Lifesteal items
-    if (lifesteal > 0)
+    if (lifesteal > 0 && sk?.id !== "m2")
       pHp = Math.min(pHp + Math.floor((pdmg * lifesteal) / 100), maxHp);
-    // Poison
     if (poisonTurns > 0) {
       mHp -= poisonDmg;
       poisonTurns--;
     }
-
+    if (burnTurns > 0) {
+      mHp -= burnDmg;
+      burnTurns--;
+    }
     mHp -= pdmg;
+
     if (mHp <= 0 && base.trait === "resurrection" && !resurrected) {
       mHp = Math.floor(monsterMaxHp * 0.3);
       resurrected = true;
@@ -529,52 +866,56 @@ async function runAutoFight(
     }
 
     // Attaque monstre
-    const effMAtk =
-      base.trait === "enrage" && mHp / monsterMaxHp < 0.5
-        ? Math.floor(mAtk * 2)
-        : mAtk;
     let mdmg = 0,
       mAtkLabel = "";
-    if (
-      monsterSkillCd === 0 &&
-      base.skill_name &&
-      base.skill_dmg_mult &&
-      t % (base.skill_cooldown || 3) === 0
-    ) {
-      mdmg = Math.max(
-        1,
-        Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
-      );
-      mAtkLabel = ` ${base.skill_emoji || "⚡"} **${base.skill_name}**`;
-      monsterSkillCd = base.skill_cooldown || 3;
+    if (monsterSkipTurns > 0) {
+      monsterSkipTurns--;
+      mAtkLabel = " ⏳ [Annulé]";
     } else {
-      mdmg = Math.max(1, calcDamage(effMAtk, pDef));
+      const effMAtk =
+        base.trait === "enrage" && mHp / monsterMaxHp < 0.5
+          ? Math.floor(mAtk * 2)
+          : mAtk;
+      if (
+        monsterSkillCd === 0 &&
+        base.skill_name &&
+        base.skill_dmg_mult &&
+        t % (base.skill_cooldown || 3) === 0
+      ) {
+        mdmg = Math.max(
+          1,
+          Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
+        );
+        mAtkLabel = ` ${base.skill_emoji || "⚡"} **${base.skill_name}**`;
+        monsterSkillCd = base.skill_cooldown || 3;
+      } else {
+        mdmg = Math.max(1, calcDamage(effMAtk, pDef));
+      }
+      if (absorbNext) {
+        mdmg = Math.floor(mdmg * 0.5);
+        absorbNext = false;
+      }
+      if (immuneTurns > 0) {
+        mdmg = 0;
+        immuneTurns--;
+        mAtkLabel += " [Immunité]";
+      }
+      if (thorns > 0)
+        mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
+      if (base.trait === "lifesteal")
+        mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
+      if (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) {
+        const d2 = Math.max(1, calcDamage(mAtk, pDef));
+        pHp -= d2;
+        mdmg += d2;
+      }
+      pHp -= mdmg;
     }
-
-    // ✅ FIX: Bouclier Divin auto — absorption
-    if (absorbNext) {
-      const absorbVal = getStatBonus(weapon, armor, "absorb", accessory);
-      const absorb = Math.floor(40 + Math.min(player.level / 20, 1) * 20);
-      mdmg = Math.floor(
-        mdmg * (1 - (absorbVal > 0 ? absorbVal : absorb) / 100),
-      );
-      absorbNext = false;
-    }
-
-    if (thorns > 0) mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
-    if (base.trait === "lifesteal")
-      mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
-    if (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) {
-      const d2 = Math.max(1, calcDamage(mAtk, pDef));
-      pHp -= d2;
-      mdmg += d2;
-    }
-    pHp -= mdmg;
 
     log.push(
       `Tour ${t}${skillUsed ? " " + skillUsed.emoji : ""} — Vous **${pdmg}** | Monstre${mAtkLabel} **${mdmg}**`,
     );
-    if (skillCd > 0) skillCd--;
+    for (const id of Object.keys(cds)) if (cds[id] > 0) cds[id]--;
     if (monsterSkillCd > 0) monsterSkillCd--;
   }
 
@@ -612,6 +953,11 @@ async function runAutoFight(
       embed.addFields({
         name: "⬆️ Niveau !",
         value: `Niveau **${outcome.newLevel}** atteint !`,
+      });
+    if (outcome.specUnlocked)
+      embed.addFields({
+        name: "⚡ Spécialisation disponible !",
+        value: `Utilisez \`/specialize\` pour choisir votre évolution de skill au niveau **${outcome.specUnlocked}** !`,
       });
     return msg.edit({
       embeds: [embed],
@@ -660,6 +1006,9 @@ function buildCombatEmbed(state) {
     maxHp,
     combatLog,
     turn,
+    familiarTurns,
+    immuneTurns,
+    monsterSkipTurns,
   } = state;
   const traitStr = traitInfo?.label
     ? `⚠️ **${traitInfo.label}** — *${traitInfo.desc}*`
@@ -667,6 +1016,16 @@ function buildCombatEmbed(state) {
   const skillStr = monster.skill_name
     ? `⚡ Skill ennemi: **${monster.skill_name}** (CD:${monster.skill_cooldown} tours)`
     : "";
+  const statusStr = [
+    familiarTurns > 0 ? `🔯 Familier actif (${familiarTurns} tours)` : "",
+    immuneTurns > 0 ? `🛡️ Immunité (${immuneTurns} tours)` : "",
+    monsterSkipTurns > 0 ? `⏳ Monstre gelé (${monsterSkipTurns} tours)` : "",
+    state.poisonTurns > 0 ? `🕸️ Poison (${state.poisonTurns} tours)` : "",
+    state.burnTurns > 0 ? `🔥 Brûlure (${state.burnTurns} tours)` : "",
+  ]
+    .filter(Boolean)
+    .join(" | ");
+
   return new EmbedBuilder()
     .setTitle(
       `⚔️ ${ZONES[zoneKey].emoji} ${ZONES[zoneKey].name} — Tour ${turn + 1}`,
@@ -678,6 +1037,7 @@ function buildCombatEmbed(state) {
         `${monster.emoji}${variantLabel} **${monster.name}** ❤️ ${hpBar(mHp, monsterMaxHp)} ${mHp}/${monsterMaxHp}`,
         traitStr,
         skillStr,
+        statusStr,
         "━━━━━━━━━━━━━━━━━━━━━━",
         combatLog.slice(-3).join("\n") || "…",
       ]
@@ -687,17 +1047,23 @@ function buildCombatEmbed(state) {
 }
 
 function buildCombatRow(state) {
-  const { availSkills, skillCooldowns } = state;
+  const { availSkills, skillCooldowns, ultUsed } = state;
   const skBtns = availSkills.map((s) =>
     new ButtonBuilder()
       .setCustomId(`sk_${s.id}`)
       .setLabel(
         `${s.emoji} ${s.name}${skillCooldowns[s.id] > 0 ? ` (${skillCooldowns[s.id]})` : ""}`,
       )
-      .setStyle(ButtonStyle.Primary)
-      .setDisabled(skillCooldowns[s.id] > 0),
+      .setStyle(
+        s.id.endsWith("_ult") ? ButtonStyle.Success : ButtonStyle.Primary,
+      )
+      .setDisabled(
+        skillCooldowns[s.id] > 0 || (s.id.endsWith("_ult") && ultUsed),
+      ),
   );
-  return new ActionRowBuilder().addComponents(
+  // Max 4 boutons de skill + 1 attaque + 1 fuite = 6 max (limite Discord = 5 par row)
+  // On utilise plusieurs rows si nécessaire
+  const allBtns = [
     new ButtonBuilder()
       .setCustomId("atk")
       .setLabel("⚔️ Attaquer")
@@ -707,7 +1073,11 @@ function buildCombatRow(state) {
       .setCustomId("flee")
       .setLabel("🏃 Fuir")
       .setStyle(ButtonStyle.Secondary),
-  );
+  ];
+  const rows = [];
+  for (let i = 0; i < allBtns.length; i += 5)
+    rows.push(new ActionRowBuilder().addComponents(allBtns.slice(i, i + 5)));
+  return rows;
 }
 
 async function handleCombatTurn(btn, state, msg, player) {
@@ -721,6 +1091,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     monsterBase: base,
     variant,
     availSkills,
+    skillSpecs,
   } = state;
   let {
     mHp,
@@ -735,9 +1106,17 @@ async function handleCombatTurn(btn, state, msg, player) {
     monsterSkillCd,
     poisonTurns,
     poisonDmg,
+    burnTurns,
+    burnDmg,
     absorbUsed,
     resurrected,
     combatLog,
+    familiarTurns,
+    familiarAtk,
+    familiarCount,
+    immuneTurns,
+    monsterSkipTurns,
+    ignoreDefTurns,
   } = state;
 
   if (base.trait === "atk_growth") {
@@ -757,11 +1136,53 @@ async function handleCombatTurn(btn, state, msg, player) {
   const enrageMult =
     enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
   const atk = Math.floor(baseAtk * enrageMult);
-  const ignoreDef = getStatBonus(weapon, armor, "ignore_def", accessory);
+  const ignoreDef =
+    getStatBonus(weapon, armor, "ignore_def", accessory) +
+    (ignoreDefTurns > 0 ? 100 : 0);
   const lifesteal = getStatBonus(weapon, armor, "lifesteal", accessory);
   const thorns = getStatBonus(weapon, armor, "thorns", accessory);
   let pdmg = 0,
     turnDesc = "";
+
+  if (ignoreDefTurns > 0) {
+    state.ignoreDefTurns--;
+    ignoreDefTurns--;
+  }
+
+  // Familier actif
+  if (familiarTurns > 0) {
+    const famDmg = Math.floor(atk * familiarAtk) * familiarCount;
+    mHp -= famDmg;
+    state.familiarTurns--;
+    combatLog.push(
+      `Tour ${state.turn} 🔯 Familier x${familiarCount} — **${famDmg}** dmg`,
+    );
+    if (mHp <= 0) {
+      mHp = 0;
+      state.mHp = 0;
+      state.phase = "replay";
+      const outcome = await processVictory(
+        player,
+        base,
+        variant,
+        zoneKey,
+        userId,
+        maxHp,
+      );
+      return await handleVictory(
+        msg,
+        state,
+        outcome,
+        player,
+        base,
+        variantLabel(state),
+        pHp,
+        maxHp,
+        combatLog,
+        zoneKey,
+      );
+    }
+  }
 
   if (btn.customId === "flee") {
     const fc =
@@ -788,7 +1209,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.combatLog = combatLog;
     return msg.edit({
       embeds: [buildCombatEmbed(state)],
-      components: [buildCombatRow(state)],
+      components: buildCombatRow(state),
     });
   } else if (btn.customId === "atk") {
     const isCrit =
@@ -800,14 +1221,20 @@ async function handleCombatTurn(btn, state, msg, player) {
     pdmg = calcDamage(atk, mDef, { ignoreDef, isCrit, critMult: 1.8 });
     turnDesc = isCrit ? "💥 CRITIQUE — " : "";
   } else if (btn.customId.startsWith("sk_")) {
-    const skId = parseInt(btn.customId.replace("sk_", ""));
+    const skId = btn.customId.replace("sk_", "");
     const sk = availSkills.find((s) => s.id === skId);
-    if (!sk || skillCooldowns[skId] > 0) return;
-    const pow = skillPower(`${player.class}_${skId}`, player.level);
+    if (
+      !sk ||
+      skillCooldowns[skId] > 0 ||
+      (skId.endsWith("_ult") && state.ultUsed)
+    )
+      return;
+    const pow = skillPower(skId, player.level);
     skillCooldowns[skId] = sk.cooldownTurns;
+    if (skId.endsWith("_ult")) state.ultUsed = true;
     turnDesc = `${sk.emoji} **${sk.name}** — `;
+
     pdmg = computeSkillDamage(
-      player.class,
       skId,
       pow,
       atk,
@@ -817,62 +1244,56 @@ async function handleCombatTurn(btn, state, msg, player) {
       monsterMaxHp,
     );
 
-    if (player.class === "warrior" && skId === 2) {
-      state.mAtk = Math.floor(mAtk * (1 - pow.atkReduce / 100));
-      mAtk = state.mAtk;
-      turnDesc += `ATK -${pow.atkReduce}% ! `;
-    }
-    if (player.class === "warrior" && skId === 3) {
-      state.absorbUsed = true;
-      absorbUsed = true;
-      turnDesc += `Absorption ${pow.absorb}% ! `;
-    }
-    // ✅ FIX: Drain de Mana interactif — heal le joueur
-    if (player.class === "mage" && skId === 2) {
-      pHp = Math.min(pHp + pdmg, maxHp);
-      turnDesc += `Drain ${pow.drain}% — soigne **${pdmg}** HP ! `;
-    }
-    if (player.class === "mage" && skId === 3) {
-      const sd = Math.floor((pdmg * pow.selfDmg) / 100);
-      pHp -= sd;
-      turnDesc += `x${pow.mult} (-${sd} HP) ! `;
-    }
-    if (player.class === "archer" && skId === 1)
-      turnDesc += `Critique x${pow.critMult.toFixed(1)} ! `;
-    if (player.class === "archer" && skId === 2) {
-      state.poisonTurns = 3;
-      state.poisonDmg = pow.poisonDmg;
-      poisonTurns = 3;
-      poisonDmg = pow.poisonDmg;
-      turnDesc += `Poison ${pow.poisonDmg}/tour ! `;
-    }
-    if (player.class === "archer" && skId === 3) {
-      const hs = [];
-      pdmg = 0;
-      for (let h = 0; h < pow.hits; h++) {
-        const d = calcDamage(Math.floor(atk * 0.6), mDef, { ignoreDef });
-        pdmg += d;
-        hs.push(d);
-      }
-      turnDesc += `${pow.hits} tirs (${hs.join("+")}=${pdmg}) ! `;
-    }
+    // Effets secondaires interactif
+    state.mAtk = mAtk;
+    state.pHp = pHp;
+    state.mHp = mHp;
+    state.poisonTurns = poisonTurns;
+    state.poisonDmg = poisonDmg;
+    state.burnTurns = burnTurns;
+    state.burnDmg = burnDmg;
+    state.familiarTurns = familiarTurns;
+    state.familiarAtk = familiarAtk;
+    state.familiarCount = familiarCount;
+    state.immuneTurns = immuneTurns;
+    state.monsterSkipTurns = monsterSkipTurns;
+    state.ignoreDefTurns = ignoreDefTurns;
+
+    turnDesc += applySkillSideEffects(skId, pow, state, pdmg, skillSpecs);
+
+    // Lire les valeurs mises à jour
+    mAtk = state.mAtk;
+    pHp = state.pHp;
+    mHp = state.mHp;
+    poisonTurns = state.poisonTurns;
+    poisonDmg = state.poisonDmg;
+    burnTurns = state.burnTurns;
+    burnDmg = state.burnDmg;
+    familiarTurns = state.familiarTurns;
+    familiarAtk = state.familiarAtk;
+    familiarCount = state.familiarCount;
+    immuneTurns = state.immuneTurns;
+    monsterSkipTurns = state.monsterSkipTurns;
     state.skillCooldowns = skillCooldowns;
   }
 
-  // Lifesteal items (pas sur drain mage car déjà healé)
+  // Lifesteal items (sauf drain mage déjà healé)
   if (
     lifesteal > 0 &&
     pdmg > 0 &&
-    !(btn.customId === "sk_2" && player.class === "mage")
+    !(btn.customId.startsWith("sk_") && btn.customId.includes("m2"))
   )
     pHp = Math.min(pHp + Math.floor((pdmg * lifesteal) / 100), maxHp);
 
-  // Poison
+  // DoT
   if (poisonTurns > 0) {
     mHp -= poisonDmg;
     state.poisonTurns--;
   }
-
+  if (burnTurns > 0) {
+    mHp -= burnDmg;
+    state.burnTurns--;
+  }
   mHp -= pdmg;
 
   if (mHp <= 0 && base.trait === "resurrection" && !resurrected) {
@@ -919,6 +1340,11 @@ async function handleCombatTurn(btn, state, msg, player) {
         name: "⬆️",
         value: `Niveau **${outcome.newLevel}** atteint !`,
       });
+    if (outcome.specUnlocked)
+      e.addFields({
+        name: "⚡ Spécialisation !",
+        value: `Utilisez \`/specialize\` — palier **${outcome.specUnlocked}** disponible !`,
+      });
     return msg.edit({ embeds: [e], components: [replayRow(zoneKey)] });
   }
 
@@ -929,47 +1355,60 @@ async function handleCombatTurn(btn, state, msg, player) {
       : mAtk;
   let mdmg = 0,
     mAtkLabel = "";
-  if (
-    monsterSkillCd === 0 &&
-    base.skill_name &&
-    base.skill_dmg_mult &&
-    state.turn % (base.skill_cooldown || 3) === 0
-  ) {
-    mdmg = Math.max(
-      1,
-      Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
-    );
-    mAtkLabel = ` ${base.skill_emoji || "⚡"} **${base.skill_name}**`;
-    state.monsterSkillCd = base.skill_cooldown || 3;
-    monsterSkillCd = state.monsterSkillCd;
-  } else {
-    mdmg = Math.max(1, calcDamage(effMAtk, pDef));
-  }
 
-  if (absorbUsed) {
-    mdmg = Math.floor(
-      mdmg * (1 - getStatBonus(weapon, armor, "absorb", accessory) / 100),
-    );
-    state.absorbUsed = false;
+  if (monsterSkipTurns > 0) {
+    monsterSkipTurns--;
+    state.monsterSkipTurns = monsterSkipTurns;
+    mAtkLabel = " ⏳ [Annulé]";
+  } else {
+    if (
+      monsterSkillCd === 0 &&
+      base.skill_name &&
+      base.skill_dmg_mult &&
+      state.turn % (base.skill_cooldown || 3) === 0
+    ) {
+      mdmg = Math.max(
+        1,
+        Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
+      );
+      mAtkLabel = ` ${base.skill_emoji || "⚡"} **${base.skill_name}**`;
+      state.monsterSkillCd = base.skill_cooldown || 3;
+      monsterSkillCd = state.monsterSkillCd;
+    } else {
+      mdmg = Math.max(1, calcDamage(effMAtk, pDef));
+    }
+    if (absorbUsed) {
+      mdmg = Math.floor(
+        mdmg * (1 - getStatBonus(weapon, armor, "absorb", accessory) / 100),
+      );
+      state.absorbUsed = false;
+    }
+    if (immuneTurns > 0) {
+      mdmg = 0;
+      state.immuneTurns--;
+      mAtkLabel += " [Immunité]";
+    }
+    if (thorns > 0) mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
+    if (base.trait === "lifesteal")
+      mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
+    if (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) {
+      const d2 = Math.max(1, calcDamage(mAtk, pDef));
+      pHp -= d2;
+      mdmg += d2;
+    }
+    pHp -= mdmg;
   }
-  if (thorns > 0) mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
-  if (base.trait === "lifesteal")
-    mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
-  if (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) {
-    const d2 = Math.max(1, calcDamage(mAtk, pDef));
-    pHp -= d2;
-    mdmg += d2;
-  }
-  pHp -= mdmg;
 
   combatLog.push(
     `Tour ${state.turn} — ${turnDesc}Vous **${pdmg}** dmg | ${base.emoji}${mAtkLabel} **${mdmg}** dmg`,
   );
-  for (const id of [1, 2, 3]) if (skillCooldowns[id] > 0) skillCooldowns[id]--;
+  for (const id of Object.keys(skillCooldowns))
+    if (skillCooldowns[id] > 0) skillCooldowns[id]--;
   if (monsterSkillCd > 0) state.monsterSkillCd--;
   state.mHp = mHp;
   state.pHp = pHp;
   state.combatLog = combatLog;
+  state.mAtk = mAtk;
   state.skillCooldowns = skillCooldowns;
 
   if (pHp <= 0) {
@@ -1000,45 +1439,11 @@ async function handleCombatTurn(btn, state, msg, player) {
   }
   await msg.edit({
     embeds: [buildCombatEmbed(state)],
-    components: [buildCombatRow(state)],
+    components: buildCombatRow(state),
   });
 }
 
-function computeSkillDamage(
-  cls,
-  skId,
-  pow,
-  atk,
-  mDef,
-  ignoreDef,
-  mHp,
-  monsterMaxHp,
-) {
-  if (cls === "warrior" && skId === 1)
-    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
-  if (cls === "warrior" && skId === 2)
-    return calcDamage(atk, mDef, { ignoreDef });
-  if (cls === "warrior" && skId === 3)
-    return calcDamage(atk, mDef, { ignoreDef });
-  if (cls === "mage" && skId === 1)
-    return calcDamage(atk, mDef, { ignoreDef: ignoreDef + pow.ignoreDef });
-  // ✅ FIX: Drain de Mana — retourne les HP drainés (appliqués comme heal ET comme dégâts)
-  if (cls === "mage" && skId === 2) return Math.floor((mHp * pow.drain) / 100);
-  if (cls === "mage" && skId === 3)
-    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
-  if (cls === "archer" && skId === 1)
-    return calcDamage(atk, mDef, {
-      ignoreDef,
-      isCrit: true,
-      critMult: pow.critMult,
-    });
-  if (cls === "archer" && skId === 2)
-    return calcDamage(atk, mDef, { ignoreDef });
-  if (cls === "archer" && skId === 3) {
-    let d = 0;
-    for (let h = 0; h < pow.hits; h++)
-      d += calcDamage(Math.floor(atk * 0.6), mDef, { ignoreDef });
-    return d;
-  }
-  return calcDamage(atk, mDef, { ignoreDef });
+// Helper pour extraire variantLabel depuis state
+function variantLabel(state) {
+  return state.variantLabel || "";
 }

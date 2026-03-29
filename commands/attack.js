@@ -694,7 +694,7 @@ async function startCombat(state, msg, player, mode) {
     });
     await msg.edit({
       embeds: [buildCombatEmbed(state)],
-      components: [buildCombatRow(state)],
+      components: buildCombatRow(state),
     });
   }
 }

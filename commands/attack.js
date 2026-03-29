@@ -245,6 +245,7 @@ export async function execute(interaction) {
     poisonDmg: 0,
     absorbUsed: false,
     resurrected: false,
+    atkReduceApplied: false,
     combatLog: [],
     turn: 0,
     monsterMaxHp: 0,
@@ -317,7 +318,6 @@ export async function execute(interaction) {
     }
   });
 
-  // ✅ Session expirée → supprime le message au lieu de laisser "Session expirée"
   collector.on("end", async (_, reason) => {
     if (reason === "time") await mainMsg.delete().catch(() => {});
   });
@@ -399,6 +399,7 @@ async function startCombat(state, msg, player, mode) {
       poisonDmg: 0,
       absorbUsed: false,
       resurrected: false,
+      atkReduceApplied: false,
       combatLog: [],
       turn: 0,
       variantLabel,
@@ -442,8 +443,10 @@ async function runAutoFight(
   let skillCd = 0,
     monsterSkillCd = 0,
     poisonTurns = 0,
-    poisonDmg = 0,
-    resurrected = false;
+    poisonDmg = 0;
+  let resurrected = false,
+    absorbNext = false,
+    mAtkReduced = false;
   const log = [];
   let won = false;
   const monsterMaxHp = mStats.hp;
@@ -453,6 +456,7 @@ async function runAutoFight(
       mAtk = Math.floor(base.atk * variant.atkMult * Math.pow(1.1, t - 1));
     if (base.trait === "def_growth")
       mDef = Math.floor(base.def * variant.defMult * Math.pow(1.1, t - 1));
+
     const enrageBonus = getStatBonus(weapon, armor, "enrage_self", accessory);
     const enrageMult =
       enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
@@ -475,8 +479,24 @@ async function runAutoFight(
         mHp,
         monsterMaxHp,
       );
-      if (player.class === "mage" && sk.id === 3)
-        pHp -= Math.floor((pdmg * pow.selfDmg) / 100);
+
+      // ✅ FIX: Drain de Mana — heal le joueur
+      if (player.class === "mage" && sk.id === 2) {
+        pHp = Math.min(pHp + pdmg, maxHp);
+      }
+      // ✅ FIX: Tempête Arcanique — selfDmg correct
+      if (player.class === "mage" && sk.id === 3) {
+        pHp -= Math.floor(pdmg * (pow.selfDmg / 100));
+      }
+      // ✅ FIX: Cri de Guerre — réduire mAtk en auto
+      if (player.class === "warrior" && sk.id === 2 && !mAtkReduced) {
+        mAtk = Math.floor(mAtk * (1 - pow.atkReduce / 100));
+        mAtkReduced = true;
+      }
+      // ✅ FIX: Bouclier Divin — absorb au prochain tour en auto
+      if (player.class === "warrior" && sk.id === 3) {
+        absorbNext = true;
+      }
       if (player.class === "archer" && sk.id === 2) {
         poisonTurns = 3;
         poisonDmg = pow.poisonDmg;
@@ -489,12 +509,15 @@ async function runAutoFight(
       });
     }
 
+    // Lifesteal items
     if (lifesteal > 0)
       pHp = Math.min(pHp + Math.floor((pdmg * lifesteal) / 100), maxHp);
+    // Poison
     if (poisonTurns > 0) {
       mHp -= poisonDmg;
       poisonTurns--;
     }
+
     mHp -= pdmg;
     if (mHp <= 0 && base.trait === "resurrection" && !resurrected) {
       mHp = Math.floor(monsterMaxHp * 0.3);
@@ -505,6 +528,7 @@ async function runAutoFight(
       break;
     }
 
+    // Attaque monstre
     const effMAtk =
       base.trait === "enrage" && mHp / monsterMaxHp < 0.5
         ? Math.floor(mAtk * 2)
@@ -526,6 +550,17 @@ async function runAutoFight(
     } else {
       mdmg = Math.max(1, calcDamage(effMAtk, pDef));
     }
+
+    // ✅ FIX: Bouclier Divin auto — absorption
+    if (absorbNext) {
+      const absorbVal = getStatBonus(weapon, armor, "absorb", accessory);
+      const absorb = Math.floor(40 + Math.min(player.level / 20, 1) * 20);
+      mdmg = Math.floor(
+        mdmg * (1 - (absorbVal > 0 ? absorbVal : absorb) / 100),
+      );
+      absorbNext = false;
+    }
+
     if (thorns > 0) mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
     if (base.trait === "lifesteal")
       mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
@@ -535,6 +570,7 @@ async function runAutoFight(
       mdmg += d2;
     }
     pHp -= mdmg;
+
     log.push(
       `Tour ${t}${skillUsed ? " " + skillUsed.emoji : ""} — Vous **${pdmg}** | Monstre${mAtkLabel} **${mdmg}**`,
     );
@@ -780,6 +816,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       mHp,
       monsterMaxHp,
     );
+
     if (player.class === "warrior" && skId === 2) {
       state.mAtk = Math.floor(mAtk * (1 - pow.atkReduce / 100));
       mAtk = state.mAtk;
@@ -790,8 +827,11 @@ async function handleCombatTurn(btn, state, msg, player) {
       absorbUsed = true;
       turnDesc += `Absorption ${pow.absorb}% ! `;
     }
-    if (player.class === "mage" && skId === 2)
-      turnDesc += `Drain ${pow.drain}% ! `;
+    // ✅ FIX: Drain de Mana interactif — heal le joueur
+    if (player.class === "mage" && skId === 2) {
+      pHp = Math.min(pHp + pdmg, maxHp);
+      turnDesc += `Drain ${pow.drain}% — soigne **${pdmg}** HP ! `;
+    }
     if (player.class === "mage" && skId === 3) {
       const sd = Math.floor((pdmg * pow.selfDmg) / 100);
       pHp -= sd;
@@ -819,12 +859,20 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.skillCooldowns = skillCooldowns;
   }
 
-  if (lifesteal > 0 && pdmg > 0)
+  // Lifesteal items (pas sur drain mage car déjà healé)
+  if (
+    lifesteal > 0 &&
+    pdmg > 0 &&
+    !(btn.customId === "sk_2" && player.class === "mage")
+  )
     pHp = Math.min(pHp + Math.floor((pdmg * lifesteal) / 100), maxHp);
+
+  // Poison
   if (poisonTurns > 0) {
     mHp -= poisonDmg;
     state.poisonTurns--;
   }
+
   mHp -= pdmg;
 
   if (mHp <= 0 && base.trait === "resurrection" && !resurrected) {
@@ -874,6 +922,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     return msg.edit({ embeds: [e], components: [replayRow(zoneKey)] });
   }
 
+  // Attaque monstre
   const effMAtk =
     base.trait === "enrage" && mHp / monsterMaxHp < 0.5
       ? Math.floor(mAtk * 2)
@@ -973,6 +1022,7 @@ function computeSkillDamage(
     return calcDamage(atk, mDef, { ignoreDef });
   if (cls === "mage" && skId === 1)
     return calcDamage(atk, mDef, { ignoreDef: ignoreDef + pow.ignoreDef });
+  // ✅ FIX: Drain de Mana — retourne les HP drainés (appliqués comme heal ET comme dégâts)
   if (cls === "mage" && skId === 2) return Math.floor((mHp * pow.drain) / 100);
   if (cls === "mage" && skId === 3)
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);

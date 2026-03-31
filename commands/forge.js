@@ -9,20 +9,27 @@ import {
 import { pool, rollItemStats } from "../utils/database.js";
 import { RARITY } from "../utils/game.js";
 
-// Coût forge selon niveau
 function getForgeCost(fromRarity, level) {
   const tier = level <= 10 ? 0 : level <= 20 ? 1 : 2;
   const costs = {
-    common: [{ frags: 5, gold: [150, 300, 500] }],
-    rare: [{ frags: 15, gold: [600, 1200, 2000] }],
-    epic: [{ frags: 40, gold: [2000, 4000, 8000] }],
+    common: { frags: 5, gold: [150, 300, 500] },
+    rare: { frags: 15, gold: [600, 1200, 2000] },
+    epic: { frags: 40, gold: [2000, 4000, 8000] },
   };
-  const c = costs[fromRarity]?.[0];
+  const c = costs[fromRarity];
   if (!c) return null;
   return { frags: c.frags, gold: c.gold[tier] };
 }
 
 const FORGE_UP = { common: "rare", rare: "epic", epic: "legendary" };
+
+// ✅ FIX: Emojis définis en dehors du heredoc pour éviter les problèmes d'encodage
+const RARITY_EMOJIS = {
+  common: "\u26AA", // ⚪
+  rare: "\uD83D\uDD35", // 🔵
+  epic: "\uD83D\uDFE3", // 🟣
+  legendary: "\uD83D\uDFE1", // 🟡
+};
 
 export const data = new SlashCommandBuilder()
   .setName("forge")
@@ -31,7 +38,7 @@ export const data = new SlashCommandBuilder()
   );
 
 export async function execute(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: 64 });
   const userId = interaction.user.id;
 
   const { rows: pRows } = await pool.query(
@@ -48,7 +55,6 @@ export async function execute(interaction) {
   );
   const frags = fragRows[0]?.amount || 0;
 
-  // Afficher les options de forge
   const options = ["common", "rare", "epic"].map((rarity) => {
     const cost = getForgeCost(rarity, player.level);
     const target = FORGE_UP[rarity];
@@ -58,11 +64,14 @@ export async function execute(interaction) {
 
   function buildEmbed() {
     const lines = options.map((o) => {
-      const r = RARITY[o.rarity];
-      const rt = RARITY[o.target];
+      const fromEmoji = RARITY[o.rarity].emoji;
+      const toEmoji = RARITY[o.target].emoji;
+      const fromLabel = RARITY[o.rarity].label;
+      const toLabel = RARITY[o.target].label;
       const affordable = o.canAfford ? "✅" : "❌";
-      return `${affordable} ${r.emoji} **${r.label}** → ${rt.emoji} **${rt.label}**\n💎 ${o.cost.frags} fragments + 💰 ${o.cost.gold.toLocaleString()} or`;
+      return `${affordable} ${fromEmoji} **${fromLabel}** → ${toEmoji} **${toLabel}**\n💎 ${o.cost.frags} fragments + 💰 ${o.cost.gold.toLocaleString()} or`;
     });
+
     return new EmbedBuilder()
       .setTitle("⚒️ La Forge")
       .setColor(0xe67e22)
@@ -85,10 +94,11 @@ export async function execute(interaction) {
 
   const row = new ActionRowBuilder().addComponents(
     ...options.map((o) => {
-      const r = RARITY[o.rarity];
+      const fromLabel = RARITY[o.rarity].label;
+      const toLabel = RARITY[o.target].label;
       return new ButtonBuilder()
         .setCustomId(`forge_${o.rarity}`)
-        .setLabel(`${r.emoji} ${r.label} → ${RARITY[o.target].label}`)
+        .setLabel(`${fromLabel} → ${toLabel}`)
         .setStyle(ButtonStyle.Primary)
         .setDisabled(!o.canAfford);
     }),
@@ -112,7 +122,7 @@ export async function execute(interaction) {
     const targetRarity = FORGE_UP[fromRarity];
     const cost = getForgeCost(fromRarity, player.level);
 
-    // Vérif double au moment de l'exécution
+    // Vérif double
     const freshFrags =
       (
         await pool.query("SELECT amount FROM fragments WHERE user_id=$1", [
@@ -122,6 +132,7 @@ export async function execute(interaction) {
     const freshPlayer = (
       await pool.query("SELECT gold FROM players WHERE user_id=$1", [userId])
     ).rows[0];
+
     if (freshFrags < cost.frags || freshPlayer.gold < cost.gold) {
       return interaction.editReply({
         embeds: [
@@ -129,14 +140,13 @@ export async function execute(interaction) {
             .setTitle("❌ Ressources insuffisantes")
             .setColor(0xe74c3c)
             .setDescription(
-              `Il vous faut **${cost.frags}** fragments et **${cost.gold}** or.`,
+              `Il vous faut **${cost.frags}** fragments et **${cost.gold.toLocaleString()}** or.`,
             ),
         ],
         components: [],
       });
     }
 
-    // Déduire ressources
     await pool.query(
       "UPDATE fragments SET amount = amount - $1 WHERE user_id=$2",
       [cost.frags, userId],
@@ -146,7 +156,6 @@ export async function execute(interaction) {
       userId,
     ]);
 
-    // Tirer item aléatoire dans la rareté cible
     const { rows: itemPool } = await pool.query(
       "SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1",
       [targetRarity],
@@ -160,7 +169,6 @@ export async function execute(interaction) {
     const item = itemPool[0];
     const rolled = rollItemStats(item);
 
-    // Ajouter à l'inventaire
     await pool.query(
       `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val)
        VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -196,7 +204,7 @@ export async function execute(interaction) {
               inline: false,
             },
             {
-              name: "📊 Stats",
+              name: "📊 Stats rollées",
               value: stats || "— aucun bonus —",
               inline: false,
             },

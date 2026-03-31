@@ -18,7 +18,7 @@ export const data = new SlashCommandBuilder()
   );
 
 export async function execute(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: 64 });
   const userId = interaction.user.id;
 
   const { rows: pRows } = await pool.query(
@@ -29,42 +29,66 @@ export async function execute(interaction) {
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
   const player = pRows[0];
 
-  // Récupérer inventaire (hors items équipés)
-  const { rows: items } = await pool.query(
-    `
-    SELECT inv.id as inv_id, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, i.*
-    FROM inventory inv JOIN items i ON inv.item_id = i.id
-    WHERE inv.user_id = $1
-    AND inv.id NOT IN (
-      SELECT id FROM (VALUES ($2), ($3), ($4)) AS eq(id) WHERE id IS NOT NULL
-    )
-    ORDER BY CASE i.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, i.name
-  `,
-    [
-      userId,
-      player.equipped_weapon,
-      player.equipped_armor,
-      player.equipped_accessory,
-    ],
-  );
+  // ✅ FIX: Cast explicite en INTEGER pour éviter l'erreur operator does not exist
+  const equippedIds = [
+    player.equipped_weapon,
+    player.equipped_armor,
+    player.equipped_accessory,
+  ]
+    .filter(Boolean)
+    .map(Number);
 
+  let itemsQuery, itemsParams;
+  if (equippedIds.length > 0) {
+    const placeholders = equippedIds.map((_, i) => `$${i + 2}`).join(",");
+    itemsQuery = `
+      SELECT inv.id as inv_id, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, i.*
+      FROM inventory inv JOIN items i ON inv.item_id = i.id
+      WHERE inv.user_id = $1 AND inv.id NOT IN (${placeholders})
+      AND inv.id NOT IN (SELECT inv_id FROM market_listings WHERE expires_at > NOW())
+      ORDER BY CASE i.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, i.name
+    `;
+    itemsParams = [userId, ...equippedIds];
+  } else {
+    itemsQuery = `
+      SELECT inv.id as inv_id, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, i.*
+      FROM inventory inv JOIN items i ON inv.item_id = i.id
+      WHERE inv.user_id = $1
+      AND inv.id NOT IN (SELECT inv_id FROM market_listings WHERE expires_at > NOW())
+      ORDER BY CASE i.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, i.name
+    `;
+    itemsParams = [userId];
+  }
+
+  const { rows: items } = await pool.query(itemsQuery, itemsParams);
   if (!items.length)
     return interaction.editReply("🎒 Aucun item non-équipé à démanteler.");
 
-  // Récupérer fragments actuels
   const { rows: fragRows } = await pool.query(
     "SELECT amount FROM fragments WHERE user_id=$1",
     [userId],
   );
   const currentFrags = fragRows[0]?.amount || 0;
 
-  function buildEmbed(selected) {
-    const lines = items.map((item, i) => {
+  // Pagination — 10 items par page
+  let page = 0;
+  const perPage = 10;
+  const pages = Math.ceil(items.length / perPage);
+  const selected = new Set();
+
+  function getPageItems() {
+    return items.slice(page * perPage, (page + 1) * perPage);
+  }
+
+  function buildEmbed() {
+    const pageItems = getPageItems();
+    const lines = pageItems.map((item) => {
       const r = RARITY[item.rarity];
       const frags = FRAG_YIELD[item.rarity];
       const isSelected = selected.has(item.inv_id);
-      return `${isSelected ? "✅" : "⬜"} ${r.emoji} **${item.name}** — ${frags} fragment${frags > 1 ? "s" : ""}`;
+      return `${isSelected ? "✅" : "⬜"} ${r.emoji} **${item.name}** — ${frags} frag${frags > 1 ? "s" : ""}`;
     });
+
     const totalFrags = [...selected].reduce((acc, invId) => {
       const item = items.find((i) => i.inv_id === invId);
       return acc + (item ? FRAG_YIELD[item.rarity] : 0);
@@ -82,7 +106,7 @@ export async function execute(interaction) {
         },
         {
           name: "📦 Sélectionnés",
-          value: `${selected.size} item(s)`,
+          value: `${selected.size} item(s) sur ${items.length}`,
           inline: true,
         },
         {
@@ -91,20 +115,25 @@ export async function execute(interaction) {
           inline: true,
         },
       )
-      .setFooter({ text: "Les items équipés ne peuvent pas être démantélés." });
+      .setFooter({
+        text: `Page ${page + 1}/${pages} — Les items équipés ne peuvent pas être démantélés.`,
+      });
   }
 
-  function buildRows(items, selected) {
+  function buildRows() {
+    const pageItems = getPageItems();
     const rows = [];
-    for (let i = 0; i < Math.min(items.length, 8); i += 4) {
+
+    // Boutons items (max 8 par page, 4 par row)
+    for (let i = 0; i < pageItems.length; i += 4) {
       rows.push(
         new ActionRowBuilder().addComponents(
-          items.slice(i, i + 4).map((item) => {
+          pageItems.slice(i, i + 4).map((item) => {
             const r = RARITY[item.rarity];
             const isSelected = selected.has(item.inv_id);
             return new ButtonBuilder()
               .setCustomId(`sel_${item.inv_id}`)
-              .setLabel(`${r.emoji} ${item.name.slice(0, 50)}`)
+              .setLabel(`${isSelected ? "✅ " : ""}${item.name.slice(0, 50)}`)
               .setStyle(
                 isSelected ? ButtonStyle.Danger : ButtonStyle.Secondary,
               );
@@ -112,47 +141,65 @@ export async function execute(interaction) {
         ),
       );
     }
-    rows.push(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId("confirm_dismantle")
-          .setLabel("🔨 Démanteler")
-          .setStyle(ButtonStyle.Primary)
-          .setDisabled(true),
-        new ButtonBuilder()
-          .setCustomId("cancel_dismantle")
-          .setLabel("❌ Annuler")
-          .setStyle(ButtonStyle.Secondary),
-      ),
+
+    // Boutons navigation + action
+    const navRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId("prev_page")
+        .setLabel("◀")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(page === 0),
+      new ButtonBuilder()
+        .setCustomId("next_page")
+        .setLabel("▶")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(page === pages - 1),
+      new ButtonBuilder()
+        .setCustomId("confirm_dismantle")
+        .setLabel(`🔨 Démanteler (${selected.size})`)
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(selected.size === 0),
+      new ButtonBuilder()
+        .setCustomId("cancel_dismantle")
+        .setLabel("❌ Annuler")
+        .setStyle(ButtonStyle.Secondary),
     );
+    rows.push(navRow);
     return rows;
   }
 
-  const selected = new Set();
   const msg = await interaction.editReply({
-    embeds: [buildEmbed(selected)],
-    components: buildRows(items, selected),
+    embeds: [buildEmbed()],
+    components: buildRows(),
   });
 
   const collector = msg.createMessageComponentCollector({
     componentType: ComponentType.Button,
-    time: 120000,
+    time: 180000,
     filter: (b) => b.user.id === userId,
   });
 
   collector.on("collect", async (btn) => {
     await btn.deferUpdate();
 
-    if (btn.customId.startsWith("sel_")) {
+    if (btn.customId === "prev_page") {
+      page = Math.max(0, page - 1);
+      await interaction.editReply({
+        embeds: [buildEmbed()],
+        components: buildRows(),
+      });
+    } else if (btn.customId === "next_page") {
+      page = Math.min(pages - 1, page + 1);
+      await interaction.editReply({
+        embeds: [buildEmbed()],
+        components: buildRows(),
+      });
+    } else if (btn.customId.startsWith("sel_")) {
       const invId = parseInt(btn.customId.replace("sel_", ""));
       selected.has(invId) ? selected.delete(invId) : selected.add(invId);
-
-      // Activer/désactiver bouton confirmer
-      const rows = buildRows(items, selected);
-      rows[rows.length - 1].components[0].setDisabled(selected.size === 0);
       await interaction.editReply({
-        embeds: [buildEmbed(selected)],
-        components: rows,
+        embeds: [buildEmbed()],
+        components: buildRows(),
       });
     } else if (btn.customId === "confirm_dismantle") {
       if (selected.size === 0) return;
@@ -169,7 +216,6 @@ export async function execute(interaction) {
         ]);
       }
 
-      // Ajouter fragments
       await pool.query(
         `
         INSERT INTO fragments (user_id, amount) VALUES ($1, $2)

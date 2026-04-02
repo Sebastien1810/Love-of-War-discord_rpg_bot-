@@ -14,6 +14,10 @@ import {
   TRAITS,
   SPEC_TREE,
   pickVariant,
+  pickVariantForLevel,
+  getNamedMonsterStats,
+  getExtraTraitsForLevel,
+  getExtraSkillsForLevel,
   calcDamage,
   critChance,
   computeStats,
@@ -33,6 +37,7 @@ export const data = new SlashCommandBuilder()
   .setName("attack")
   .setDescription("Partir à l'aventure dans une zone !");
 
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
 async function getPlayer(userId) {
   const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [
     userId,
@@ -66,6 +71,8 @@ async function rollLoot(zoneKey, userId) {
     mines: 0.01,
     castle: 0.03,
     dragon: 0.06,
+    abyss: 0.1,
+    void: 0.2,
   };
   let rarity;
   if (Math.random() < (legendaryChance[zoneKey] || 0)) {
@@ -103,18 +110,38 @@ async function processVictory(
   zoneKey,
   userId,
   realMaxHp,
+  isNamed,
 ) {
   const goldEarned =
     Math.floor(Math.random() * (monster.gold_max - monster.gold_min + 1)) +
     monster.gold_min;
   const xpEarned = Math.floor(monster.xp_reward * variant.xpMult);
   let lootItem = null;
-  if (Math.random() < monster.loot_chance + variant.lootBonus)
+  const lootRoll = variant.lootGuaranteed ? 1 : Math.random();
+  if (lootRoll < monster.loot_chance + variant.lootBonus)
     lootItem = await rollLoot(zoneKey, userId);
+
+  // Fragments bonus variantes élites
+  let fragsBonus = variant.fragsBonus || 0;
+  if (fragsBonus > 0) {
+    await pool.query(
+      `INSERT INTO fragments (user_id, amount) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET amount=fragments.amount+$2`,
+      [userId, fragsBonus],
+    );
+  }
+
+  // Monstre nommé → level up
+  if (isNamed) {
+    await pool.query(
+      "UPDATE monsters SET monster_xp=monster_xp+1, monster_level=monster_level+1 WHERE id=$1",
+      [monster.id],
+    );
+  }
+
   let { level, xp, xp_next, atk, def, max_hp } = player;
   xp += xpEarned;
-  let leveledUp = false;
-  let newLevel = level;
+  let leveledUp = false,
+    newLevel = level;
   const gains = statGainOnLevelUp(player.class);
   while (xp >= xp_next) {
     xp -= xp_next;
@@ -135,7 +162,8 @@ async function processVictory(
     `UPDATE players SET xp=$1,xp_next=$2,level=$3,atk=$4,def=$5,max_hp=$6,hp=$7,gold=gold+$8,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
     [xp, xp_next, level, atk, def, max_hp, hpAfter, goldEarned, userId],
   );
-  // Vérifier si un palier de spé est atteint
+
+  // Vérifier palier spé
   let specUnlocked = null;
   if (leveledUp) {
     const tree = SPEC_TREE[player.class] || {};
@@ -146,7 +174,15 @@ async function processVictory(
       }
     }
   }
-  return { xpEarned, goldEarned, lootItem, leveledUp, newLevel, specUnlocked };
+  return {
+    xpEarned,
+    goldEarned,
+    lootItem,
+    leveledUp,
+    newLevel,
+    specUnlocked,
+    fragsBonus,
+  };
 }
 
 function zoneMenuEmbed(fp) {
@@ -160,7 +196,7 @@ function zoneMenuEmbed(fp) {
     .addFields(
       availableZones.map(([, z]) => ({
         name: `${z.emoji} ${z.name}`,
-        value: `Niv.${z.minLevel}+ | Loot max : ${z.lootRarities[z.lootRarities.length - 1]}`,
+        value: `Niv.${z.minLevel}+ | Loot : ${z.lootRarities[z.lootRarities.length - 1]}`,
         inline: true,
       })),
     );
@@ -178,23 +214,24 @@ function zoneMenuEmbed(fp) {
 
 function modeMenuEmbed(zoneKey) {
   const zone = ZONES[zoneKey];
-  const embed = new EmbedBuilder()
-    .setTitle(`${zone.emoji} ${zone.name}`)
-    .setColor(0x2dd4bf)
-    .setDescription(
-      "**⚡ Automatique** — Résultat immédiat.\n**🎮 Interactif** — Tour par tour avec vos compétences.",
-    );
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId("mode_auto")
-      .setLabel("⚡ Automatique")
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId("mode_interactive")
-      .setLabel("🎮 Interactif")
-      .setStyle(ButtonStyle.Primary),
-  );
-  return { embed, row };
+  return {
+    embed: new EmbedBuilder()
+      .setTitle(`${zone.emoji} ${zone.name}`)
+      .setColor(0x2dd4bf)
+      .setDescription(
+        "**⚡ Automatique** — Résultat immédiat.\n**🎮 Interactif** — Tour par tour avec vos compétences.",
+      ),
+    row: new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId("mode_auto")
+        .setLabel("⚡ Automatique")
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId("mode_interactive")
+        .setLabel("🎮 Interactif")
+        .setStyle(ButtonStyle.Primary),
+    ),
+  };
 }
 
 function replayRow(zoneKey) {
@@ -211,14 +248,13 @@ function replayRow(zoneKey) {
   );
 }
 
-// ─── Initialisation des cooldowns pour tous les skills ──────────────────────
 function initCooldowns(skills) {
   const cd = {};
   for (const s of skills) cd[s.id] = 0;
   return cd;
 }
 
-// ─── Calcul des dégâts d'un skill ───────────────────────────────────────────
+// ─── CALCUL DÉGÂTS SKILL ─────────────────────────────────────────────────────
 function computeSkillDamage(
   skillId,
   pow,
@@ -228,77 +264,64 @@ function computeSkillDamage(
   mHp,
   monsterMaxHp,
 ) {
-  // GUERRIER BASE
   if (skillId === "w1")
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
   if (skillId === "w2") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "w3") return calcDamage(atk, mDef, { ignoreDef });
-  // GUERRIER NOUVEAUX
   if (skillId === "w4") {
-    // Tourbillon
     let d = 0;
     for (let h = 0; h < pow.hits; h++)
       d += calcDamage(Math.floor(atk * pow.atkMult), mDef, { ignoreDef });
     return d;
   }
-  if (skillId === "w5") {
-    // Exécution
-    if (mHp / monsterMaxHp < pow.threshold)
-      return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
-    return calcDamage(atk, mDef, { ignoreDef });
-  }
+  if (skillId === "w5")
+    return mHp / monsterMaxHp < pow.threshold
+      ? Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult)
+      : calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "w6")
-    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult); // Rage des Titans
-  if (skillId === "w_ult") {
-    // Jugement Divin
-    if (mHp / monsterMaxHp < pow.threshold) return mHp; // instakill
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
-  }
-  // MAGE BASE
+  if (skillId === "w_ult")
+    return mHp / monsterMaxHp < pow.threshold
+      ? mHp
+      : Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
   if (skillId === "m1")
     return calcDamage(atk, mDef, { ignoreDef: ignoreDef + pow.ignoreDef });
-  if (skillId === "m2") return Math.floor((mHp * pow.drain) / 100); // Drain
+  if (skillId === "m2") return Math.floor((mHp * pow.drain) / 100);
   if (skillId === "m3")
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
-  // MAGE NOUVEAUX
-  if (skillId === "m4") return calcDamage(atk, mDef, { ignoreDef }); // Distorsion
-  if (skillId === "m5") return Math.floor(atk * pow.familiarAtk) * pow.turns; // Invocation (total)
-  if (skillId === "m6") return Math.floor(mHp * pow.drainPct); // Singularité
+  if (skillId === "m4") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "m5") return Math.floor(atk * pow.familiarAtk) * pow.turns;
+  if (skillId === "m6") return Math.floor(mHp * pow.drainPct);
   if (skillId === "m_ult")
     return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * pow.mult);
-  // ARCHER BASE
   if (skillId === "a1")
     return calcDamage(atk, mDef, {
       ignoreDef,
       isCrit: true,
       critMult: pow.critMult,
     });
-  if (skillId === "a2") return calcDamage(atk, mDef, { ignoreDef }); // Poison
+  if (skillId === "a2") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "a3") {
-    // Pluie de flèches
     let d = 0;
     for (let h = 0; h < pow.hits; h++)
       d += calcDamage(Math.floor(atk * 0.6), mDef, { ignoreDef });
     return d;
   }
-  // ARCHER NOUVEAUX
   if (skillId === "a4")
     return calcDamage(atk, mDef, {
       ignoreDef: 100,
       isCrit: true,
       critMult: pow.critMult,
-    }); // Œil de Lynx
+    });
   if (skillId === "a5")
-    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.atkMult); // Tir de l'Ombre
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.atkMult);
   if (skillId === "a6") {
-    // Barrage Final
     let d = 0;
     for (let h = 0; h < pow.hits; h++)
       d += calcDamage(atk, mDef, { ignoreDef });
     return d;
   }
   if (skillId === "a_ult") {
-    // Tempête Mortelle
     let d = 0;
     for (let h = 0; h < pow.hits; h++)
       d += calcDamage(Math.floor(atk * pow.atkMult), mDef, { ignoreDef });
@@ -307,80 +330,55 @@ function computeSkillDamage(
   return calcDamage(atk, mDef, { ignoreDef });
 }
 
-// ─── Applique les effets secondaires d'un skill ──────────────────────────────
+// ─── EFFETS SECONDAIRES SKILL ─────────────────────────────────────────────────
 function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   let desc = "";
-  const s = state;
-
-  // GUERRIER
   if (skillId === "w2") {
-    // Cri de Guerre
-    const reduce =
-      specs.w2_var === "A"
-        ? 0.6
-        : specs.w2_var2 === "A"
-          ? 0.8
-          : pow.atkReduce / 100;
-    s.mAtk = Math.floor(s.mAtk * (1 - reduce));
-    desc += `ATK -${Math.floor(reduce * 100)}% ! `;
+    state.mAtk = Math.floor(state.mAtk * (1 - pow.atkReduce / 100));
+    desc += `ATK -${pow.atkReduce}% ! `;
   }
   if (skillId === "w3") {
-    // Bouclier Divin
-    s.absorbUsed = true;
+    state.absorbUsed = true;
     desc += `Absorption ${pow.absorb}% ! `;
   }
   if (skillId === "w4") {
-    // Tourbillon
     if (specs.w4_var === "A" || specs.w4_var2 === "A") {
-      s.burnTurns = specs.w4_var2 === "A" ? 5 : 3;
-      s.burnDmg = specs.w4_var2 === "A" ? 25 : 15;
-      desc += `🔥 Brûlure ${s.burnDmg}/tour x${s.burnTurns} ! `;
+      state.burnTurns = specs.w4_var2 === "A" ? 5 : 3;
+      state.burnDmg = specs.w4_var2 === "A" ? 25 : 15;
+      desc += `🔥 Brûlure ! `;
     }
     if (specs.w4_var === "B" || specs.w4_var2 === "B") {
       const pct = specs.w4_var2 === "B" ? 0.7 : 0.4;
-      s.pHp = Math.min(s.pHp + Math.floor(pdmg * pct), s.maxHp);
-      desc += `🩸 Vol de vie ${Math.floor(pct * 100)}% ! `;
+      state.pHp = Math.min(state.pHp + Math.floor(pdmg * pct), state.maxHp);
+      desc += `🩸 Vol de vie ! `;
     }
   }
-  if (skillId === "w5") {
-    // Exécution
-    if (s.mHp - pdmg <= 0 && (specs.w5_var === "A" || specs.w5_var2 === "A"))
-      desc += "☠️ Instakill ! ";
-    else desc += `💀 ${pow.mult}× dégâts ! `;
-  }
+  if (skillId === "w5") desc += `💀 Exécution ! `;
   if (skillId === "w6") {
-    // Rage des Titans
-    s.immuneTurns = specs.w6_var2 === "A" ? 2 : 1;
-    desc += `🔱 Immunité ${s.immuneTurns} tour(s) ! `;
+    state.immuneTurns = specs.w6_var2 === "A" ? 2 : 1;
+    desc += `🔱 Immunité ${state.immuneTurns} tour(s) ! `;
   }
   if (skillId === "w_ult") {
-    s.immuneTurns = 2;
+    state.immuneTurns = 2;
     desc += "💫 JUGEMENT DIVIN ! ";
   }
-
-  // MAGE
   if (skillId === "m2") {
-    // Drain de Mana
-    const healMult = specs.m2_var === "B" ? 2 : 1;
-    s.pHp = Math.min(s.pHp + Math.floor(pdmg * healMult), s.maxHp);
-    desc += `💜 Drain ${pow.drain}% — soigne **${Math.floor(pdmg * healMult)}** HP ! `;
+    const hm = specs.m2_var === "B" ? 2 : 1;
+    state.pHp = Math.min(state.pHp + Math.floor(pdmg * hm), state.maxHp);
+    desc += `💜 Drain +${Math.floor(pdmg * hm)} HP ! `;
   }
   if (skillId === "m3") {
-    // Tempête Arcanique
     const sd = Math.floor((pdmg * pow.selfDmg) / 100);
-    s.pHp -= sd;
+    state.pHp -= sd;
     desc += `⚡ x${pow.mult} (-${sd} HP) ! `;
   }
   if (skillId === "m4") {
-    // Distorsion Temporelle
-    s.monsterSkipTurns =
+    state.monsterSkipTurns =
       specs.m4_var2 === "A" ? 2 : specs.m4_var === "A" ? 1 : 0;
-    s.invertNextAttack = specs.m4_var === "B" || specs.m4_var2 === "B";
     desc += specs.m4_var === "A" ? "⏳ Gel ! " : "🔄 Inversion ! ";
   }
   if (skillId === "m5") {
-    // Invocation
-    const turns =
+    const t =
       specs.m5_var2 === "A"
         ? 5
         : specs.m5_var === "A"
@@ -388,77 +386,43 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
           : specs.m5_var2 === "B"
             ? 4
             : 3;
-    const famCount = specs.m5_var2 === "B" ? 3 : specs.m5_var === "B" ? 2 : 1;
-    const famAtk =
-      specs.m5_var2 === "A" ? 1.2 : specs.m5_var === "A" ? 0.8 : 0.5;
-    s.familiarTurns = turns;
-    s.familiarAtk = famAtk;
-    s.familiarCount = famCount;
-    desc += `🔯 Invocation x${famCount} pendant ${turns} tours ! `;
+    const fc = specs.m5_var2 === "B" ? 3 : specs.m5_var === "B" ? 2 : 1;
+    const fa = specs.m5_var2 === "A" ? 1.2 : specs.m5_var === "A" ? 0.8 : 0.5;
+    state.familiarTurns = t;
+    state.familiarAtk = fa;
+    state.familiarCount = fc;
+    desc += `🔯 x${fc} familier(s) ${t} tours ! `;
   }
-  if (skillId === "m6") {
-    desc += `🌌 Singularité — aspire **${pdmg}** HP ! `;
-  }
-  if (skillId === "m_ult") {
-    desc += "💫 APOCALYPSE ARCANIQUE ! ";
-  }
-
-  // ARCHER
-  if (skillId === "a1") desc += `🎯 Critique x${pow.critMult.toFixed(1)} ! `;
+  if (skillId === "m6") desc += `🌌 Singularité ${pdmg} HP ! `;
+  if (skillId === "m_ult") desc += "💫 APOCALYPSE ARCANIQUE ! ";
+  if (skillId === "a1") desc += `🎯 Crit x${pow.critMult.toFixed(1)} ! `;
   if (skillId === "a2") {
-    // Flèche Empoisonnée
-    const turns = specs.a2_var2 === "A" ? 8 : specs.a2_var === "A" ? 5 : 3;
-    s.poisonTurns = turns;
-    s.poisonDmg = pow.poisonDmg;
-    desc += `🕸️ Poison ${pow.poisonDmg}/tour x${turns} ! `;
-  }
-  if (skillId === "a3") {
-    // Pluie de Flèches
-    const hits =
-      specs.a3_var2 === "A"
-        ? 8
-        : specs.a3_var === "A"
-          ? 5
-          : specs.a3_var2 === "B"
-            ? 5
-            : 3;
-    if (specs.a3_var === "B" || specs.a3_var2 === "B") {
-      const bTurns = specs.a3_var2 === "B" ? 5 : 3;
-      s.burnTurns = bTurns;
-      s.burnDmg = 12;
-      desc += `🔥 Brûlure x${bTurns} ! `;
-    }
-    desc += `🌧️ ${hits} tirs ! `;
+    const t = specs.a2_var2 === "A" ? 8 : specs.a2_var === "A" ? 5 : 3;
+    state.poisonTurns = t;
+    state.poisonDmg = pow.poisonDmg;
+    desc += `🕸️ Poison x${t} ! `;
   }
   if (skillId === "a4") {
-    // Œil de Lynx
-    desc += `🦅 Crit x${pow.critMult} garanti ! `;
+    desc += `🦅 Crit x${pow.critMult} ! `;
     if (specs.a4_var === "B" || specs.a4_var2 === "B") {
-      s.ignoreDefTurns = specs.a4_var2 === "B" ? 5 : 3;
-      desc += "🎯 Ignore DEF ! ";
+      state.ignoreDefTurns = specs.a4_var2 === "B" ? 5 : 3;
     }
   }
   if (skillId === "a5") {
-    // Tir de l'Ombre
-    const noRetTurns = specs.a5_var2 === "A" ? 3 : specs.a5_var === "A" ? 2 : 1;
-    s.monsterSkipTurns = noRetTurns;
-    desc += `🌑 Pas de riposte x${noRetTurns} tour(s) ! `;
+    state.monsterSkipTurns =
+      specs.a5_var2 === "A" ? 3 : specs.a5_var === "A" ? 2 : 1;
     if (specs.a5_var === "B" || specs.a5_var2 === "B") {
-      s.poisonTurns = 3;
-      s.poisonDmg = 15;
-      desc += "🕸️ Poison ! ";
+      state.poisonTurns = 3;
+      state.poisonDmg = 15;
     }
+    desc += `🌑 Pas de riposte ! `;
   }
-  if (skillId === "a6") {
-    desc += `💥 Barrage ${pow.hits} flèches ! `;
-  }
-  if (skillId === "a_ult") {
-    desc += `💫 TEMPÊTE MORTELLE ${pow.hits} flèches ! `;
-  }
-
+  if (skillId === "a6") desc += `💥 Barrage ${pow.hits} flèches ! `;
+  if (skillId === "a_ult") desc += `💫 TEMPÊTE MORTELLE ! `;
   return desc;
 }
 
+// ─── EXECUTE ──────────────────────────────────────────────────────────────────
 export async function execute(interaction) {
   await interaction.deferReply();
   const userId = interaction.user.id;
@@ -502,6 +466,7 @@ export async function execute(interaction) {
     armor: null,
     accessory: null,
     availSkills: [],
+    skillSpecs: {},
     skillCooldowns: {},
     monsterSkillCd: 0,
     poisonTurns: 0,
@@ -511,7 +476,6 @@ export async function execute(interaction) {
     absorbUsed: false,
     immuneTurns: 0,
     monsterSkipTurns: 0,
-    invertNextAttack: false,
     ignoreDefTurns: 0,
     familiarTurns: 0,
     familiarAtk: 0,
@@ -524,6 +488,9 @@ export async function execute(interaction) {
     variantLabel: "",
     traitInfo: null,
     cls: null,
+    isNamedMonster: false,
+    extraSkills: [],
+    monsterLevel: 1,
   };
 
   const collector = mainMsg.createMessageComponentCollector({
@@ -558,7 +525,7 @@ export async function execute(interaction) {
         player = await getPlayer(userId);
         if ((Date.now() - new Date(player.last_attack_reset)) / 3600000 >= 1) {
           await pool.query(
-            "UPDATE players SET attacks_used=0, last_attack_reset=NOW() WHERE user_id=$1",
+            "UPDATE players SET attacks_used=0,last_attack_reset=NOW() WHERE user_id=$1",
             [userId],
           );
           player = await getPlayer(userId);
@@ -595,6 +562,7 @@ export async function execute(interaction) {
   });
 }
 
+// ─── START COMBAT ─────────────────────────────────────────────────────────────
 async function startCombat(state, msg, player, mode) {
   const userId = player.user_id;
   const { weapon, armor, accessory } = await getEquipped(player);
@@ -609,26 +577,48 @@ async function startCombat(state, msg, player, mode) {
       components: [],
     });
 
-  const base = monsters[0];
-  const variant = pickVariant();
+  const baseMonster = monsters[0];
+  const isNamed = baseMonster.is_named || false;
+  const monsterLevel = baseMonster.monster_level || 1;
+
+  // Appliquer scaling si monstre nommé
+  let base;
+  if (isNamed && monsterLevel > 1) {
+    const scaled = getNamedMonsterStats(baseMonster, monsterLevel);
+    base = { ...baseMonster, ...scaled };
+  } else {
+    base = baseMonster;
+  }
+
+  // Traits et skills supplémentaires selon niveau monstre
+  const extraTraits = isNamed ? getExtraTraitsForLevel(monsterLevel) : [];
+  const extraSkills = isNamed ? getExtraSkillsForLevel(monsterLevel) : [];
+
+  // Variante avec élites pour joueurs Niv.20+
+  const variant = pickVariantForLevel(player.level);
   const mStats = {
     hp: Math.floor(base.hp * variant.hpMult),
     atk: Math.floor(base.atk * variant.atkMult),
     def: Math.floor(base.def * variant.defMult),
   };
+
   const {
     atk: baseAtk,
     def: baseDef,
     maxHp,
   } = computeStats(player, weapon, armor, accessory);
   let pDef = baseDef;
-  if (base.trait === "def_reduce") pDef = Math.floor(pDef * 0.8);
+  if (base.trait === "def_reduce" || extraTraits.includes("def_reduce"))
+    pDef = Math.floor(pDef * 0.8);
 
   const variantLabel = variant.label ? ` [${variant.label}]` : "";
+  const namedLabel = isNamed ? ` ✦Niv.${monsterLevel}` : "";
   const traitInfo = TRAITS[base.trait];
   const cls = CLASSES[player.class];
   const skillSpecs = player.skill_specs || {};
   const availSkills = getPlayerSkills(player.class, player.level, skillSpecs);
+
+  const fullVariantLabel = variantLabel + namedLabel;
 
   if (mode === "auto") {
     state.phase = "combat_auto";
@@ -645,11 +635,14 @@ async function startCombat(state, msg, player, mode) {
       baseAtk,
       pDef,
       maxHp,
-      variantLabel,
+      fullVariantLabel,
       traitInfo,
       cls,
       availSkills,
       skillSpecs,
+      isNamed,
+      extraSkills,
+      extraTraits,
     );
   } else {
     Object.assign(state, {
@@ -679,7 +672,6 @@ async function startCombat(state, msg, player, mode) {
       absorbUsed: false,
       immuneTurns: 0,
       monsterSkipTurns: 0,
-      invertNextAttack: false,
       ignoreDefTurns: 0,
       familiarTurns: 0,
       familiarAtk: 0,
@@ -688,9 +680,13 @@ async function startCombat(state, msg, player, mode) {
       resurrected: false,
       combatLog: [],
       turn: 0,
-      variantLabel,
+      variantLabel: fullVariantLabel,
       traitInfo,
       cls,
+      isNamedMonster: isNamed,
+      extraSkills,
+      extraTraits,
+      monsterLevel,
     });
     await msg.edit({
       embeds: [buildCombatEmbed(state)],
@@ -699,6 +695,7 @@ async function startCombat(state, msg, player, mode) {
   }
 }
 
+// ─── AUTO FIGHT ───────────────────────────────────────────────────────────────
 async function runAutoFight(
   state,
   msg,
@@ -717,6 +714,9 @@ async function runAutoFight(
   cls,
   availSkills,
   skillSpecs,
+  isNamed,
+  extraSkills,
+  extraTraits,
 ) {
   const userId = player.user_id;
   let mHp = mStats.hp,
@@ -741,54 +741,57 @@ async function runAutoFight(
     familiarCount = 1;
   let immuneTurns = 0,
     monsterSkipTurns = 0;
-  const log = [];
-  let won = false;
-  const monsterMaxHp = mStats.hp;
+  let extraSkillIdx = 0;
+  const log = [],
+    monsterMaxHp = mStats.hp;
+  let won = false,
+    ultUsed = false;
 
-  // Sélection auto du meilleur skill disponible
-  function pickBestSkill(t) {
+  // Double attaque variante frénétique
+  const isDoublAtk = variant.doubleAtk || false;
+  // Résistance aux effets variante mystique
+  const effectResist = variant.effectResist || 0;
+
+  function pickBestSkill() {
     for (const sk of [...availSkills].reverse()) {
-      if (sk.id.endsWith("_ult") && state.ultUsed) continue;
+      if (sk.id.endsWith("_ult") && ultUsed) continue;
       if (cds[sk.id] === 0) return sk;
     }
     return null;
   }
 
   for (let t = 1; t <= 30 && mHp > 0 && pHp > 0; t++) {
-    if (base.trait === "atk_growth")
+    if (base.trait === "atk_growth" || extraTraits.includes("atk_growth"))
       mAtk = Math.floor(base.atk * variant.atkMult * Math.pow(1.1, t - 1));
-    if (base.trait === "def_growth")
+    if (base.trait === "def_growth" || extraTraits.includes("def_growth"))
       mDef = Math.floor(base.def * variant.defMult * Math.pow(1.1, t - 1));
 
     const enrageBonus = getStatBonus(weapon, armor, "enrage_self", accessory);
     const enrageMult =
       enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
     const atk = Math.floor(baseAtk * enrageMult);
-    const effIgnoreDef = ignoreDef + (monsterSkipTurns > 0 ? 30 : 0);
     let pdmg = 0,
       skillUsed = null;
 
-    // Familier actif
+    // Familier
     if (familiarTurns > 0) {
-      const famDmg = Math.floor(atk * familiarAtk) * familiarCount;
-      mHp -= famDmg;
-      log.push(`Tour ${t} 🔯 Familier x${familiarCount} — **${famDmg}** dmg`);
+      const fDmg = Math.floor(atk * familiarAtk) * familiarCount;
+      mHp -= fDmg;
       familiarTurns--;
+      log.push(`Tour ${t} 🔯 Familier — **${fDmg}** dmg`);
       if (mHp <= 0) {
         won = true;
         break;
       }
     }
 
-    // Utiliser skill si disponible et monstre < 60% HP (auto)
-    const sk = mHp / monsterMaxHp < 0.65 ? pickBestSkill(t) : null;
+    const sk = mHp / monsterMaxHp < 0.65 ? pickBestSkill() : null;
     if (sk) {
       const pow = skillPower(sk.id, player.level);
       cds[sk.id] = sk.cooldownTurns;
       skillUsed = sk;
-      if (sk.id.endsWith("_ult")) state.ultUsed = true;
+      if (sk.id.endsWith("_ult")) ultUsed = true;
 
-      // Effets spéciaux auto
       if (sk.id === "w2" && !mAtkReduced) {
         mAtk = Math.floor(mAtk * 0.65);
         mAtkReduced = true;
@@ -799,16 +802,10 @@ async function runAutoFight(
         burnDmg = 15;
       }
       if (sk.id === "w4" && skillSpecs.w4_var === "B") {
-        /* lifesteal appliqué après */
+        /* lifesteal après */
       }
       if (sk.id === "w6" || sk.id === "w_ult")
         immuneTurns = sk.id === "w_ult" ? 2 : 1;
-      if (sk.id === "m2") {
-        /* heal appliqué après */
-      }
-      if (sk.id === "m3") {
-        /* selfDmg appliqué après */
-      }
       if (sk.id === "m4") monsterSkipTurns = skillSpecs.m4_var === "A" ? 1 : 0;
       if (sk.id === "m5") {
         familiarTurns = 3;
@@ -826,19 +823,17 @@ async function runAutoFight(
         pow,
         atk,
         mDef,
-        effIgnoreDef,
+        ignoreDef,
         mHp,
         monsterMaxHp,
       );
-
-      // Post-skill heal/dmg
       if (sk.id === "m2") pHp = Math.min(pHp + pdmg, maxHp);
       if (sk.id === "m3") pHp -= Math.floor((pdmg * pow.selfDmg) / 100);
       if (sk.id === "w4" && skillSpecs.w4_var === "B")
         pHp = Math.min(pHp + Math.floor(pdmg * 0.4), maxHp);
     } else {
       pdmg = calcDamage(atk, mDef, {
-        ignoreDef: effIgnoreDef,
+        ignoreDef,
         isCrit: Math.random() < critChance(player.class, critBonus),
         critMult: 1.8,
       });
@@ -846,17 +841,23 @@ async function runAutoFight(
 
     if (lifesteal > 0 && sk?.id !== "m2")
       pHp = Math.min(pHp + Math.floor((pdmg * lifesteal) / 100), maxHp);
+    // Effets réduits si Mystique
+    const pDmgEff = Math.floor(pdmg * (1 - effectResist));
     if (poisonTurns > 0) {
-      mHp -= poisonDmg;
+      mHp -= Math.floor(poisonDmg * (1 - effectResist));
       poisonTurns--;
     }
     if (burnTurns > 0) {
-      mHp -= burnDmg;
+      mHp -= Math.floor(burnDmg * (1 - effectResist));
       burnTurns--;
     }
-    mHp -= pdmg;
+    mHp -= pDmgEff;
 
-    if (mHp <= 0 && base.trait === "resurrection" && !resurrected) {
+    if (
+      mHp <= 0 &&
+      (base.trait === "resurrection" || extraTraits.includes("resurrection")) &&
+      !resurrected
+    ) {
       mHp = Math.floor(monsterMaxHp * 0.3);
       resurrected = true;
     }
@@ -870,13 +871,26 @@ async function runAutoFight(
       mAtkLabel = "";
     if (monsterSkipTurns > 0) {
       monsterSkipTurns--;
-      mAtkLabel = " ⏳ [Annulé]";
+      mAtkLabel = " ⏳[Annulé]";
     } else {
       const effMAtk =
-        base.trait === "enrage" && mHp / monsterMaxHp < 0.5
+        (base.trait === "enrage" || extraTraits.includes("enrage")) &&
+        mHp / monsterMaxHp < 0.5
           ? Math.floor(mAtk * 2)
           : mAtk;
+
+      // Skills supplémentaires monstres nommés
       if (
+        isNamed &&
+        extraSkillIdx < extraSkills.length &&
+        t % (extraSkills[extraSkillIdx].cooldown || 3) === 0
+      ) {
+        const esk = extraSkills[extraSkillIdx];
+        mdmg = Math.max(1, Math.floor(calcDamage(effMAtk, pDef) * esk.dmgMult));
+        mAtkLabel = ` ${esk.emoji} **${esk.name}**`;
+        if (t % ((extraSkills[extraSkillIdx].cooldown || 3) * 2) === 0)
+          extraSkillIdx = (extraSkillIdx + 1) % extraSkills.length;
+      } else if (
         monsterSkillCd === 0 &&
         base.skill_name &&
         base.skill_dmg_mult &&
@@ -891,6 +905,14 @@ async function runAutoFight(
       } else {
         mdmg = Math.max(1, calcDamage(effMAtk, pDef));
       }
+
+      // Double attaque Frénétique
+      if (isDoublAtk) {
+        const d2 = Math.max(1, calcDamage(mAtk, pDef));
+        pHp -= d2;
+        mdmg += d2;
+      }
+
       if (absorbNext) {
         mdmg = Math.floor(mdmg * 0.5);
         absorbNext = false;
@@ -902,7 +924,7 @@ async function runAutoFight(
       }
       if (thorns > 0)
         mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
-      if (base.trait === "lifesteal")
+      if (base.trait === "lifesteal" || extraTraits.includes("lifesteal"))
         mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
       if (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) {
         const d2 = Math.max(1, calcDamage(mAtk, pDef));
@@ -920,6 +942,7 @@ async function runAutoFight(
   }
 
   state.phase = "replay";
+  const monsterLevel = base.monster_level || 1;
   if (won) {
     const outcome = await processVictory(
       player,
@@ -928,6 +951,7 @@ async function runAutoFight(
       state.zoneKey,
       userId,
       maxHp,
+      isNamed,
     );
     const r = outcome.lootItem ? RARITY[outcome.lootItem.rarity] : null;
     const fx = outcome.lootItem ? formatItemEffects(outcome.lootItem) : null;
@@ -949,6 +973,12 @@ async function runAutoFight(
         name: "🎁 Butin",
         value: `${r.emoji} **${outcome.lootItem.name}** (${r.label})${fx ? "\n" + fx : ""}`,
       });
+    if (outcome.fragsBonus > 0)
+      embed.addFields({
+        name: "💎 Bonus fragments",
+        value: `+${outcome.fragsBonus} fragments (variante élite)`,
+        inline: true,
+      });
     if (outcome.leveledUp)
       embed.addFields({
         name: "⬆️ Niveau !",
@@ -956,8 +986,14 @@ async function runAutoFight(
       });
     if (outcome.specUnlocked)
       embed.addFields({
-        name: "⚡ Spécialisation disponible !",
-        value: `Utilisez \`/specialize\` pour choisir votre évolution de skill au niveau **${outcome.specUnlocked}** !`,
+        name: "⚡ Spécialisation !",
+        value: `Utilisez \`/specialize\` — palier **${outcome.specUnlocked}** disponible !`,
+      });
+    if (isNamed)
+      embed.addFields({
+        name: `👹 ${base.name} évolue !`,
+        value: `Passé au niveau **${monsterLevel + 1}** — devient plus puissant pour tout le monde !`,
+        inline: false,
       });
     return msg.edit({
       embeds: [embed],
@@ -978,7 +1014,7 @@ async function runAutoFight(
           .addFields(
             {
               name: "😵",
-              value: `Vous vous réveillez avec **${respawnHp}** HP.`,
+              value: `Réveil à **${respawnHp}** HP.`,
               inline: true,
             },
             {
@@ -993,6 +1029,7 @@ async function runAutoFight(
   }
 }
 
+// ─── COMBAT EMBED & ROW ───────────────────────────────────────────────────────
 function buildCombatEmbed(state) {
   const {
     cls,
@@ -1009,19 +1046,24 @@ function buildCombatEmbed(state) {
     familiarTurns,
     immuneTurns,
     monsterSkipTurns,
+    isNamedMonster,
+    monsterLevel,
   } = state;
   const traitStr = traitInfo?.label
     ? `⚠️ **${traitInfo.label}** — *${traitInfo.desc}*`
     : "";
   const skillStr = monster.skill_name
-    ? `⚡ Skill ennemi: **${monster.skill_name}** (CD:${monster.skill_cooldown} tours)`
+    ? `⚡ **${monster.skill_name}** (CD:${monster.skill_cooldown})`
+    : "";
+  const namedStr = isNamedMonster
+    ? `✦ Monstre Nommé Niv.**${monsterLevel}**`
     : "";
   const statusStr = [
-    familiarTurns > 0 ? `🔯 Familier actif (${familiarTurns} tours)` : "",
-    immuneTurns > 0 ? `🛡️ Immunité (${immuneTurns} tours)` : "",
-    monsterSkipTurns > 0 ? `⏳ Monstre gelé (${monsterSkipTurns} tours)` : "",
-    state.poisonTurns > 0 ? `🕸️ Poison (${state.poisonTurns} tours)` : "",
-    state.burnTurns > 0 ? `🔥 Brûlure (${state.burnTurns} tours)` : "",
+    familiarTurns > 0 ? `🔯 Familier (${familiarTurns})` : "",
+    immuneTurns > 0 ? `🛡️ Immunité (${immuneTurns})` : "",
+    monsterSkipTurns > 0 ? `⏳ Gelé (${monsterSkipTurns})` : "",
+    state.poisonTurns > 0 ? `🕸️ Poison (${state.poisonTurns})` : "",
+    state.burnTurns > 0 ? `🔥 Brûlure (${state.burnTurns})` : "",
   ]
     .filter(Boolean)
     .join(" | ");
@@ -1035,6 +1077,7 @@ function buildCombatEmbed(state) {
       [
         `${cls.emoji} **Vous** ❤️ ${hpBar(pHp, maxHp)} ${pHp}/${maxHp}`,
         `${monster.emoji}${variantLabel} **${monster.name}** ❤️ ${hpBar(mHp, monsterMaxHp)} ${mHp}/${monsterMaxHp}`,
+        namedStr,
         traitStr,
         skillStr,
         statusStr,
@@ -1061,8 +1104,6 @@ function buildCombatRow(state) {
         skillCooldowns[s.id] > 0 || (s.id.endsWith("_ult") && ultUsed),
       ),
   );
-  // Max 4 boutons de skill + 1 attaque + 1 fuite = 6 max (limite Discord = 5 par row)
-  // On utilise plusieurs rows si nécessaire
   const allBtns = [
     new ButtonBuilder()
       .setCustomId("atk")
@@ -1080,6 +1121,7 @@ function buildCombatRow(state) {
   return rows;
 }
 
+// ─── INTERACTIVE TURN ─────────────────────────────────────────────────────────
 async function handleCombatTurn(btn, state, msg, player) {
   const userId = player.user_id;
   state.turn++;
@@ -1092,6 +1134,9 @@ async function handleCombatTurn(btn, state, msg, player) {
     variant,
     availSkills,
     skillSpecs,
+    isNamedMonster,
+    extraSkills,
+    extraTraits,
   } = state;
   let {
     mHp,
@@ -1119,13 +1164,13 @@ async function handleCombatTurn(btn, state, msg, player) {
     ignoreDefTurns,
   } = state;
 
-  if (base.trait === "atk_growth") {
+  if (base.trait === "atk_growth" || extraTraits?.includes("atk_growth")) {
     mAtk = Math.floor(
       base.atk * variant.atkMult * Math.pow(1.1, state.turn - 1),
     );
     state.mAtk = mAtk;
   }
-  if (base.trait === "def_growth") {
+  if (base.trait === "def_growth" || extraTraits?.includes("def_growth")) {
     mDef = Math.floor(
       base.def * variant.defMult * Math.pow(1.1, state.turn - 1),
     );
@@ -1136,31 +1181,30 @@ async function handleCombatTurn(btn, state, msg, player) {
   const enrageMult =
     enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
   const atk = Math.floor(baseAtk * enrageMult);
-  const ignoreDef =
+  const effIgnoreDef =
     getStatBonus(weapon, armor, "ignore_def", accessory) +
     (ignoreDefTurns > 0 ? 100 : 0);
   const lifesteal = getStatBonus(weapon, armor, "lifesteal", accessory);
   const thorns = getStatBonus(weapon, armor, "thorns", accessory);
-  let pdmg = 0,
-    turnDesc = "";
-
+  const effectResist = variant.effectResist || 0;
   if (ignoreDefTurns > 0) {
     state.ignoreDefTurns--;
     ignoreDefTurns--;
   }
+  let pdmg = 0,
+    turnDesc = "";
 
-  // Familier actif
+  // Familier
   if (familiarTurns > 0) {
-    const famDmg = Math.floor(atk * familiarAtk) * familiarCount;
-    mHp -= famDmg;
+    const fDmg = Math.floor(atk * familiarAtk) * familiarCount;
+    mHp -= fDmg;
     state.familiarTurns--;
     combatLog.push(
-      `Tour ${state.turn} 🔯 Familier x${familiarCount} — **${famDmg}** dmg`,
+      `Tour ${state.turn} 🔯 Familier x${familiarCount} — **${fDmg}** dmg`,
     );
     if (mHp <= 0) {
-      mHp = 0;
-      state.mHp = 0;
       state.phase = "replay";
+      state.mHp = 0;
       const outcome = await processVictory(
         player,
         base,
@@ -1168,14 +1212,14 @@ async function handleCombatTurn(btn, state, msg, player) {
         zoneKey,
         userId,
         maxHp,
+        isNamedMonster,
       );
-      return await handleVictory(
+      return await showVictory(
         msg,
         state,
         outcome,
         player,
         base,
-        variantLabel(state),
         pHp,
         maxHp,
         combatLog,
@@ -1198,9 +1242,7 @@ async function handleCombatTurn(btn, state, msg, player) {
           new EmbedBuilder()
             .setTitle("🏃 Fuite réussie")
             .setColor(0x95a5a6)
-            .setDescription(
-              `Vous fuyez. Attaque consommée.\n⚡ ${5 - player.attacks_used - 1}/5`,
-            ),
+            .setDescription(`Vous fuyez.\n⚡ ${5 - player.attacks_used - 1}/5`),
         ],
         components: [replayRow(zoneKey)],
       });
@@ -1218,7 +1260,11 @@ async function handleCombatTurn(btn, state, msg, player) {
         player.class,
         getStatBonus(weapon, armor, "crit_bonus", accessory),
       );
-    pdmg = calcDamage(atk, mDef, { ignoreDef, isCrit, critMult: 1.8 });
+    pdmg = calcDamage(atk, mDef, {
+      ignoreDef: effIgnoreDef,
+      isCrit,
+      critMult: 1.8,
+    });
     turnDesc = isCrit ? "💥 CRITIQUE — " : "";
   } else if (btn.customId.startsWith("sk_")) {
     const skId = btn.customId.replace("sk_", "");
@@ -1233,18 +1279,15 @@ async function handleCombatTurn(btn, state, msg, player) {
     skillCooldowns[skId] = sk.cooldownTurns;
     if (skId.endsWith("_ult")) state.ultUsed = true;
     turnDesc = `${sk.emoji} **${sk.name}** — `;
-
     pdmg = computeSkillDamage(
       skId,
       pow,
       atk,
       mDef,
-      ignoreDef,
+      effIgnoreDef,
       mHp,
       monsterMaxHp,
     );
-
-    // Effets secondaires interactif
     state.mAtk = mAtk;
     state.pHp = pHp;
     state.mHp = mHp;
@@ -1257,11 +1300,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.familiarCount = familiarCount;
     state.immuneTurns = immuneTurns;
     state.monsterSkipTurns = monsterSkipTurns;
-    state.ignoreDefTurns = ignoreDefTurns;
-
     turnDesc += applySkillSideEffects(skId, pow, state, pdmg, skillSpecs);
-
-    // Lire les valeurs mises à jour
     mAtk = state.mAtk;
     pHp = state.pHp;
     mHp = state.mHp;
@@ -1277,31 +1316,26 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.skillCooldowns = skillCooldowns;
   }
 
-  // Lifesteal items (sauf drain mage déjà healé)
-  if (
-    lifesteal > 0 &&
-    pdmg > 0 &&
-    !(btn.customId.startsWith("sk_") && btn.customId.includes("m2"))
-  )
+  if (lifesteal > 0 && pdmg > 0 && !btn.customId.includes("m2"))
     pHp = Math.min(pHp + Math.floor((pdmg * lifesteal) / 100), maxHp);
-
-  // DoT
   if (poisonTurns > 0) {
-    mHp -= poisonDmg;
+    mHp -= Math.floor(poisonDmg * (1 - effectResist));
     state.poisonTurns--;
   }
   if (burnTurns > 0) {
-    mHp -= burnDmg;
+    mHp -= Math.floor(burnDmg * (1 - effectResist));
     state.burnTurns--;
   }
-  mHp -= pdmg;
+  mHp -= Math.floor(pdmg * (1 - effectResist));
 
-  if (mHp <= 0 && base.trait === "resurrection" && !resurrected) {
+  if (
+    mHp <= 0 &&
+    (base.trait === "resurrection" || extraTraits?.includes("resurrection")) &&
+    !resurrected
+  ) {
     mHp = Math.floor(monsterMaxHp * 0.3);
     state.resurrected = true;
-    combatLog.push(
-      `Tour ${state.turn} — ☠️ **Résurrection !** ${base.name} revit à 30% HP !`,
-    );
+    combatLog.push(`Tour ${state.turn} — ☠️ **Résurrection !**`);
   }
 
   if (mHp <= 0) {
@@ -1314,54 +1348,44 @@ async function handleCombatTurn(btn, state, msg, player) {
       zoneKey,
       userId,
       maxHp,
+      isNamedMonster,
     );
-    const r = outcome.lootItem ? RARITY[outcome.lootItem.rarity] : null;
-    const fx = outcome.lootItem ? formatItemEffects(outcome.lootItem) : null;
-    const e = new EmbedBuilder()
-      .setTitle(`🏆 Victoire — ${base.emoji} ${base.name} vaincu !`)
-      .setColor(0x2ecc71)
-      .setDescription(combatLog.slice(-3).join("\n") || "Combat terminé !")
-      .addFields(
-        {
-          name: "🏆",
-          value: `+**${outcome.xpEarned}** XP | +**${outcome.goldEarned}** 💰`,
-          inline: true,
-        },
-        { name: "❤️", value: `${Math.max(0, pHp)}/${maxHp}`, inline: true },
-        { name: "⚡", value: `${5 - player.attacks_used - 1}/5`, inline: true },
-      );
-    if (outcome.lootItem)
-      e.addFields({
-        name: "🎁 Butin",
-        value: `${r.emoji} **${outcome.lootItem.name}** (${r.label})${fx ? "\n" + fx : ""}`,
-      });
-    if (outcome.leveledUp)
-      e.addFields({
-        name: "⬆️",
-        value: `Niveau **${outcome.newLevel}** atteint !`,
-      });
-    if (outcome.specUnlocked)
-      e.addFields({
-        name: "⚡ Spécialisation !",
-        value: `Utilisez \`/specialize\` — palier **${outcome.specUnlocked}** disponible !`,
-      });
-    return msg.edit({ embeds: [e], components: [replayRow(zoneKey)] });
+    return await showVictory(
+      msg,
+      state,
+      outcome,
+      player,
+      base,
+      pHp,
+      maxHp,
+      combatLog,
+      zoneKey,
+    );
   }
 
   // Attaque monstre
   const effMAtk =
-    base.trait === "enrage" && mHp / monsterMaxHp < 0.5
+    (base.trait === "enrage" || extraTraits?.includes("enrage")) &&
+    mHp / monsterMaxHp < 0.5
       ? Math.floor(mAtk * 2)
       : mAtk;
   let mdmg = 0,
     mAtkLabel = "";
-
   if (monsterSkipTurns > 0) {
     monsterSkipTurns--;
     state.monsterSkipTurns = monsterSkipTurns;
-    mAtkLabel = " ⏳ [Annulé]";
+    mAtkLabel = " ⏳[Annulé]";
   } else {
+    // Skills monstres nommés
     if (
+      isNamedMonster &&
+      extraSkills?.length > 0 &&
+      state.turn % (extraSkills[0].cooldown || 3) === 0
+    ) {
+      const esk = extraSkills[Math.floor(state.turn / 3) % extraSkills.length];
+      mdmg = Math.max(1, Math.floor(calcDamage(effMAtk, pDef) * esk.dmgMult));
+      mAtkLabel = ` ${esk.emoji} **${esk.name}**`;
+    } else if (
       monsterSkillCd === 0 &&
       base.skill_name &&
       base.skill_dmg_mult &&
@@ -1377,6 +1401,12 @@ async function handleCombatTurn(btn, state, msg, player) {
     } else {
       mdmg = Math.max(1, calcDamage(effMAtk, pDef));
     }
+    // Frénétique double attaque
+    if (variant.doubleAtk) {
+      const d2 = Math.max(1, calcDamage(mAtk, pDef));
+      pHp -= d2;
+      mdmg += d2;
+    }
     if (absorbUsed) {
       mdmg = Math.floor(
         mdmg * (1 - getStatBonus(weapon, armor, "absorb", accessory) / 100),
@@ -1389,7 +1419,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       mAtkLabel += " [Immunité]";
     }
     if (thorns > 0) mHp = Math.max(0, mHp - Math.floor((mdmg * thorns) / 100));
-    if (base.trait === "lifesteal")
+    if (base.trait === "lifesteal" || extraTraits?.includes("lifesteal"))
       mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
     if (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) {
       const d2 = Math.max(1, calcDamage(mAtk, pDef));
@@ -1400,7 +1430,7 @@ async function handleCombatTurn(btn, state, msg, player) {
   }
 
   combatLog.push(
-    `Tour ${state.turn} — ${turnDesc}Vous **${pdmg}** dmg | ${base.emoji}${mAtkLabel} **${mdmg}** dmg`,
+    `Tour ${state.turn} — ${turnDesc}Vous **${pdmg}** | ${base.emoji}${mAtkLabel} **${mdmg}**`,
   );
   for (const id of Object.keys(skillCooldowns))
     if (skillCooldowns[id] > 0) skillCooldowns[id]--;
@@ -1443,7 +1473,56 @@ async function handleCombatTurn(btn, state, msg, player) {
   });
 }
 
-// Helper pour extraire variantLabel depuis state
-function variantLabel(state) {
-  return state.variantLabel || "";
+// ─── HELPER VICTOIRE ─────────────────────────────────────────────────────────
+async function showVictory(
+  msg,
+  state,
+  outcome,
+  player,
+  base,
+  pHp,
+  maxHp,
+  combatLog,
+  zoneKey,
+) {
+  const r = outcome.lootItem ? RARITY[outcome.lootItem.rarity] : null;
+  const fx = outcome.lootItem ? formatItemEffects(outcome.lootItem) : null;
+  const monsterLevel = base.monster_level || 1;
+  const e = new EmbedBuilder()
+    .setTitle(`🏆 Victoire — ${base.emoji} ${base.name} vaincu !`)
+    .setColor(0x2ecc71)
+    .setDescription(combatLog.slice(-3).join("\n") || "Combat terminé !")
+    .addFields(
+      {
+        name: "🏆",
+        value: `+**${outcome.xpEarned}** XP | +**${outcome.goldEarned}** 💰`,
+        inline: true,
+      },
+      { name: "❤️", value: `${Math.max(0, pHp)}/${maxHp}`, inline: true },
+      { name: "⚡", value: `${5 - player.attacks_used - 1}/5`, inline: true },
+    );
+  if (outcome.lootItem)
+    e.addFields({
+      name: "🎁 Butin",
+      value: `${r.emoji} **${outcome.lootItem.name}** (${r.label})${fx ? "\n" + fx : ""}`,
+    });
+  if (outcome.fragsBonus > 0)
+    e.addFields({
+      name: "💎 Fragments bonus",
+      value: `+${outcome.fragsBonus}`,
+      inline: true,
+    });
+  if (outcome.leveledUp)
+    e.addFields({ name: "⬆️", value: `Niveau **${outcome.newLevel}** !` });
+  if (outcome.specUnlocked)
+    e.addFields({
+      name: "⚡",
+      value: `Utilisez \`/specialize\` — palier **${outcome.specUnlocked}** !`,
+    });
+  if (state.isNamedMonster)
+    e.addFields({
+      name: `👹 ${base.name} évolue !`,
+      value: `Passé au niveau **${monsterLevel + 1}** !`,
+    });
+  return msg.edit({ embeds: [e], components: [replayRow(zoneKey)] });
 }

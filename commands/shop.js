@@ -9,19 +9,24 @@ import {
 import { pool, rollItemStats } from "../utils/database.js";
 import { RARITY } from "../utils/game.js";
 
-// Prix selon rareté et niveau
+// ─── PRIX ACHAT (réduits) ─────────────────────────────────────────────────────
 function getShopPrice(rarity, level) {
   const tier = level <= 10 ? 0 : level <= 20 ? 1 : 2;
   const prices = {
-    common: [100, 200, 400],
-    rare: [400, 800, 1500],
-    epic: [1500, 3000, 6000],
-    legendary: [8000, 15000, 30000],
+    common: [50, 100, 200],
+    rare: [200, 400, 800],
+    epic: [800, 1500, 3000],
+    legendary: [4000, 8000, 15000],
   };
-  return prices[rarity]?.[tier] || 500;
+  return prices[rarity]?.[tier] || 200;
 }
 
-// Raretés selon niveau
+// ─── PRIX RACHAT (40% de la valeur d'achat) ──────────────────────────────────
+function getSellPrice(rarity) {
+  return { common: 20, rare: 80, epic: 300, legendary: 1200 }[rarity] || 20;
+}
+
+// ─── RARETÉS SELON NIVEAU ────────────────────────────────────────────────────
 function getShopRarities(level) {
   if (level <= 5) return ["common", "common", "rare"];
   if (level <= 10) return ["common", "rare", "epic"];
@@ -29,30 +34,19 @@ function getShopRarities(level) {
   return ["epic", "epic", "legendary", "legendary"];
 }
 
-// Générer stock journalier pour un joueur
+// ─── STOCK JOURNALIER ────────────────────────────────────────────────────────
 async function generateDailyStock(userId, level) {
   const today = new Date().toISOString().split("T")[0];
   const rarities = getShopRarities(level);
 
-  // Supprimer ancien stock de ce joueur si date différente
   await pool.query("DELETE FROM shop_daily WHERE shop_date != $1", [today]);
 
-  // Vérifier si stock existe déjà aujourd'hui pour ce joueur
-  const { rows: existing } = await pool.query(
-    "SELECT sd.*, i.name, i.rarity, i.type FROM shop_daily sd JOIN items i ON sd.item_id = i.id WHERE sd.shop_date = $1 ORDER BY sd.slot",
-    [today],
-  );
-
-  // Si stock du jour existe ET contient assez de slots pour ce niveau, le réutiliser (stock partagé par date)
-  // Mais chaque joueur a son propre stock (on génère 1 stock par joueur par jour)
   const { rows: playerStock } = await pool.query(
     "SELECT sd.*, i.name, i.rarity, i.type FROM shop_daily sd JOIN items i ON sd.item_id = i.id WHERE sd.shop_date = $1 AND sd.slot <= $2 ORDER BY sd.slot",
     [today, rarities.length],
   );
-
   if (playerStock.length === rarities.length) return playerStock;
 
-  // Générer nouveau stock
   await pool.query("DELETE FROM shop_daily WHERE shop_date = $1", [today]);
   const stock = [];
   for (let i = 0; i < rarities.length; i++) {
@@ -80,10 +74,10 @@ async function generateDailyStock(userId, level) {
 
 export const data = new SlashCommandBuilder()
   .setName("shop")
-  .setDescription("🏪 Le SixSeven Shop — boutique journalière.");
+  .setDescription("🏪 Le SixSeven Shop — achetez et vendez des items.");
 
 export async function execute(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: 64 });
   const userId = interaction.user.id;
 
   const { rows: pRows } = await pool.query(
@@ -92,37 +86,34 @@ export async function execute(interaction) {
   );
   if (!pRows.length)
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
-  const player = pRows[0];
+  let player = pRows[0];
 
   const stock = await generateDailyStock(userId, player.level);
   if (!stock.length)
     return interaction.editReply("❌ La boutique est vide pour le moment.");
 
-  // Récupérer achats du jour
   const { rows: bought } = await pool.query(
-    `
-    SELECT sp.shop_id FROM shop_purchases sp
-    WHERE sp.user_id = $1 AND sp.bought_at::date = CURRENT_DATE
-  `,
+    "SELECT sp.shop_id FROM shop_purchases sp WHERE sp.user_id=$1 AND sp.bought_at::date=CURRENT_DATE",
     [userId],
   );
   const boughtIds = new Set(bought.map((b) => b.shop_id));
 
-  // Fragments du joueur
   const { rows: fragRows } = await pool.query(
     "SELECT amount FROM fragments WHERE user_id=$1",
     [userId],
   );
   const frags = fragRows[0]?.amount || 0;
 
-  // Reset minuit — calcul
   const now = new Date();
   const midnight = new Date(now);
   midnight.setHours(24, 0, 0, 0);
   const hoursLeft = Math.floor((midnight - now) / 3600000);
   const minsLeft = Math.floor(((midnight - now) % 3600000) / 60000);
 
-  function buildEmbed() {
+  let mode = "buy"; // "buy" ou "sell"
+
+  // ─── BUILD EMBED ACHAT ────────────────────────────────────────────────────
+  function buildBuyEmbed() {
     const lines = stock.map((item, i) => {
       const r = RARITY[item.rarity];
       const alreadyBought = boughtIds.has(item.shop_id || item.id);
@@ -134,9 +125,8 @@ export async function execute(interaction) {
           : "❌ Trop cher";
       return `**${i + 1}.** ${r.emoji} **${item.name}** (${r.label})\n💰 ${item.price_gold.toLocaleString()} or — ${status}`;
     });
-
     return new EmbedBuilder()
-      .setTitle("🏪 Le SixSeven Shop")
+      .setTitle("🏪 Le SixSeven Shop — Acheter")
       .setColor(0x9b59b6)
       .setDescription(
         `*"Les meilleurs items pour les meilleurs guerriers."*\n\n${lines.join("\n\n")}`,
@@ -149,7 +139,7 @@ export async function execute(interaction) {
         },
         { name: "💎 Fragments", value: `${frags}`, inline: true },
         {
-          name: "🔄 Prochain refresh",
+          name: "🔄 Refresh dans",
           value: `${hoursLeft}h ${minsLeft}m`,
           inline: true,
         },
@@ -159,7 +149,85 @@ export async function execute(interaction) {
       });
   }
 
-  function buildRows() {
+  // ─── BUILD EMBED VENTE ────────────────────────────────────────────────────
+  async function buildSellData() {
+    const equippedIds = [
+      player.equipped_weapon,
+      player.equipped_armor,
+      player.equipped_accessory,
+    ]
+      .filter(Boolean)
+      .map(Number);
+
+    let sellItems;
+    if (equippedIds.length > 0) {
+      const ph = equippedIds.map((_, i) => `$${i + 2}`).join(",");
+      const { rows } = await pool.query(
+        `
+        SELECT inv.id as inv_id, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, i.*
+        FROM inventory inv JOIN items i ON inv.item_id=i.id
+        WHERE inv.user_id=$1 AND inv.id NOT IN (${ph})
+        AND inv.id NOT IN (SELECT inv_id FROM market_listings WHERE expires_at > NOW())
+        ORDER BY CASE i.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, i.name
+        LIMIT 16
+      `,
+        [userId, ...equippedIds],
+      );
+      sellItems = rows;
+    } else {
+      const { rows } = await pool.query(
+        `
+        SELECT inv.id as inv_id, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, i.*
+        FROM inventory inv JOIN items i ON inv.item_id=i.id
+        WHERE inv.user_id=$1
+        AND inv.id NOT IN (SELECT inv_id FROM market_listings WHERE expires_at > NOW())
+        ORDER BY CASE i.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, i.name
+        LIMIT 16
+      `,
+        [userId],
+      );
+      sellItems = rows;
+    }
+    return sellItems;
+  }
+
+  function buildSellEmbed(sellItems) {
+    if (!sellItems.length) {
+      return new EmbedBuilder()
+        .setTitle("🏪 Le SixSeven Shop — Vendre")
+        .setColor(0xe67e22)
+        .setDescription(
+          "Vous n'avez aucun item disponible à vendre.\n*(Items équipés et en vente sur le marché exclus)*",
+        );
+    }
+    const lines = sellItems.map((item) => {
+      const r = RARITY[item.rarity];
+      const price = getSellPrice(item.rarity);
+      const stats = [
+        item.rolled_atk > 0 ? `⚔️+${item.rolled_atk}` : null,
+        item.rolled_def > 0 ? `🛡️+${item.rolled_def}` : null,
+        item.rolled_hp > 0 ? `❤️+${item.rolled_hp}` : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return `${r.emoji} **${item.name}** — ${stats || "—"} → 💰 **${price}** or`;
+    });
+    return new EmbedBuilder()
+      .setTitle("🏪 Le SixSeven Shop — Vendre")
+      .setColor(0xe67e22)
+      .setDescription(
+        `Choisissez un item à vendre au shop.\n\n${lines.join("\n")}`,
+      )
+      .addFields({
+        name: "💰 Votre or",
+        value: `${player.gold.toLocaleString()}`,
+        inline: true,
+      })
+      .setFooter({ text: "Items équipés et en vente sur le marché exclus" });
+  }
+
+  // ─── BUILD ROWS ACHAT ─────────────────────────────────────────────────────
+  function buildBuyRows() {
     const btns = stock.map((item, i) => {
       const alreadyBought = boughtIds.has(item.shop_id || item.id);
       const canAfford = player.gold >= item.price_gold;
@@ -168,7 +236,7 @@ export async function execute(interaction) {
           `shopbuy_${item.shop_id || item.id}_${item.item_id || item.id}`,
         )
         .setLabel(
-          `${i + 1}. ${item.name.slice(0, 40)} — ${item.price_gold.toLocaleString()}💰`,
+          `${i + 1}. ${item.name.slice(0, 35)} — ${item.price_gold.toLocaleString()}💰`,
         )
         .setStyle(alreadyBought ? ButtonStyle.Success : ButtonStyle.Primary)
         .setDisabled(alreadyBought || !canAfford);
@@ -176,12 +244,50 @@ export async function execute(interaction) {
     const rows = [];
     for (let i = 0; i < btns.length; i += 4)
       rows.push(new ActionRowBuilder().addComponents(btns.slice(i, i + 4)));
+    rows.push(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId("switch_sell")
+          .setLabel("💸 Vendre un item")
+          .setStyle(ButtonStyle.Secondary),
+      ),
+    );
+    return rows;
+  }
+
+  // ─── BUILD ROWS VENTE ─────────────────────────────────────────────────────
+  function buildSellRows(sellItems) {
+    const rows = [];
+    if (sellItems.length > 0) {
+      for (let i = 0; i < Math.min(sellItems.length, 8); i += 4) {
+        rows.push(
+          new ActionRowBuilder().addComponents(
+            sellItems.slice(i, i + 4).map((item) => {
+              const r = RARITY[item.rarity];
+              const price = getSellPrice(item.rarity);
+              return new ButtonBuilder()
+                .setCustomId(`shopsell_${item.inv_id}`)
+                .setLabel(`${r.emoji} ${item.name.slice(0, 40)} → ${price}💰`)
+                .setStyle(ButtonStyle.Danger);
+            }),
+          ),
+        );
+      }
+    }
+    rows.push(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId("switch_buy")
+          .setLabel("🛒 Acheter un item")
+          .setStyle(ButtonStyle.Secondary),
+      ),
+    );
     return rows;
   }
 
   const msg = await interaction.editReply({
-    embeds: [buildEmbed()],
-    components: buildRows(),
+    embeds: [buildBuyEmbed()],
+    components: buildBuyRows(),
   });
 
   const collector = msg.createMessageComponentCollector({
@@ -192,99 +298,177 @@ export async function execute(interaction) {
 
   collector.on("collect", async (btn) => {
     await btn.deferUpdate();
-    if (!btn.customId.startsWith("shopbuy_")) return;
 
-    const parts = btn.customId.split("_");
-    const shopId = parseInt(parts[1]);
-    const itemDbId = parseInt(parts[2]);
-
-    // Vérif déjà acheté
-    if (boughtIds.has(shopId)) return;
-
-    const item = stock.find((s) => (s.shop_id || s.id) === shopId);
-    if (!item) return;
-
-    // Vérif or
-    const freshPlayer = (
-      await pool.query("SELECT gold FROM players WHERE user_id=$1", [userId])
-    ).rows[0];
-    if (freshPlayer.gold < item.price_gold) {
-      return interaction.editReply({
-        embeds: [
-          new EmbedBuilder()
-            .setTitle("❌ Or insuffisant")
-            .setColor(0xe74c3c)
-            .setDescription(
-              `Il vous faut **${item.price_gold.toLocaleString()}** or.`,
-            ),
-        ],
-        components: [],
+    // ─── Switch modes ────────────────────────────────────────────────────────
+    if (btn.customId === "switch_sell") {
+      mode = "sell";
+      const sellItems = await buildSellData();
+      await interaction.editReply({
+        embeds: [buildSellEmbed(sellItems)],
+        components: buildSellRows(sellItems),
       });
+      return;
+    }
+    if (btn.customId === "switch_buy") {
+      mode = "buy";
+      // Refresh player gold
+      player = (
+        await pool.query("SELECT * FROM players WHERE user_id=$1", [userId])
+      ).rows[0];
+      await interaction.editReply({
+        embeds: [buildBuyEmbed()],
+        components: buildBuyRows(),
+      });
+      return;
     }
 
-    // Déduire or + roll stats + ajouter inventaire
-    await pool.query("UPDATE players SET gold = gold - $1 WHERE user_id=$2", [
-      item.price_gold,
-      userId,
-    ]);
-    const { rows: fullItem } = await pool.query(
-      "SELECT * FROM items WHERE id=$1",
-      [itemDbId],
-    );
-    const rolled = rollItemStats(fullItem[0]);
-    await pool.query(
-      "INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val) VALUES ($1,$2,$3,$4,$5,$6)",
-      [
+    // ─── Achat ───────────────────────────────────────────────────────────────
+    if (btn.customId.startsWith("shopbuy_")) {
+      const parts = btn.customId.split("_");
+      const shopId = parseInt(parts[1]);
+      const itemDbId = parseInt(parts[2]);
+      if (boughtIds.has(shopId)) return;
+
+      const item = stock.find((s) => (s.shop_id || s.id) === shopId);
+      if (!item) return;
+
+      const freshPlayer = (
+        await pool.query("SELECT gold FROM players WHERE user_id=$1", [userId])
+      ).rows[0];
+      if (freshPlayer.gold < item.price_gold) {
+        return interaction.editReply({
+          embeds: [
+            new EmbedBuilder()
+              .setTitle("❌ Or insuffisant")
+              .setColor(0xe74c3c)
+              .setDescription(
+                `Il vous faut **${item.price_gold.toLocaleString()}** or.`,
+              ),
+          ],
+          components: [],
+        });
+      }
+
+      await pool.query("UPDATE players SET gold=gold-$1 WHERE user_id=$2", [
+        item.price_gold,
         userId,
-        itemDbId,
-        rolled.rolled_atk,
-        rolled.rolled_def,
-        rolled.rolled_hp,
-        rolled.rolled_effect_val,
-      ],
-    );
+      ]);
+      const { rows: fullItem } = await pool.query(
+        "SELECT * FROM items WHERE id=$1",
+        [itemDbId],
+      );
+      const rolled = rollItemStats(fullItem[0]);
+      await pool.query(
+        "INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val) VALUES ($1,$2,$3,$4,$5,$6)",
+        [
+          userId,
+          itemDbId,
+          rolled.rolled_atk,
+          rolled.rolled_def,
+          rolled.rolled_hp,
+          rolled.rolled_effect_val,
+        ],
+      );
+      await pool.query(
+        "INSERT INTO shop_purchases (user_id, shop_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+        [userId, shopId],
+      );
+      boughtIds.add(shopId);
 
-    // Enregistrer achat
-    await pool.query(
-      "INSERT INTO shop_purchases (user_id, shop_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
-      [userId, shopId],
-    );
-    boughtIds.add(shopId);
+      // Refresh player
+      player = (
+        await pool.query("SELECT * FROM players WHERE user_id=$1", [userId])
+      ).rows[0];
 
-    const r = RARITY[item.rarity];
-    const stats = [
-      rolled.rolled_atk > 0 ? `⚔️ +${rolled.rolled_atk}` : null,
-      rolled.rolled_def > 0 ? `🛡️ +${rolled.rolled_def}` : null,
-      rolled.rolled_hp > 0 ? `❤️ +${rolled.rolled_hp}` : null,
-    ]
-      .filter(Boolean)
-      .join(" | ");
+      const r = RARITY[item.rarity];
+      const stats = [
+        rolled.rolled_atk > 0 ? `⚔️ +${rolled.rolled_atk}` : null,
+        rolled.rolled_def > 0 ? `🛡️ +${rolled.rolled_def}` : null,
+        rolled.rolled_hp > 0 ? `❤️ +${rolled.rolled_hp}` : null,
+      ]
+        .filter(Boolean)
+        .join(" | ");
 
-    await interaction.editReply({
-      embeds: [
-        new EmbedBuilder()
-          .setTitle("✅ Achat réussi !")
-          .setColor(r.color)
-          .setDescription(
-            `Vous avez acheté ${r.emoji} **${item.name}** au SixSeven Shop !`,
-          )
-          .addFields(
-            {
-              name: "📊 Stats rollées",
-              value: stats || "— aucun bonus —",
-              inline: false,
-            },
-            {
-              name: "💰 Or restant",
-              value: `${(freshPlayer.gold - item.price_gold).toLocaleString()}`,
-              inline: true,
-            },
-          )
-          .setFooter({ text: "Item disponible dans /inventory" }),
-        buildEmbed(),
-      ],
-      components: buildRows(),
-    });
+      await interaction.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setTitle("✅ Achat réussi !")
+            .setColor(r.color)
+            .setDescription(
+              `Vous avez acheté ${r.emoji} **${item.name}** au SixSeven Shop !`,
+            )
+            .addFields(
+              {
+                name: "📊 Stats rollées",
+                value: stats || "— aucun bonus —",
+                inline: false,
+              },
+              {
+                name: "💰 Or restant",
+                value: `${player.gold.toLocaleString()}`,
+                inline: true,
+              },
+            )
+            .setFooter({ text: "Item disponible dans /inventory" }),
+          buildBuyEmbed(),
+        ],
+        components: buildBuyRows(),
+      });
+      return;
+    }
+
+    // ─── Vente ───────────────────────────────────────────────────────────────
+    if (btn.customId.startsWith("shopsell_")) {
+      const invId = parseInt(btn.customId.replace("shopsell_", ""));
+
+      // Vérifier que l'item appartient bien au joueur
+      const { rows: invRows } = await pool.query(
+        "SELECT inv.*, i.name, i.rarity FROM inventory inv JOIN items i ON inv.item_id=i.id WHERE inv.id=$1 AND inv.user_id=$2",
+        [invId, userId],
+      );
+      if (!invRows.length) return;
+      const item = invRows[0];
+
+      const price = getSellPrice(item.rarity);
+      const r = RARITY[item.rarity];
+
+      // Supprimer l'item + créditer l'or
+      await pool.query("DELETE FROM inventory WHERE id=$1 AND user_id=$2", [
+        invId,
+        userId,
+      ]);
+      await pool.query("UPDATE players SET gold=gold+$1 WHERE user_id=$2", [
+        price,
+        userId,
+      ]);
+
+      // Refresh player
+      player = (
+        await pool.query("SELECT * FROM players WHERE user_id=$1", [userId])
+      ).rows[0];
+
+      const sellItems = await buildSellData();
+      await interaction.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setTitle("✅ Item vendu !")
+            .setColor(0x2ecc71)
+            .setDescription(
+              `${r.emoji} **${item.name}** vendu au SixSeven Shop.`,
+            )
+            .addFields(
+              { name: "💰 Or gagné", value: `+**${price}** or`, inline: true },
+              {
+                name: "💰 Or total",
+                value: `${player.gold.toLocaleString()}`,
+                inline: true,
+              },
+            ),
+          buildSellEmbed(sellItems),
+        ],
+        components: buildSellRows(sellItems),
+      });
+    }
   });
 
   collector.on("end", (_, reason) => {

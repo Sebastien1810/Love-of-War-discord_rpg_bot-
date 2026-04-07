@@ -72,8 +72,8 @@ export async function execute(interaction) {
   const healed = realMaxHp - player.hp;
   // On remet les HP à max_hp en DB (sans équipement) — les bonus s'ajoutent dynamiquement
   await pool.query(
-    "UPDATE players SET hp=max_hp, attacks_used=attacks_used+1 WHERE user_id=$1",
-    [userId],
+    "UPDATE players SET hp=$2, attacks_used=attacks_used+1 WHERE user_id=$1",
+    [userId, realMaxHp],
   );
 
   return interaction.editReply({

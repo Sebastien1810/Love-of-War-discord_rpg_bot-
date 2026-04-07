@@ -1,6 +1,11 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../utils/database.js";
-import { nextResetMs, formatMs, ATTACKS_PER_HOUR } from "../utils/game.js";
+import {
+  nextResetMs,
+  formatMs,
+  ATTACKS_PER_HOUR,
+  computeStats,
+} from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
   .setName("rest")
@@ -18,34 +23,54 @@ export async function execute(interaction) {
   if (!rows.length)
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
 
-  const player = rows[0];
+  let player = rows[0];
 
   const hoursPassed =
     (Date.now() - new Date(player.last_attack_reset)) / 3600000;
-  if (hoursPassed >= 1)
+  if (hoursPassed >= 1) {
     await pool.query(
       "UPDATE players SET attacks_used=0, last_attack_reset=NOW() WHERE user_id=$1",
       [userId],
     );
+    player = (
+      await pool.query("SELECT * FROM players WHERE user_id=$1", [userId])
+    ).rows[0];
+  }
 
-  const fresh = (
-    await pool.query("SELECT * FROM players WHERE user_id=$1", [userId])
-  ).rows[0];
-  const remaining = ATTACKS_PER_HOUR - fresh.attacks_used;
-
+  const remaining = ATTACKS_PER_HOUR - player.attacks_used;
   if (remaining <= 0) {
     return interaction.editReply(
-      `⏳ Plus d'attaques disponibles !\nRecharge dans **${formatMs(Math.max(0, nextResetMs(fresh)))}**.`,
+      `⏳ Plus d'attaques disponibles !\nRecharge dans **${formatMs(Math.max(0, nextResetMs(player)))}**.`,
     );
   }
 
-  if (fresh.hp >= fresh.max_hp) {
+  // ✅ FIX : calculer le vrai maxHp avec les bonus d'équipement
+  async function fetchInvItem(invId) {
+    if (!invId) return null;
+    const { rows } = await pool.query(
+      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+       FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1`,
+      [invId],
+    );
+    return rows[0] || null;
+  }
+
+  const [weapon, armor, accessory] = await Promise.all([
+    fetchInvItem(player.equipped_weapon),
+    fetchInvItem(player.equipped_armor),
+    fetchInvItem(player.equipped_accessory),
+  ]);
+
+  const { maxHp: realMaxHp } = computeStats(player, weapon, armor, accessory);
+
+  if (player.hp >= realMaxHp) {
     return interaction.editReply(
-      "❤️ Vos HP sont déjà au maximum — pas besoin de vous reposer.",
+      `❤️ Vos HP sont déjà au maximum (**${player.hp}/${realMaxHp}**) — pas besoin de vous reposer.`,
     );
   }
 
-  const healed = fresh.max_hp - fresh.hp;
+  const healed = realMaxHp - player.hp;
+  // On remet les HP à max_hp en DB (sans équipement) — les bonus s'ajoutent dynamiquement
   await pool.query(
     "UPDATE players SET hp=max_hp, attacks_used=attacks_used+1 WHERE user_id=$1",
     [userId],
@@ -60,7 +85,7 @@ export async function execute(interaction) {
         .addFields(
           {
             name: "❤️ HP restaurés",
-            value: `+**${healed}** HP → **${fresh.max_hp}/${fresh.max_hp}**`,
+            value: `+**${healed}** HP → **${realMaxHp}/${realMaxHp}**`,
             inline: true,
           },
           {

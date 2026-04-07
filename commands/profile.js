@@ -8,8 +8,9 @@ import {
   xpBar,
   nextResetMs,
   formatMs,
-  getAvailableSkills,
+  getPlayerSkills,
   formatItemEffects,
+  computeStats,
   ATTACKS_PER_HOUR,
 } from "../utils/game.js";
 
@@ -37,23 +38,42 @@ export async function execute(interaction) {
   const country = COUNTRIES.find((c) => c.code === p.country);
   const remaining = Math.max(0, ATTACKS_PER_HOUR - p.attacks_used);
 
+  // Récupérer équipement
   async function fetchEquipped(invId) {
     if (!invId) return null;
     const { rows } = await pool.query(
-      "SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1",
+      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+       FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1`,
       [invId],
     );
     return rows[0] || null;
   }
 
-  const [weaponRow, armorRow, accessoryRow] = await Promise.all([
+  const [weapon, armor, accessory] = await Promise.all([
     fetchEquipped(p.equipped_weapon),
     fetchEquipped(p.equipped_armor),
     fetchEquipped(p.equipped_accessory),
   ]);
 
-  // ✅ Skills avec description
-  const skills = getAvailableSkills(p.class, p.level);
+  // ✅ FIX : calculer les vraies stats avec équipement
+  const {
+    atk: realAtk,
+    def: realDef,
+    maxHp: realMaxHp,
+  } = computeStats(p, weapon, armor, accessory);
+
+  // HP affiché : min(hp_db, realMaxHp) pour éviter l'affichage 524/384
+  const displayHp = Math.min(p.hp, realMaxHp);
+
+  // Fragments
+  const { rows: fragRows } = await pool.query(
+    "SELECT amount FROM fragments WHERE user_id=$1",
+    [p.user_id],
+  );
+  const frags = fragRows[0]?.amount || 0;
+
+  // Skills
+  const skills = getPlayerSkills(p.class, p.level, p.skill_specs || {});
   const skillStr = skills.length
     ? skills
         .map(
@@ -80,12 +100,13 @@ export async function execute(interaction) {
     .setTitle(`${cls.emoji} ${p.username} — ${cls.name} Niv.${p.level}`)
     .setColor(cls.color)
     .setDescription(
-      `${country?.label || "🌍"} | 💀 **${p.monsters_killed}** monstres tués | 💰 **${p.gold}** or`,
+      `${country?.label || "🌍"} | 💀 **${p.monsters_killed}** monstres tués | 💰 **${p.gold.toLocaleString()}** or | 💎 **${frags}** fragments`,
     )
     .addFields(
+      // ✅ FIX : affichage HP avec vrai max incluant équipement
       {
         name: "❤️ HP",
-        value: `${hpBar(p.hp, p.max_hp)} ${p.hp}/${p.max_hp}`,
+        value: `${hpBar(displayHp, realMaxHp)} ${displayHp}/${realMaxHp}`,
         inline: false,
       },
       {
@@ -93,16 +114,17 @@ export async function execute(interaction) {
         value: `${xpBar(p.xp, p.xp_next)} ${p.xp}/${p.xp_next}`,
         inline: false,
       },
-      { name: "⚔️ ATK", value: `${p.atk}`, inline: true },
-      { name: "🛡️ DEF", value: `${p.def}`, inline: true },
+      // ✅ FIX : ATK et DEF avec bonus équipement
+      { name: "⚔️ ATK", value: `${realAtk}`, inline: true },
+      { name: "🛡️ DEF", value: `${realDef}`, inline: true },
       {
         name: "⚡ Attaques",
         value: `${remaining}/${ATTACKS_PER_HOUR}`,
         inline: true,
       },
-      { name: "🗡️ Arme", value: itemStr(weaponRow), inline: true },
-      { name: "🛡️ Armure", value: itemStr(armorRow), inline: true },
-      { name: "💍 Accessoire", value: itemStr(accessoryRow), inline: true },
+      { name: "🗡️ Arme", value: itemStr(weapon), inline: true },
+      { name: "🛡️ Armure", value: itemStr(armor), inline: true },
+      { name: "💍 Accessoire", value: itemStr(accessory), inline: true },
       { name: "🔮 Compétences", value: skillStr, inline: false },
     )
     .setFooter({

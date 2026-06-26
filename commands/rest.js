@@ -1,17 +1,10 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../utils/database.js";
-import {
-  nextResetMs,
-  formatMs,
-  ATTACKS_PER_HOUR,
-  computeStats,
-} from "../utils/game.js";
+import { computeStats } from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
   .setName("rest")
-  .setDescription(
-    "Se reposer — consomme 1 attaque pour récupérer tous vos HP.",
-  );
+  .setDescription("Se reposer pour récupérer tous vos HP.");
 
 export async function execute(interaction) {
   await interaction.deferReply();
@@ -24,25 +17,6 @@ export async function execute(interaction) {
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
 
   let player = rows[0];
-
-  const hoursPassed =
-    (Date.now() - new Date(player.last_attack_reset)) / 3600000;
-  if (hoursPassed >= 1) {
-    await pool.query(
-      "UPDATE players SET attacks_used=0, last_attack_reset=NOW() WHERE user_id=$1",
-      [userId],
-    );
-    player = (
-      await pool.query("SELECT * FROM players WHERE user_id=$1", [userId])
-    ).rows[0];
-  }
-
-  const remaining = ATTACKS_PER_HOUR - player.attacks_used;
-  if (remaining <= 0) {
-    return interaction.editReply(
-      `⏳ Plus d'attaques disponibles !\nRecharge dans **${formatMs(Math.max(0, nextResetMs(player)))}**.`,
-    );
-  }
 
   // ✅ FIX : calculer le vrai maxHp avec les bonus d'équipement
   async function fetchInvItem(invId) {
@@ -70,11 +44,7 @@ export async function execute(interaction) {
   }
 
   const healed = realMaxHp - player.hp;
-  // On remet les HP à max_hp en DB (sans équipement) — les bonus s'ajoutent dynamiquement
-  await pool.query(
-    "UPDATE players SET hp=$2, attacks_used=attacks_used+1 WHERE user_id=$1",
-    [userId, realMaxHp],
-  );
+  await pool.query("UPDATE players SET hp=$2 WHERE user_id=$1", [userId, realMaxHp]);
 
   return interaction.editReply({
     embeds: [
@@ -82,18 +52,11 @@ export async function execute(interaction) {
         .setTitle("⛺ Repos")
         .setColor(0x2ecc71)
         .setDescription("Vous vous reposez et récupérez toutes vos forces.")
-        .addFields(
-          {
-            name: "❤️ HP restaurés",
-            value: `+**${healed}** HP → **${realMaxHp}/${realMaxHp}**`,
-            inline: true,
-          },
-          {
-            name: "⚡ Attaques restantes",
-            value: `${remaining - 1}/${ATTACKS_PER_HOUR}`,
-            inline: true,
-          },
-        ),
+        .addFields({
+          name: "❤️ HP restaurés",
+          value: `+**${healed}** HP → **${realMaxHp}/${realMaxHp}**`,
+          inline: true,
+        }),
     ],
   });
 }

@@ -2,6 +2,7 @@ import {
   SlashCommandBuilder,
   EmbedBuilder,
   ActionRowBuilder,
+  StringSelectMenuBuilder,
   ButtonBuilder,
   ButtonStyle,
   ComponentType,
@@ -9,6 +10,8 @@ import {
 import { pool } from "../utils/database.js";
 import {
   CLASSES,
+  SPEC_BRANCHES,
+  SPEC_SKILLS,
   SPEC_TREE,
   SPEC_TIERS,
   getPendingSpecs,
@@ -16,91 +19,277 @@ import {
 
 export const data = new SlashCommandBuilder()
   .setName("specialize")
-  .setDescription(
-    "Consultez et choisissez vos spécialisations de compétences.",
-  );
+  .setDescription("Consultez et choisissez vos spécialisations de compétences.");
 
 export async function execute(interaction) {
   await interaction.deferReply();
   const userId = interaction.user.id;
 
-  const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [
-    userId,
-  ]);
+  const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [userId]);
   if (!rows.length)
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
 
   const player = rows[0];
-  const skillSpecs = player.skill_specs || {};
   const cls = CLASSES[player.class];
-  const pending = getPendingSpecs(player.class, player.level, skillSpecs);
 
-  // Pas de choix en attente
-  if (pending.length === 0) {
-    const nextTier = SPEC_TIERS.find((t) => t > player.level);
-    const embed = new EmbedBuilder()
-      .setTitle(`${cls.emoji} Spécialisations — ${player.username}`)
-      .setColor(cls.color)
-      .setDescription(
-        nextTier
-          ? `✅ Toutes vos spécialisations sont à jour !\n\n📈 Prochain palier : **Niveau ${nextTier}**`
-          : `✅ Vous avez atteint la maîtrise complète !`,
-      );
-
-    // Afficher les choix déjà effectués
-    const made = Object.entries(skillSpecs);
-    if (made.length > 0) {
-      const lines = made
-        .map(([specId, choice]) => `**${specId}** → ${choice}`)
-        .join("\n");
-      embed.addFields({ name: "📋 Vos choix actuels", value: lines });
-    }
-
-    return interaction.editReply({ embeds: [embed] });
+  // ── Niveau insuffisant ─────────────────────────────────────────────────────
+  if (player.level < 10) {
+    return interaction.editReply({
+      embeds: [
+        new EmbedBuilder()
+          .setTitle(`${cls.emoji} Spécialisation — ${player.username}`)
+          .setColor(cls.color)
+          .setDescription(
+            `🔒 La spécialisation se débloque au **niveau 10**.\n\nVous êtes actuellement niveau **${player.level}**.\nEncore **${10 - player.level}** niveau(x) avant de choisir votre voie !`,
+          ),
+      ],
+    });
   }
 
-  // Afficher le premier choix en attente
-  await showSpecChoice(
-    interaction,
-    player,
-    pending[0],
-    skillSpecs,
-    pending.length,
-  );
+  // ── Choix de branche (niveau 10, choix unique) ─────────────────────────────
+  if (!player.spec_chosen) {
+    return showBranchSelect(interaction, player, cls);
+  }
+
+  // ── Branche déjà choisie : afficher skills + SPEC_TREE en attente ──────────
+  return showSpecStatus(interaction, player, cls);
 }
 
-async function showSpecChoice(
-  interaction,
-  player,
-  { tier, node },
-  skillSpecs,
-  totalPending,
-) {
-  const cls = CLASSES[player.class];
+async function showBranchSelect(interaction, player, cls) {
+  const branches = SPEC_BRANCHES[player.class];
+  if (!branches) return interaction.editReply("❌ Classe inconnue.");
 
   const embed = new EmbedBuilder()
-    .setTitle(`⚡ Niveau ${tier} — ${node.title}`)
+    .setTitle(`⚡ Choisissez votre Spécialisation — Niveau 10`)
     .setColor(0xf39c12)
     .setDescription(
       [
         `${cls.emoji} **${player.username}** — ${cls.name} Niv.**${player.level}**`,
         "",
+        "Votre branche est **permanente**. Réfléchissez bien avant de choisir.",
+        "",
+        ...Object.entries(branches).map(
+          ([, b]) => `${b.emoji} **${b.name}** — ${b.desc}`,
+        ),
+      ].join("\n"),
+    )
+    .setFooter({ text: "⚠️ Ce choix est définitif et ne peut pas être annulé." });
+
+  const options = Object.entries(branches).map(([key, b]) => ({
+    label: `${b.emoji} ${b.name}`,
+    description: b.desc.substring(0, 100),
+    value: key,
+  }));
+
+  const selectRow = new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("branch_select")
+      .setPlaceholder("Choisissez votre branche…")
+      .addOptions(options),
+  );
+
+  const msg = await interaction.editReply({ embeds: [embed], components: [selectRow] });
+
+  const collector = msg.createMessageComponentCollector({
+    componentType: ComponentType.StringSelect,
+    time: 90000,
+    filter: (i) => i.user.id === player.user_id,
+    max: 1,
+  });
+
+  collector.on("collect", async (sel) => {
+    await sel.deferUpdate();
+    const branchKey = sel.values[0];
+    const branch = branches[branchKey];
+
+    await pool.query(
+      "UPDATE players SET specialization=$1, spec_chosen=true WHERE user_id=$2",
+      [branchKey, player.user_id],
+    );
+
+    const skills = (SPEC_SKILLS[branchKey] || []).slice(0, 3);
+    const skillLines = skills
+      .map((s) => `${s.emoji} **${s.name}** *(Niv.${s.unlockLevel})* — ${s.desc}`)
+      .join("\n");
+
+    const confirmEmbed = new EmbedBuilder()
+      .setTitle(`✅ Branche choisie : ${branch.emoji} ${branch.name}`)
+      .setColor(branch.color)
+      .setDescription(
+        [
+          `**${player.username}** est maintenant un(e) **${branch.name}** !`,
+          "",
+          branch.desc,
+          "",
+          "**Premières compétences débloquées :**",
+          skillLines,
+          "",
+          "Continuez à progresser pour débloquer toutes vos compétences.",
+        ].join("\n"),
+      );
+
+    await msg.edit({ embeds: [confirmEmbed], components: [] });
+  });
+
+  collector.on("end", (_, reason) => {
+    if (reason === "time") msg.edit({ components: [] }).catch(() => {});
+  });
+}
+
+async function showSpecStatus(interaction, player, cls) {
+  const branches = SPEC_BRANCHES[player.class];
+  const branchKey = player.specialization;
+  const branch = branches?.[branchKey];
+  const skillSpecs = player.skill_specs || {};
+
+  const embed = new EmbedBuilder()
+    .setTitle(`${cls.emoji} Spécialisations — ${player.username}`)
+    .setColor(branch?.color || cls.color);
+
+  // Afficher la branche choisie
+  if (branch) {
+    const unlockedSkills = (SPEC_SKILLS[branchKey] || []).filter(
+      (s) => s.unlockLevel <= player.level,
+    );
+    const lockedSkills = (SPEC_SKILLS[branchKey] || []).filter(
+      (s) => s.unlockLevel > player.level,
+    );
+
+    const unlockedLines = unlockedSkills
+      .map((s) => `${s.emoji} **${s.name}** *(Niv.${s.unlockLevel})* — ${s.desc}`)
+      .join("\n") || "Aucune pour l'instant.";
+    const lockedLines = lockedSkills
+      .map((s) => `🔒 **${s.name}** *(Niv.${s.unlockLevel})*`)
+      .join("\n") || "Toutes débloquées !";
+
+    embed.setDescription(
+      `${branch.emoji} **Branche : ${branch.name}**\n${branch.desc}`,
+    );
+    embed.addFields(
+      { name: "✅ Compétences débloquées", value: unlockedLines, inline: false },
+      { name: "🔒 À venir", value: lockedLines, inline: false },
+    );
+  }
+
+  // Afficher les choix SPEC_TREE effectués
+  const madeChoices = Object.entries(skillSpecs);
+  if (madeChoices.length > 0) {
+    const choiceLines = madeChoices
+      .map(([specId, choice]) => `**${specId}** → ${choice}`)
+      .join("\n");
+    embed.addFields({ name: "📋 Spécialisations Arbre (Niv.20+)", value: choiceLines });
+  }
+
+  // Afficher les choix SPEC_TREE en attente
+  const pending = getPendingSpecs(player.class, player.level, skillSpecs);
+  if (pending.length > 0) {
+    embed.addFields({
+      name: `⚡ ${pending.length} choix en attente !`,
+      value: pending
+        .slice(0, 3)
+        .map(({ tier }) => `• Niveau ${tier}`)
+        .join("\n"),
+    });
+    embed.setFooter({ text: "Cliquez sur le bouton pour choisir vos spécialisations." });
+
+    const btnRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId("open_tree")
+        .setLabel(`⚡ Choisir (${pending.length} en attente)`)
+        .setStyle(ButtonStyle.Primary),
+    );
+
+    const msg = await interaction.editReply({ embeds: [embed], components: [btnRow] });
+
+    const collector = msg.createMessageComponentCollector({
+      componentType: ComponentType.Button,
+      time: 120000,
+      filter: (b) => b.user.id === player.user_id,
+    });
+
+    let currentPendingIndex = 0;
+
+    collector.on("collect", async (btn) => {
+      await btn.deferUpdate();
+      if (btn.customId === "open_tree") {
+        const { tier, node } = pending[currentPendingIndex];
+        await showTreeChoice(msg, player, { tier, node }, skillSpecs, pending.length - currentPendingIndex, collector);
+      } else if (btn.customId === "spec_A" || btn.customId === "spec_B") {
+        const { tier, node } = pending[currentPendingIndex];
+        const choice = btn.customId === "spec_A" ? "A" : "B";
+        const chosenOption = choice === "A" ? node.A : node.B;
+        const newSpecs = { ...skillSpecs, [node.specId]: choice };
+
+        await pool.query("UPDATE players SET skill_specs=$1 WHERE user_id=$2", [
+          JSON.stringify(newSpecs),
+          player.user_id,
+        ]);
+        Object.assign(skillSpecs, newSpecs);
+        currentPendingIndex++;
+
+        const remaining = pending.length - currentPendingIndex;
+        const confirmEmbed = new EmbedBuilder()
+          .setTitle("✅ Spécialisation choisie !")
+          .setColor(0x2ecc71)
+          .setDescription(
+            [
+              `Niveau **${tier}** — ${node.title}`,
+              `Vous avez choisi : **${chosenOption.label}**`,
+              `*${chosenOption.desc}*`,
+              "",
+              remaining > 0
+                ? `📋 Il reste **${remaining}** choix en attente.`
+                : "✨ Tous vos choix sont à jour !",
+            ].join("\n"),
+          );
+
+        if (remaining > 0) {
+          const nextBtn = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId("open_tree")
+              .setLabel(`⚡ Choix suivant (${remaining} restants)`)
+              .setStyle(ButtonStyle.Primary),
+          );
+          await msg.edit({ embeds: [confirmEmbed], components: [nextBtn] });
+        } else {
+          await msg.edit({ embeds: [confirmEmbed], components: [] });
+          collector.stop();
+        }
+      }
+    });
+
+    collector.on("end", (_, reason) => {
+      if (reason === "time") msg.edit({ components: [] }).catch(() => {});
+    });
+  } else {
+    const nextTier = SPEC_TIERS.find((t) => t > player.level);
+    embed.setFooter({
+      text: nextTier
+        ? `Prochain palier SPEC_TREE : Niveau ${nextTier}`
+        : "Maîtrise complète atteinte !",
+    });
+    await interaction.editReply({ embeds: [embed] });
+  }
+}
+
+async function showTreeChoice(msg, player, { tier, node }, skillSpecs, remaining) {
+  const choiceEmbed = new EmbedBuilder()
+    .setTitle(`⚡ Niveau ${tier} — ${node.title}`)
+    .setColor(0xf39c12)
+    .setDescription(
+      [
         `> ${node.desc || "Choisissez votre variante. Ce choix est **définitif**."}`,
         "",
         `🅰️ **${node.A.label}**\n*${node.A.desc}*`,
         "",
         `🅱️ **${node.B.label}**\n*${node.B.desc}*`,
         "",
-        totalPending > 1
-          ? `⚠️ Vous avez **${totalPending}** choix en attente.`
-          : "",
+        remaining > 1 ? `⚠️ Vous avez **${remaining}** choix en attente.` : "",
       ]
         .filter(Boolean)
         .join("\n"),
     )
-    .setFooter({
-      text: "⚠️ Ce choix est permanent et ne peut pas être annulé.",
-    });
+    .setFooter({ text: "⚠️ Ce choix est permanent." });
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -113,50 +302,5 @@ async function showSpecChoice(
       .setStyle(ButtonStyle.Danger),
   );
 
-  const msg = await interaction.editReply({
-    embeds: [embed],
-    components: [row],
-  });
-
-  const collector = msg.createMessageComponentCollector({
-    componentType: ComponentType.Button,
-    time: 60000,
-    filter: (b) => b.user.id === player.user_id,
-    max: 1,
-  });
-
-  collector.on("collect", async (btn) => {
-    await btn.deferUpdate();
-    const choice = btn.customId === "spec_A" ? "A" : "B";
-    const chosenOption = choice === "A" ? node.A : node.B;
-
-    // Sauvegarder le choix en DB
-    const newSpecs = { ...skillSpecs, [node.specId]: choice };
-    await pool.query("UPDATE players SET skill_specs=$1 WHERE user_id=$2", [
-      JSON.stringify(newSpecs),
-      player.user_id,
-    ]);
-
-    const confirmEmbed = new EmbedBuilder()
-      .setTitle(`✅ Spécialisation choisie !`)
-      .setColor(0x2ecc71)
-      .setDescription(
-        [
-          `Niveau **${tier}** — ${node.title}`,
-          "",
-          `Vous avez choisi : **${chosenOption.label}**`,
-          `*${chosenOption.desc}*`,
-          "",
-          totalPending > 1
-            ? `📋 Il vous reste **${totalPending - 1}** choix en attente. Relancez \`/specialize\` !`
-            : "✨ Tous vos choix sont à jour !",
-        ].join("\n"),
-      );
-
-    await msg.edit({ embeds: [confirmEmbed], components: [] });
-  });
-
-  collector.on("end", (_, reason) => {
-    if (reason === "time") msg.edit({ components: [] }).catch(() => {});
-  });
+  await msg.edit({ embeds: [choiceEmbed], components: [row] });
 }

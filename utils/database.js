@@ -14,9 +14,9 @@ export const pool = new Pool({
 
 // ─── ROLL STATS AU DROP ────────────────────────────────────────────────────────
 const ROLL_RANGES = {
-  common: { min: 0.7, max: 1.0 },
-  rare: { min: 0.8, max: 1.2 },
-  epic: { min: 0.9, max: 1.4 },
+  common:    { min: 0.7, max: 1.0 },
+  rare:      { min: 0.8, max: 1.2 },
+  epic:      { min: 0.9, max: 1.4 },
   legendary: { min: 1.0, max: 1.8 },
 };
 
@@ -40,6 +40,7 @@ export function rollItemStats(item) {
 export async function initDatabase() {
   const client = await pool.connect();
   try {
+    // ─── TABLES PRINCIPALES ────────────────────────────────────────────────────
     await client.query(`
       CREATE TABLE IF NOT EXISTS players (
         user_id             TEXT PRIMARY KEY,
@@ -77,7 +78,7 @@ export async function initDatabase() {
         effect_2_val  INTEGER DEFAULT NULL,
         effect_3      TEXT DEFAULT NULL,
         effect_3_val  INTEGER DEFAULT NULL,
-        zone_min      TEXT DEFAULT NULL,
+        zone_key      TEXT DEFAULT NULL,
         description   TEXT
       );
 
@@ -122,12 +123,70 @@ export async function initDatabase() {
         skill_dmg_mult  REAL DEFAULT NULL,
         skill_cooldown  INTEGER DEFAULT NULL
       );
+
+      -- ─── TABLES ÉCONOMIE (manquantes) ─────────────────────────────────────
+      CREATE TABLE IF NOT EXISTS fragments (
+        user_id TEXT PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+        amount  INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS shop_daily (
+        id         SERIAL PRIMARY KEY,
+        item_id    INTEGER NOT NULL REFERENCES items(id),
+        shop_date  DATE NOT NULL DEFAULT CURRENT_DATE,
+        slot       INTEGER NOT NULL DEFAULT 1,
+        price_gold INTEGER NOT NULL DEFAULT 100
+      );
+
+      CREATE TABLE IF NOT EXISTS shop_purchases (
+        id        SERIAL PRIMARY KEY,
+        user_id   TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+        shop_id   INTEGER NOT NULL REFERENCES shop_daily(id),
+        bought_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS market_listings (
+        id          SERIAL PRIMARY KEY,
+        seller_id   TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+        inv_id      INTEGER NOT NULL REFERENCES inventory(id) ON DELETE CASCADE,
+        price_gold  INTEGER DEFAULT NULL,
+        price_frags INTEGER DEFAULT NULL,
+        listed_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at  TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '10 hours'
+      );
+
+      CREATE TABLE IF NOT EXISTS zones (
+        id        SERIAL PRIMARY KEY,
+        key       TEXT UNIQUE NOT NULL,
+        name      TEXT NOT NULL,
+        emoji     TEXT NOT NULL DEFAULT '🗺️',
+        min_level INTEGER NOT NULL DEFAULT 1
+      );
     `);
 
+    // ─── COLONNES MANQUANTES (ajout idempotent) ────────────────────────────────
+    await client.query(`
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS skill_specs    JSONB       DEFAULT '{}';
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS specialization VARCHAR     DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS spec_chosen    BOOLEAN     DEFAULT false;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS last_daily     TIMESTAMPTZ DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS last_gold_heal TIMESTAMPTZ DEFAULT NULL;
+      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS is_named      BOOLEAN     DEFAULT false;
+      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_level INTEGER     DEFAULT 1;
+      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_xp    INTEGER     DEFAULT 0;
+      ALTER TABLE items    ADD COLUMN IF NOT EXISTS zone_key      TEXT        DEFAULT NULL;
+    `);
+
+    // Migrer zone_min → zone_key si zone_key est vide
+    await client.query(`
+      UPDATE items SET zone_key = zone_min WHERE zone_key IS NULL AND zone_min IS NOT NULL
+    `).catch(() => {});
+
+    // ─── SEED ITEMS ────────────────────────────────────────────────────────────
     const { rows: ic } = await client.query("SELECT COUNT(*) FROM items");
     if (parseInt(ic[0].count) === 0) {
       await client.query(`
-        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_min) VALUES
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_key) VALUES
         ('Épée Rouillée','weapon','common',3,0,0,NULL,NULL,'forest'),
         ('Dague Émoussée','weapon','common',4,0,0,NULL,NULL,'forest'),
         ('Arc de Bois','weapon','common',3,0,0,NULL,NULL,'forest'),
@@ -163,7 +222,7 @@ export async function initDatabase() {
         ('Égide Céleste','armor','legendary',0,35,60,'absorb',35,'dragon'),
         ('Armure du Néant','armor','legendary',0,40,70,'thorns',30,'dragon'),
         ('Robe de l''Éternité','armor','legendary',10,30,80,'regen',25,'dragon'),
-        ('Bouclier Divin','armor','legendary',0,45,65,'absorb',40,'dragon'),
+        ('Bouclier Sacré','armor','legendary',0,45,65,'absorb',40,'dragon'),
         ('Anneau de Cuivre','accessory','common',2,2,5,NULL,NULL,'forest'),
         ('Amulette Usée','accessory','common',0,0,15,NULL,NULL,'forest'),
         ('Bague Terne','accessory','common',3,0,0,NULL,NULL,'forest'),
@@ -182,6 +241,7 @@ export async function initDatabase() {
       `);
     }
 
+    // ─── SEED MONSTERS ─────────────────────────────────────────────────────────
     const { rows: mc } = await client.query("SELECT COUNT(*) FROM monsters");
     if (parseInt(mc[0].count) === 0) {
       await client.query(`

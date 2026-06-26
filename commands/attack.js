@@ -25,12 +25,11 @@ import {
   getPlayerSkills,
   skillPower,
   getStatBonus,
-  nextResetMs,
-  formatMs,
   xpForNextLevel,
   statGainOnLevelUp,
   hpBar,
   formatItemEffects,
+  xpPenaltyMult,
 } from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
@@ -111,15 +110,25 @@ async function processVictory(
   userId,
   realMaxHp,
   isNamed,
+  extraBonuses = {},
 ) {
+  const goldMult = extraBonuses.goldMult || 1;
+  const xpMult   = extraBonuses.xpMult   || 1;
+  const extraLoot = extraBonuses.extraLoot || 0;
   const goldEarned =
-    Math.floor(Math.random() * (monster.gold_max - monster.gold_min + 1)) +
-    monster.gold_min;
-  const xpEarned = Math.floor(monster.xp_reward * variant.xpMult);
+    Math.floor(
+      (Math.floor(Math.random() * (monster.gold_max - monster.gold_min + 1)) + monster.gold_min) * goldMult,
+    );
+  const penalty = xpPenaltyMult(player.level, monster.min_level || 1);
+  const xpEarned = Math.floor(monster.xp_reward * variant.xpMult * penalty * xpMult);
   let lootItem = null;
   const lootRoll = variant.lootGuaranteed ? 1 : Math.random();
   if (lootRoll < monster.loot_chance + variant.lootBonus)
     lootItem = await rollLoot(zoneKey, userId);
+  // Chasseur de Primes extra loot
+  for (let i = 0; i < extraLoot; i++) {
+    await rollLoot(zoneKey, userId);
+  }
 
   // Fragments bonus variantes élites
   let fragsBonus = variant.fragsBonus || 0;
@@ -192,7 +201,7 @@ function zoneMenuEmbed(fp) {
   const embed = new EmbedBuilder()
     .setTitle("🗺️ Choisissez votre zone")
     .setColor(0x2dd4bf)
-    .setDescription(`**${5 - fp.attacks_used}/5** attaques restantes.`)
+    .setDescription("Choisissez votre zone de combat.")
     .addFields(
       availableZones.map(([, z]) => ({
         name: `${z.emoji} ${z.name}`,
@@ -327,6 +336,97 @@ function computeSkillDamage(
       d += calcDamage(Math.floor(atk * pow.atkMult), mDef, { ignoreDef });
     return d;
   }
+
+  // ── PALADIN ─────────────────────────────────────────────────────────────────
+  if (skillId === "pal_1") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 1));
+  if (skillId === "pal_2") return 0;
+  if (skillId === "pal_3") return 0;
+  if (skillId === "pal_4") return mHp / monsterMaxHp < (pow.threshold || 0.5) ? Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 2)) : calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "pal_5") return 0;
+  if (skillId === "pal_6") return 0;
+  if (skillId === "pal_7") { const lost = 1 - mHp / monsterMaxHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (0.5 + lost * 2)); }
+  if (skillId === "pal_ult") return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * (pow.mult || 5));
+
+  // ── BERSERKER ────────────────────────────────────────────────────────────────
+  if (skillId === "brs_1") return 0;
+  if (skillId === "brs_2") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 2));
+  if (skillId === "brs_3") { let d = 0; for (let h = 0; h < (pow.hits || 3); h++) d += calcDamage(Math.floor(atk * (pow.atkMult || 0.8)), mDef, { ignoreDef }); return d; }
+  if (skillId === "brs_4") return 0;
+  if (skillId === "brs_5") { const lost = 1 - mHp / monsterMaxHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (1 + lost)); }
+  if (skillId === "brs_6") { let d = 0; const n = pow.hits || 5; for (let h = 0; h < n; h++) d += calcDamage(Math.floor(atk * (0.6 + Math.random() * 0.9)), mDef, { ignoreDef }); return d; }
+  if (skillId === "brs_7") return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * 2);
+  if (skillId === "brs_ult") return Math.floor(mHp * (pow.pct || 0.8));
+
+  // ── CHEVALIER DE LA MORT ─────────────────────────────────────────────────────
+  if (skillId === "dk_1") return Math.floor(mHp * ((pow.drainPct || 20) / 100));
+  if (skillId === "dk_2") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "dk_3") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * 1.5);
+  if (skillId === "dk_4") return 0;
+  if (skillId === "dk_5") return 0;
+  if (skillId === "dk_6") return Math.floor(mHp * ((pow.drainPct || 35) / 100));
+  if (skillId === "dk_7") { let d = 0; for (let h = 0; h < (pow.hits || 4); h++) d += calcDamage(atk, mDef, { ignoreDef }); return d; }
+  if (skillId === "dk_ult") return mHp / monsterMaxHp < (pow.threshold || 0.35) ? mHp : Math.floor(mHp * (pow.drainPct || 0.6));
+
+  // ── NÉCROMANCIEN ─────────────────────────────────────────────────────────────
+  if (skillId === "nec_1") return 0;
+  if (skillId === "nec_2") return 0;
+  if (skillId === "nec_3") return 0;
+  if (skillId === "nec_4") return 0;
+  if (skillId === "nec_5") return 0;
+  if (skillId === "nec_6") return 0;
+  if (skillId === "nec_7") return 0;
+  if (skillId === "nec_ult") return 0;
+
+  // ── ÉLÉMENTALISTE ────────────────────────────────────────────────────────────
+  if (skillId === "ele_1") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "ele_2") { const n = (pow.minHits || 2) + Math.floor(Math.random() * ((pow.maxHits || 4) - (pow.minHits || 2) + 1)); let d = 0; for (let h = 0; h < n; h++) d += calcDamage(Math.floor(atk * (pow.atkMult || 0.6)), mDef, { ignoreDef }); return d; }
+  if (skillId === "ele_3") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 1.2));
+  if (skillId === "ele_4") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 1.5));
+  if (skillId === "ele_5") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 3));
+  if (skillId === "ele_6") return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * (pow.mult || 4));
+  if (skillId === "ele_7") { let d = 0; for (let h = 0; h < (pow.hits || 5); h++) d += calcDamage(Math.floor(atk * (pow.atkMult || 0.8)), mDef, { ignoreDef }); return d; }
+  if (skillId === "ele_ult") return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * (pow.baseMult || 10));
+
+  // ── BARDE ────────────────────────────────────────────────────────────────────
+  if (skillId === "brd_1") return 0;
+  if (skillId === "brd_2") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "brd_3") return 0;
+  if (skillId === "brd_4") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "brd_5") return 0;
+  if (skillId === "brd_6") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "brd_7") { if (mHp / monsterMaxHp < (pow.threshold || 0.4) && Math.random() < (pow.instakillChance || 0.3)) return mHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 2)); }
+  if (skillId === "brd_ult") return 0;
+
+  // ── ASSASSIN ─────────────────────────────────────────────────────────────────
+  if (skillId === "ass_1") return calcDamage(atk, mDef, { ignoreDef: ignoreDef + (pow.ignoreDef || 50), isCrit: true, critMult: pow.critMult || 2.5 });
+  if (skillId === "ass_2") return 0;
+  if (skillId === "ass_3") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "ass_4") { if (Math.random() < (pow.instakillChance || 0.3)) return mHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 3)); }
+  if (skillId === "ass_5") { let d = 0; for (let h = 0; h < (pow.hits || 4); h++) d += calcDamage(Math.floor(atk * (pow.atkMult || 0.8)), mDef, { ignoreDef, isCrit: true, critMult: pow.critMult || 2.0 }); return d; }
+  if (skillId === "ass_6") return mHp / monsterMaxHp > (pow.threshold || 0.7) ? Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 4)) : calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "ass_7") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "ass_ult") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 6));
+
+  // ── RÔDEUR ───────────────────────────────────────────────────────────────────
+  if (skillId === "rng_1") return 0;
+  if (skillId === "rng_2") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.dmgBonus || 1.3));
+  if (skillId === "rng_3") return 0;
+  if (skillId === "rng_4") return 0;
+  if (skillId === "rng_5") return 0;
+  if (skillId === "rng_6") return 0;
+  if (skillId === "rng_7") return 0;
+  if (skillId === "rng_ult") return 0;
+
+  // ── CHASSEUR DE PRIMES ───────────────────────────────────────────────────────
+  if (skillId === "bnt_1") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "bnt_2") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "bnt_3") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "bnt_4") return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * (pow.mult || 2));
+  if (skillId === "bnt_5") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "bnt_6") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "bnt_7") return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "bnt_ult") { if (Math.random() < (pow.instakillChance || 0.25)) return mHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 5)); }
+
   return calcDamage(atk, mDef, { ignoreDef });
 }
 
@@ -398,6 +498,7 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === "a1") desc += `🎯 Crit x${pow.critMult.toFixed(1)} ! `;
   if (skillId === "a2") {
     const t = specs.a2_var2 === "A" ? 8 : specs.a2_var === "A" ? 5 : 3;
+    // Reset le poison (remplace, ne s'additionne pas)
     state.poisonTurns = t;
     state.poisonDmg = pow.poisonDmg;
     desc += `🕸️ Poison x${t} ! `;
@@ -419,6 +520,97 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   }
   if (skillId === "a6") desc += `💥 Barrage ${pow.hits} flèches ! `;
   if (skillId === "a_ult") desc += `💫 TEMPÊTE MORTELLE ! `;
+
+  // ── PALADIN ──────────────────────────────────────────────────────────────────
+  if (skillId === "pal_1") { state.pHp = Math.min(state.pHp + Math.floor(pdmg * (pow.healPct || 15) / 100), state.maxHp); desc += `✨ +${Math.floor(pdmg * (pow.healPct || 15) / 100)} HP ! `; }
+  if (skillId === "pal_2") { state.absorbTurns = pow.turns || 2; desc += `🛡️ Bouclier ${pow.absorbPct || 60}% (${pow.turns || 2} tours) ! `; }
+  if (skillId === "pal_3") { const h = Math.floor(state.maxHp * (pow.healPct || 30) / 100); state.pHp = Math.min(state.pHp + h, state.maxHp); state.immuneTurns = 1; desc += `💫 +${h} HP + Immunité ! `; }
+  if (skillId === "pal_4" && pdmg > 0) desc += `⚡ x2 dégâts ! `;
+  if (skillId === "pal_5") { state.dmgReducePct = pow.reducePct || 40; state.dmgReduceTurns = pow.turns || 3; desc += `🌟 -${pow.reducePct || 40}% dégâts (${pow.turns || 3} tours) ! `; }
+  if (skillId === "pal_6") desc += `🕊️ Résurrection passive activée ! `;
+  if (skillId === "pal_7") desc += `⚖️ Jugement ${pdmg} ! `;
+  if (skillId === "pal_ult") { const h = Math.floor(state.maxHp * 0.5); state.pHp = Math.min(state.pHp + h, state.maxHp); state.immuneTurns = 2; desc += `👼 WRATH DIVINE ! +${h} HP + Immunité 2 ! `; }
+
+  // ── BERSERKER ─────────────────────────────────────────────────────────────────
+  if (skillId === "brs_1") { state.brsRageAtkBonus = pow.atkBonus || 50; state.brsRageTurns = pow.turns || 3; desc += `😤 ATK +${pow.atkBonus || 50}% (${pow.turns || 3} tours) ! `; }
+  if (skillId === "brs_2") { const sd = Math.floor(state.maxHp * (pow.selfDmgPct || 10) / 100); state.pHp -= sd; desc += `💢 x2 (-${sd} HP) ! `; }
+  if (skillId === "brs_3") desc += `🔥 Frénésie x3 ! `;
+  if (skillId === "brs_4") { state.brsLifestealPct = pow.lifestealPct || 40; state.brsLifestealTurns = pow.turns || 3; desc += `🩸 Lifesteal ${pow.lifestealPct || 40}% ! `; }
+  if (skillId === "brs_5") desc += `🐗 Instinct Bestial ! `;
+  if (skillId === "brs_6") desc += `🗡️ Carnage x5 ! `;
+  if (skillId === "brs_7") { state.brsIgnoreDefTurns = pow.turns || 2; desc += `⚔️ Ignore DEF + x2 ATK ! `; }
+  if (skillId === "brs_ult") desc += `🌋 RAGNAROK ! `;
+
+  // ── CHEVALIER DE LA MORT ──────────────────────────────────────────────────────
+  if (skillId === "dk_1") { state.pHp = Math.min(state.pHp + pdmg, state.maxHp); desc += `💜 Drain +${pdmg} HP ! `; }
+  if (skillId === "dk_2") { state.poisonTurns = pow.turns || 3; state.poisonDmg = pow.poisonDmg || 15; desc += `🌑 Poison ${pow.poisonDmg || 15}/tour ! `; }
+  if (skillId === "dk_3") { state.mAtk = Math.floor(state.mAtk * (1 - (pow.defReducePct || 30) / 100)); desc += `⚫ DEF -${pow.defReducePct || 30}% ! `; }
+  if (skillId === "dk_4") { const sd = Math.floor(state.maxHp * (pow.selfDmgPct || 15) / 100); state.pHp -= sd; state.dkAtkMult = pow.atkMult || 2; state.dkAtkTurns = pow.turns || 2; desc += `🖤 Pacte ! ATK x${pow.atkMult || 2} (-${sd} HP) ! `; }
+  if (skillId === "dk_5") { state.dkConvertPct = pow.convertPct || 50; state.dkConvertTurns = pow.turns || 3; desc += `🛡️ Armure Ténèbres ${pow.convertPct || 50}% ! `; }
+  if (skillId === "dk_6") { state.pHp = Math.min(state.pHp + pdmg, state.maxHp); state.immuneTurns = 1; desc += `🌀 Vortex +${pdmg} HP ! `; }
+  if (skillId === "dk_7") { const heal = Math.floor(pdmg * (pow.lifestealPct || 25) / 100); state.pHp = Math.min(state.pHp + heal, state.maxHp); desc += `🏇 Drain +${heal} HP ! `; }
+  if (skillId === "dk_ult") desc += `☠️ LA FAUCHEUSE ! `;
+
+  // ── NÉCROMANCIEN ──────────────────────────────────────────────────────────────
+  if (skillId === "nec_1") { const max = 3; if (state.necSkeletons < max) { state.necSkeletons++; desc += `💀 Squelette invoqué (${state.necSkeletons}/${max}) ! `; } else desc += `💀 Max squelettes atteint ! `; }
+  if (skillId === "nec_2") { const sd = Math.floor(state.maxHp * (pow.selfDmgPct || 10) / 100); state.pHp -= sd; state.necSkeletons = Math.min(state.necSkeletons + (pow.count || 2), 3); desc += `🩸 +${pow.count || 2} squelettes (-${sd} HP) ! `; }
+  if (skillId === "nec_3") { state.necSkelAbsorb = true; desc += `🦴 Armure d'os activée ! `; }
+  if (skillId === "nec_4") desc += `👥 Légion attaque ! `; // handled as instant dmg in turn logic
+  if (skillId === "nec_5") desc += `☀️ Résurrection squelette ! `; // keep same count
+  if (skillId === "nec_6") { state.necSkelAtk = (state.necSkelAtk || 0.2) * 1.3; desc += `👑 Armée renforcée ! `; }
+  if (skillId === "nec_7") { desc += `💣 Apocalypse (${state.necSkeletons} squelettes) ! `; state.necSkeletons = 0; }
+  if (skillId === "nec_ult") { state.immuneTurns = 1; desc += `☠️ LICHE ! Immunité + regen ! `; }
+
+  // ── ÉLÉMENTALISTE ─────────────────────────────────────────────────────────────
+  if (skillId === "ele_1") { state.monsterSkipTurns = 1; desc += `❄️ Gel 1 tour ! `; }
+  if (skillId === "ele_2") desc += `⚡ Foudre en chaîne ! `;
+  if (skillId === "ele_3") { state.eleBurnTurns = pow.burnTurns || 4; state.eleBurnDmg = pow.burnDmg || 20; desc += `🔥 Brûlure ${pow.burnDmg || 20}/tour ! `; }
+  if (skillId === "ele_4") { state.eleFreeze = pow.stunTurns || 2; state.monsterSkipTurns = pow.stunTurns || 2; desc += `🌨️ Gelé ${pow.stunTurns || 2} tours ! `; }
+  if (skillId === "ele_5") desc += `⚡ Surcharge x3 ! `;
+  if (skillId === "ele_6") { desc += `🌪️ Fusion Élémentaire ! `; state.eleBurnTurns = 0; state.eleFreeze = 0; }
+  if (skillId === "ele_7") desc += `🌌 Rift x5 éléments ! `;
+  if (skillId === "ele_ult") desc += `💥 SINGULARITÉ TOTALE ! `;
+
+  // ── BARDE ─────────────────────────────────────────────────────────────────────
+  if (skillId === "brd_1") { state.brdAtkBuff = pow.atkBuff || 30; state.brdAtkBuffTurns = pow.turns || 3; desc += `🎵 ATK +${pow.atkBuff || 30}% ! `; }
+  if (skillId === "brd_2") { state.brdMissTurns = pow.turns || 2; desc += `🎶 Monstre rate 50% ! `; }
+  if (skillId === "brd_3") { const h = Math.floor(state.maxHp * (pow.healPct || 25) / 100); state.pHp = Math.min(state.pHp + h, state.maxHp); desc += `💚 +${h} HP ! `; }
+  if (skillId === "brd_4") { state.brdAtkBuff = (state.brdAtkBuff || 0) + (pow.atkBuff || 50); state.brdAtkBuffTurns = pow.turns || 2; desc += `🎺 ATK +${pow.atkBuff || 50}% ! `; }
+  if (skillId === "brd_5") { state.brdSelfDmgTurns = 2; desc += `😵 Discorde — monstre se blesse ! `; }
+  if (skillId === "brd_6") { state.monsterSkipTurns = pow.stunTurns || 2; state.mAtk = Math.floor(state.mAtk * (1 - (pow.atkReduce || 40) / 100)); desc += `🧜 Chant des Sirènes ! `; }
+  if (skillId === "brd_7") desc += `🎻 Requiem ! `;
+  if (skillId === "brd_ult") { const h = Math.floor(state.maxHp * 0.4); state.pHp = Math.min(state.pHp + h, state.maxHp); state.immuneTurns = 2; state.brdAtkBuff = (state.brdAtkBuff || 0) * 3; desc += `🎼 SYMPHONIE FINALE ! +${h} HP ! `; }
+
+  // ── ASSASSIN ──────────────────────────────────────────────────────────────────
+  if (skillId === "ass_1") desc += `🗡️ Lame de l'Ombre ! `;
+  if (skillId === "ass_2") { state.assEvadePending = true; desc += `👤 Disparition — prochaine esquive ! `; }
+  if (skillId === "ass_3") { state.poisonTurns = pow.turns || 4; state.poisonDmg = pow.poisonDmg || 30; desc += `☠️ Poison mortel ! `; }
+  if (skillId === "ass_4") { if (pdmg >= state.mHp) desc += `💀 INSTAKILL ! `; else desc += `💀 Frappe Fatale x3 ! `; }
+  if (skillId === "ass_5") desc += `⚔️ Danse x4 crits ! `;
+  if (skillId === "ass_6") desc += `🌑 Exécution Silencieuse ! `;
+  if (skillId === "ass_7") { state.assDoubleTurns = pow.turns || 3; desc += `👥 Ombre Jumelle x2 dégâts ! `; }
+  if (skillId === "ass_ult") { if (state.assEvadePending) { desc += `💥 MORT SUBITE INSTAKILL ! `; } else desc += `💥 MORT SUBITE x6 ! `; state.assEvadePending = false; }
+
+  // ── RÔDEUR ────────────────────────────────────────────────────────────────────
+  if (skillId === "rng_1") { state.wolfActive = true; state.wolfAtk = pow.wolfAtk || 0.25; desc += `🐺 Loup invoqué ! `; }
+  if (skillId === "rng_2") { state.monsterSkipTurns = 1; desc += `🪤 Piège ! Monstre skip + ATK +30% ! `; }
+  if (skillId === "rng_3") { const h = Math.floor(state.maxHp * 0.1); state.pHp = Math.min(state.pHp + h, state.maxHp); desc += `🤝 Lien Sauvage ! +${h} HP ! `; }
+  if (skillId === "rng_4") { state.wolfExtraTurns = pow.turns || 3; state.wolfExtraCount = pow.extraWolves || 2; desc += `🐾 Meute ! +${pow.extraWolves || 2} loups ! `; }
+  if (skillId === "rng_5") desc += `🎯 Instinct — familiers x2 ! `;
+  if (skillId === "rng_6") { state.mDef = Math.floor(state.mDef * 0.5); desc += `🔍 Traque ! DEF -50% ! `; }
+  if (skillId === "rng_7") desc += `🦁 Fureur Animale x3 ! `;
+  if (skillId === "rng_ult") { state.wolfAtk = (pow.wolfAtk || 0.25) * 5; desc += `👑 ALPHA ! Loup x5 ! `; }
+
+  // ── CHASSEUR DE PRIMES ────────────────────────────────────────────────────────
+  if (skillId === "bnt_1") { state.bntGoldBonus = pow.goldBonus || 1.5; state.bntXpBonus = pow.xpBonus || 1.5; desc += `🎯 Cible marquée ! Gold/XP x${pow.goldBonus || 1.5} ! `; }
+  if (skillId === "bnt_2") { state.mDef = Math.floor(state.mDef * (1 - (pow.defReduce || 25) / 100)); desc += `🕸️ Filet ! DEF -${pow.defReduce || 25}% ! `; }
+  if (skillId === "bnt_3") { state.bntExtraLoot = (state.bntExtraLoot || 0) + 1; desc += `📜 Contrat Élite ! `; }
+  if (skillId === "bnt_4") desc += `🏹 Tir de Précision ! `;
+  if (skillId === "bnt_5") { state.bntExtraLoot = (state.bntExtraLoot || 0) + 1; desc += `🎖️ +1 loot ! `; }
+  if (skillId === "bnt_6") desc += `💎 Traque de Prime ! x3 gold si < 5 tours ! `;
+  if (skillId === "bnt_7") desc += `📈 Expertise ! `;
+  if (skillId === "bnt_ult") { if (pdmg >= state.mHp) desc += `🌟 LÉGENDE VIVANTE INSTAKILL ! `; else desc += `🌟 LÉGENDE VIVANTE x5 ! `; }
+
   return desc;
 }
 
@@ -437,12 +629,6 @@ export async function execute(interaction) {
     );
     player = await getPlayer(userId);
   }
-  if (player.attacks_used >= 5) {
-    return interaction.editReply(
-      `⏳ Plus d'attaques ! Recharge dans **${formatMs(Math.max(0, nextResetMs(player)))}**.\nUtilisez \`/rest\` pour récupérer.`,
-    );
-  }
-
   const { embed, rows } = zoneMenuEmbed(player);
   const mainMsg = await interaction.editReply({
     embeds: [embed],
@@ -491,6 +677,42 @@ export async function execute(interaction) {
     isNamedMonster: false,
     extraSkills: [],
     monsterLevel: 1,
+    // Spec states
+    absorbTurns: 0,        // paladin absorb shield
+    palResurrected: false, // paladin pal_6
+    dmgReducePct: 0,       // paladin pal_5 / dk_5
+    dmgReduceTurns: 0,
+    brsRageTurns: 0,       // berserker rage buff turns
+    brsRageAtkBonus: 0,
+    brsLifestealTurns: 0,  // berserker soif de sang
+    brsLifestealPct: 0,
+    brsIgnoreDefTurns: 0,  // berserker brs_7
+    dkConvertTurns: 0,     // dk armure ténèbres
+    dkConvertPct: 0,
+    dkAtkMult: 1,          // dk pacte obscur
+    dkAtkTurns: 0,
+    necSkeletons: 0,       // necro skeleton count
+    necSkelAtk: 0.20,
+    necSkelAbsorb: false,  // necro armure d'os
+    eleFreeze: 0,          // elementalist freeze turns
+    eleBurnTurns: 0,
+    eleBurnDmg: 0,
+    eleFuseReady: false,
+    brdAtkBuff: 0,         // bard atk buff %
+    brdAtkBuffTurns: 0,
+    brdMissTurns: 0,       // bard melody miss
+    brdSelfDmgTurns: 0,    // bard discorde
+    assDoubleTurns: 0,     // assassin ombre jumelle
+    assEvadePending: false,// assassin disparition
+    wolfActive: false,     // ranger wolf
+    wolfAtk: 0.25,
+    wolfExtraTurns: 0,     // meute
+    wolfExtraCount: 0,
+    bntGoldBonus: 1,       // bounty gold mult
+    bntXpBonus: 1,
+    bntExtraLoot: 0,
+    bntKillCount: 0,
+    bntTurnStart: 0,
   };
 
   const collector = mainMsg.createMessageComponentCollector({
@@ -521,35 +743,13 @@ export async function execute(interaction) {
     } else if (phase === "combat_interactive") {
       await handleCombatTurn(btn, state, mainMsg, player);
     } else if (phase === "replay") {
-      const reloadPlayer = async () => {
-        player = await getPlayer(userId);
-        if ((Date.now() - new Date(player.last_attack_reset)) / 3600000 >= 1) {
-          await pool.query(
-            "UPDATE players SET attacks_used=0,last_attack_reset=NOW() WHERE user_id=$1",
-            [userId],
-          );
-          player = await getPlayer(userId);
-        }
-        return player.attacks_used >= 5;
-      };
+      player = await getPlayer(userId);
       if (btn.customId === "replay_change") {
-        if (await reloadPlayer())
-          return mainMsg.edit({
-            content: `⏳ Plus d'attaques ! Recharge dans **${formatMs(Math.max(0, nextResetMs(player)))}**.`,
-            embeds: [],
-            components: [],
-          });
         state.phase = "zone";
         const { embed: zEmbed, rows: zRows } = zoneMenuEmbed(player);
         await mainMsg.edit({ embeds: [zEmbed], components: zRows });
       } else if (btn.customId.startsWith("replay_")) {
         state.zoneKey = btn.customId.replace("replay_", "");
-        if (await reloadPlayer())
-          return mainMsg.edit({
-            content: `⏳ Plus d'attaques ! Recharge dans **${formatMs(Math.max(0, nextResetMs(player)))}**.`,
-            embeds: [],
-            components: [],
-          });
         state.phase = "mode";
         const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
         await mainMsg.edit({ embeds: [mEmbed], components: [row] });
@@ -616,7 +816,7 @@ async function startCombat(state, msg, player, mode) {
   const traitInfo = TRAITS[base.trait];
   const cls = CLASSES[player.class];
   const skillSpecs = player.skill_specs || {};
-  const availSkills = getPlayerSkills(player.class, player.level, skillSpecs);
+  const availSkills = getPlayerSkills(player.class, player.level, skillSpecs, player.specialization);
 
   const fullVariantLabel = variantLabel + namedLabel;
 
@@ -687,6 +887,41 @@ async function startCombat(state, msg, player, mode) {
       extraSkills,
       extraTraits,
       monsterLevel,
+      absorbTurns: 0,
+      palResurrected: false,
+      dmgReducePct: 0,
+      dmgReduceTurns: 0,
+      brsRageTurns: 0,
+      brsRageAtkBonus: 0,
+      brsLifestealTurns: 0,
+      brsLifestealPct: 0,
+      brsIgnoreDefTurns: 0,
+      dkConvertTurns: 0,
+      dkConvertPct: 0,
+      dkAtkMult: 1,
+      dkAtkTurns: 0,
+      necSkeletons: 0,
+      necSkelAtk: 0.20,
+      necSkelAbsorb: false,
+      eleFreeze: 0,
+      eleBurnTurns: 0,
+      eleBurnDmg: 0,
+      eleFuseReady: false,
+      brdAtkBuff: 0,
+      brdAtkBuffTurns: 0,
+      brdMissTurns: 0,
+      brdSelfDmgTurns: 0,
+      assDoubleTurns: 0,
+      assEvadePending: false,
+      wolfActive: false,
+      wolfAtk: 0.25,
+      wolfExtraTurns: 0,
+      wolfExtraCount: 0,
+      bntGoldBonus: 1,
+      bntXpBonus: 1,
+      bntExtraLoot: 0,
+      bntKillCount: 0,
+      bntTurnStart: 0,
     });
     await msg.edit({
       embeds: [buildCombatEmbed(state)],
@@ -835,7 +1070,7 @@ async function runAutoFight(
       pdmg = calcDamage(atk, mDef, {
         ignoreDef,
         isCrit: Math.random() < critChance(player.class, critBonus),
-        critMult: 1.8,
+        critMult: 1.5,
       });
     }
 
@@ -890,12 +1125,7 @@ async function runAutoFight(
         mAtkLabel = ` ${esk.emoji} **${esk.name}**`;
         if (t % ((extraSkills[extraSkillIdx].cooldown || 3) * 2) === 0)
           extraSkillIdx = (extraSkillIdx + 1) % extraSkills.length;
-      } else if (
-        monsterSkillCd === 0 &&
-        base.skill_name &&
-        base.skill_dmg_mult &&
-        t % (base.skill_cooldown || 3) === 0
-      ) {
+      } else if (monsterSkillCd === 0 && base.skill_name && base.skill_dmg_mult) {
         mdmg = Math.max(
           1,
           Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
@@ -966,7 +1196,6 @@ async function runAutoFight(
           inline: true,
         },
         { name: "❤️", value: `${Math.max(0, pHp)}/${maxHp}`, inline: true },
-        { name: "⚡", value: `${5 - player.attacks_used - 1}/5`, inline: true },
       );
     if (outcome.lootItem)
       embed.addFields({
@@ -1011,18 +1240,7 @@ async function runAutoFight(
           .setTitle(`💀 ${base.emoji}${variantLabel} ${base.name} — Défaite`)
           .setColor(0xe74c3c)
           .setDescription(log.slice(-5).join("\n") || "Combat terminé !")
-          .addFields(
-            {
-              name: "😵",
-              value: `Réveil à **${respawnHp}** HP.`,
-              inline: true,
-            },
-            {
-              name: "⚡",
-              value: `${5 - player.attacks_used - 1}/5`,
-              inline: true,
-            },
-          ),
+          .addFields({ name: "😵", value: `Réveil à **${respawnHp}** HP.`, inline: true }),
       ],
       components: [replayRow(state.zoneKey)],
     });
@@ -1180,21 +1398,56 @@ async function handleCombatTurn(btn, state, msg, player) {
   const enrageBonus = getStatBonus(weapon, armor, "enrage_self", accessory);
   const enrageMult =
     enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
-  const atk = Math.floor(baseAtk * enrageMult);
+  // Berserker rage ATK bonus
+  const brsRageMult = state.brsRageTurns > 0 ? 1 + (state.brsRageAtkBonus || 0) / 100 : 1;
+  // DK pacte obscur ATK bonus
+  const dkAtkMult = state.dkAtkTurns > 0 ? (state.dkAtkMult || 1) : 1;
+  // Barde ATK buff
+  const brdAtkMult = state.brdAtkBuffTurns > 0 ? 1 + (state.brdAtkBuff || 0) / 100 : 1;
+  const atk = Math.floor(baseAtk * enrageMult * brsRageMult * dkAtkMult * brdAtkMult);
+
+  // Ignorance DEF composite (équip + brs_7 + ignoreDefTurns)
   const effIgnoreDef =
     getStatBonus(weapon, armor, "ignore_def", accessory) +
-    (ignoreDefTurns > 0 ? 100 : 0);
+    (ignoreDefTurns > 0 ? 100 : 0) +
+    (state.brsIgnoreDefTurns > 0 ? 100 : 0);
   const lifesteal = getStatBonus(weapon, armor, "lifesteal", accessory);
   const thorns = getStatBonus(weapon, armor, "thorns", accessory);
   const effectResist = variant.effectResist || 0;
-  if (ignoreDefTurns > 0) {
-    state.ignoreDefTurns--;
-    ignoreDefTurns--;
-  }
+  if (ignoreDefTurns > 0) { state.ignoreDefTurns--; ignoreDefTurns--; }
+  if (state.brsRageTurns > 0) state.brsRageTurns--;
+  if (state.dkAtkTurns > 0) state.dkAtkTurns--;
+  if (state.brdAtkBuffTurns > 0) state.brdAtkBuffTurns--;
+  if (state.brsIgnoreDefTurns > 0) state.brsIgnoreDefTurns--;
+
   let pdmg = 0,
     turnDesc = "";
 
-  // Familier
+  // ── Nécro squelettes attaquent chaque tour ────────────────────────────────
+  if (state.necSkeletons > 0) {
+    const skelDmg = Math.floor(atk * (state.necSkelAtk || 0.20)) * state.necSkeletons;
+    mHp -= skelDmg;
+    combatLog.push(`Tour ${state.turn} 💀 Armée (${state.necSkeletons}) — **${skelDmg}** dmg`);
+  }
+  // ── Rôdeur : loup attaque chaque tour ────────────────────────────────────
+  if (state.wolfActive) {
+    const totalWolves = 1 + (state.wolfExtraTurns > 0 ? (state.wolfExtraCount || 0) : 0);
+    const wolfDmg = Math.floor(atk * (state.wolfAtk || 0.25)) * totalWolves;
+    mHp -= wolfDmg;
+    if (state.wolfExtraTurns > 0) state.wolfExtraTurns--;
+    combatLog.push(`Tour ${state.turn} 🐺 Loup x${totalWolves} — **${wolfDmg}** dmg`);
+  }
+  // ── Barde discorde — monstre se blesse ───────────────────────────────────
+  if (state.brdSelfDmgTurns > 0) {
+    const selfDmg = Math.floor(mAtk * 0.15);
+    mHp -= selfDmg;
+    state.brdSelfDmgTurns--;
+    combatLog.push(`Tour ${state.turn} 😵 Discorde — Monstre -**${selfDmg}** HP`);
+  }
+  // ── DK armure de ténèbres — check en attente d'application côté monstre ──
+  // (appliqué lors de l'attaque monstre plus bas)
+
+  // Familier (existant m5)
   if (familiarTurns > 0) {
     const fDmg = Math.floor(atk * familiarAtk) * familiarCount;
     mHp -= fDmg;
@@ -1213,6 +1466,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         userId,
         maxHp,
         isNamedMonster,
+        { goldMult: state.bntGoldBonus || 1, xpMult: state.bntXpBonus || 1, extraLoot: state.bntExtraLoot || 0 },
       );
       return await showVictory(
         msg,
@@ -1242,7 +1496,7 @@ async function handleCombatTurn(btn, state, msg, player) {
           new EmbedBuilder()
             .setTitle("🏃 Fuite réussie")
             .setColor(0x95a5a6)
-            .setDescription(`Vous fuyez.\n⚡ ${5 - player.attacks_used - 1}/5`),
+            .setDescription("Vous fuyez dans les ombres."),
         ],
         components: [replayRow(zoneKey)],
       });
@@ -1316,6 +1570,19 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.skillCooldowns = skillCooldowns;
   }
 
+  // Berserker lifesteal
+  if (state.brsLifestealTurns > 0 && pdmg > 0) {
+    pHp = Math.min(pHp + Math.floor(pdmg * (state.brsLifestealPct || 40) / 100), maxHp);
+    state.brsLifestealTurns--;
+  }
+  // Élémentaliste brûlure spécifique
+  if (state.eleBurnTurns > 0) {
+    mHp -= Math.floor((state.eleBurnDmg || 20) * (1 - effectResist));
+    state.eleBurnTurns--;
+  }
+  // Assassin ombre jumelle : double les dégâts
+  if (state.assDoubleTurns > 0 && pdmg > 0) { pdmg *= 2; state.assDoubleTurns--; }
+
   if (lifesteal > 0 && pdmg > 0 && !btn.customId.includes("m2"))
     pHp = Math.min(pHp + Math.floor((pdmg * lifesteal) / 100), maxHp);
   if (poisonTurns > 0) {
@@ -1335,7 +1602,16 @@ async function handleCombatTurn(btn, state, msg, player) {
   ) {
     mHp = Math.floor(monsterMaxHp * 0.3);
     state.resurrected = true;
-    combatLog.push(`Tour ${state.turn} — ☠️ **Résurrection !**`);
+    combatLog.push(`Tour ${state.turn} — ☠️ **Résurrection monstre !**`);
+  }
+  // Paladin pal_6 : résurrection joueur
+  if (pHp <= 0 && !state.palResurrected) {
+    const palSk = state.availSkills?.find(s => s.id === "pal_6");
+    if (palSk && palSk.unlockLevel <= player.level) {
+      pHp = Math.floor(maxHp * 0.25);
+      state.palResurrected = true;
+      combatLog.push(`Tour ${state.turn} — 🕊️ **Résurrection Divine !** +${pHp} HP`);
+    }
   }
 
   if (mHp <= 0) {
@@ -1349,6 +1625,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       userId,
       maxHp,
       isNamedMonster,
+      { goldMult: state.bntGoldBonus || 1, xpMult: state.bntXpBonus || 1, extraLoot: state.bntExtraLoot || 0 },
     );
     return await showVictory(
       msg,
@@ -1385,12 +1662,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       const esk = extraSkills[Math.floor(state.turn / 3) % extraSkills.length];
       mdmg = Math.max(1, Math.floor(calcDamage(effMAtk, pDef) * esk.dmgMult));
       mAtkLabel = ` ${esk.emoji} **${esk.name}**`;
-    } else if (
-      monsterSkillCd === 0 &&
-      base.skill_name &&
-      base.skill_dmg_mult &&
-      state.turn % (base.skill_cooldown || 3) === 0
-    ) {
+    } else if (monsterSkillCd === 0 && base.skill_name && base.skill_dmg_mult) {
       mdmg = Math.max(
         1,
         Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
@@ -1412,6 +1684,40 @@ async function handleCombatTurn(btn, state, msg, player) {
         mdmg * (1 - getStatBonus(weapon, armor, "absorb", accessory) / 100),
       );
       state.absorbUsed = false;
+    }
+    // Paladin pal_2 : bouclier absorbe % des dégâts
+    if (state.absorbTurns > 0) {
+      mdmg = Math.floor(mdmg * 0.4); // absorbe 60%
+      state.absorbTurns--;
+      mAtkLabel += " [Bouclier]";
+    }
+    // Paladin pal_5 : réduction dégâts
+    if (state.dmgReduceTurns > 0) {
+      mdmg = Math.floor(mdmg * (1 - (state.dmgReducePct || 40) / 100));
+      state.dmgReduceTurns--;
+    }
+    // DK armure de ténèbres : convertit dégâts en soin
+    if (state.dkConvertTurns > 0) {
+      const healed = Math.floor(mdmg * (state.dkConvertPct || 50) / 100);
+      pHp = Math.min(pHp + healed, maxHp);
+      state.dkConvertTurns--;
+      mAtkLabel += ` [Drain +${healed}]`;
+    }
+    // Barde mélodie ensorcelante : 50% chance monstre rate
+    if (state.brdMissTurns > 0 && Math.random() < 0.5) {
+      mdmg = 0;
+      state.brdMissTurns--;
+      mAtkLabel += " [Raté]";
+    } else if (state.brdMissTurns > 0) {
+      state.brdMissTurns--;
+    }
+    // Assassin disparition : esquive et contre-attaque
+    if (state.assEvadePending && mdmg > 0) {
+      const counter = Math.floor(calcDamage(atk, mDef, { ignoreDef: effIgnoreDef }) * 1.5);
+      mHp -= counter;
+      mdmg = 0;
+      state.assEvadePending = false;
+      mAtkLabel += ` [Esquive+Contre ${counter}]`;
     }
     if (immuneTurns > 0) {
       mdmg = 0;
@@ -1455,14 +1761,7 @@ async function handleCombatTurn(btn, state, msg, player) {
           .setTitle(`💀 Défaite — ${base.emoji} ${base.name}`)
           .setColor(0xe74c3c)
           .setDescription(combatLog.slice(-3).join("\n") || "Combat terminé !")
-          .addFields(
-            { name: "😵", value: `Réveil à **${respHp}** HP.`, inline: true },
-            {
-              name: "⚡",
-              value: `${5 - player.attacks_used - 1}/5`,
-              inline: true,
-            },
-          ),
+          .addFields({ name: "😵", value: `Réveil à **${respHp}** HP.`, inline: true }),
       ],
       components: [replayRow(zoneKey)],
     });
@@ -1499,7 +1798,6 @@ async function showVictory(
         inline: true,
       },
       { name: "❤️", value: `${Math.max(0, pHp)}/${maxHp}`, inline: true },
-      { name: "⚡", value: `${5 - player.attacks_used - 1}/5`, inline: true },
     );
   if (outcome.lootItem)
     e.addFields({

@@ -1,17 +1,23 @@
-import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
+import {
+  SlashCommandBuilder,
+  ContainerBuilder,
+  TextDisplayBuilder,
+  SectionBuilder,
+  SeparatorBuilder,
+  ThumbnailBuilder,
+  MessageFlags,
+} from "discord.js";
 import { pool } from "../utils/database.js";
 import {
   CLASSES,
   RARITY,
   COUNTRIES,
+  SPEC_BRANCHES,
   hpBar,
   xpBar,
-  nextResetMs,
-  formatMs,
   getPlayerSkills,
   formatItemEffects,
   computeStats,
-  ATTACKS_PER_HOUR,
 } from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
@@ -25,20 +31,14 @@ export async function execute(interaction) {
   await interaction.deferReply();
   const target = interaction.options.getUser("joueur") || interaction.user;
 
-  const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [
-    target.id,
-  ]);
+  const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [target.id]);
   if (!rows.length)
-    return interaction.editReply(
-      `❌ **${target.username}** n'a pas encore de personnage.`,
-    );
+    return interaction.editReply(`❌ **${target.username}** n'a pas encore de personnage.`);
 
   const p = rows[0];
   const cls = CLASSES[p.class];
   const country = COUNTRIES.find((c) => c.code === p.country);
-  const remaining = Math.max(0, ATTACKS_PER_HOUR - p.attacks_used);
 
-  // Récupérer équipement
   async function fetchEquipped(invId) {
     if (!invId) return null;
     const { rows } = await pool.query(
@@ -55,32 +55,13 @@ export async function execute(interaction) {
     fetchEquipped(p.equipped_accessory),
   ]);
 
-  // ✅ FIX : calculer les vraies stats avec équipement
-  const {
-    atk: realAtk,
-    def: realDef,
-    maxHp: realMaxHp,
-  } = computeStats(p, weapon, armor, accessory);
-
-  // HP affiché : min(hp_db, realMaxHp) pour éviter l'affichage 524/384
+  const { atk: realAtk, def: realDef, maxHp: realMaxHp } = computeStats(p, weapon, armor, accessory);
   const displayHp = Math.min(p.hp, realMaxHp);
 
-  // Fragments
-  const { rows: fragRows } = await pool.query(
-    "SELECT amount FROM fragments WHERE user_id=$1",
-    [p.user_id],
-  );
+  const { rows: fragRows } = await pool.query("SELECT amount FROM fragments WHERE user_id=$1", [p.user_id]);
   const frags = fragRows[0]?.amount || 0;
 
-  // Skills
-  const skills = getPlayerSkills(p.class, p.level, p.skill_specs || {});
-  const skillStr = skills.length
-    ? skills
-        .map(
-          (s) => `${s.emoji} **${s.name}** (Niv.${s.unlockLevel})\n*${s.desc}*`,
-        )
-        .join("\n\n")
-    : "Aucune compétence débloquée";
+  const skills = getPlayerSkills(p.class, p.level, p.skill_specs || {}, p.specialization);
 
   function itemStr(item) {
     if (!item) return "*Aucun*";
@@ -89,54 +70,90 @@ export async function execute(interaction) {
       item.rolled_atk > 0 ? `⚔️+${item.rolled_atk}` : null,
       item.rolled_def > 0 ? `🛡️+${item.rolled_def}` : null,
       item.rolled_hp > 0 ? `❤️+${item.rolled_hp}` : null,
-    ]
-      .filter(Boolean)
-      .join(" ");
+    ].filter(Boolean).join(" ");
     const fx = formatItemEffects(item);
     return `${r.emoji} **${item.name}**\n${stats || "—"}${fx ? "\n" + fx : ""}`;
   }
 
-  const embed = new EmbedBuilder()
-    .setTitle(`${cls.emoji} ${p.username} — ${cls.name} Niv.${p.level}`)
-    .setColor(cls.color)
-    .setDescription(
-      `${country?.label || "🌍"} | 💀 **${p.monsters_killed}** monstres tués | 💰 **${p.gold.toLocaleString()}** or | 💎 **${frags}** fragments`,
-    )
-    .addFields(
-      // ✅ FIX : affichage HP avec vrai max incluant équipement
-      {
-        name: "❤️ HP",
-        value: `${hpBar(displayHp, realMaxHp)} ${displayHp}/${realMaxHp}`,
-        inline: false,
-      },
-      {
-        name: "✨ XP",
-        value: `${xpBar(p.xp, p.xp_next)} ${p.xp}/${p.xp_next}`,
-        inline: false,
-      },
-      // ✅ FIX : ATK et DEF avec bonus équipement
-      { name: "⚔️ ATK", value: `${realAtk}`, inline: true },
-      { name: "🛡️ DEF", value: `${realDef}`, inline: true },
-      {
-        name: "⚡ Attaques",
-        value: `${remaining}/${ATTACKS_PER_HOUR}`,
-        inline: true,
-      },
-      { name: "🗡️ Arme", value: itemStr(weapon), inline: true },
-      { name: "🛡️ Armure", value: itemStr(armor), inline: true },
-      { name: "💍 Accessoire", value: itemStr(accessory), inline: true },
-      { name: "🔮 Compétences", value: skillStr, inline: false },
-    )
-    .setFooter({
-      text: `Personnage créé le ${new Date(p.created_at).toLocaleDateString("fr-FR")}`,
-    });
+  // ── Spécialisation ────────────────────────────────────────────────────────
+  const branchKey = p.specialization;
+  const branch = branchKey && SPEC_BRANCHES[p.class]?.[branchKey];
+  const specLine = branch
+    ? `${branch.emoji} **${branch.name}** (branche choisie)`
+    : p.level >= 10
+    ? "⚡ Utilisez `/specialize` pour choisir votre branche !"
+    : `🔒 Spécialisation disponible au niveau 10`;
 
-  if (remaining < ATTACKS_PER_HOUR)
-    embed.addFields({
-      name: "⏰ Recharge",
-      value: formatMs(Math.max(0, nextResetMs(p))),
-      inline: true,
-    });
+  // ── Skills ────────────────────────────────────────────────────────────────
+  const skillChunks = [];
+  for (let i = 0; i < skills.length; i += 3) {
+    skillChunks.push(
+      skills.slice(i, i + 3).map((s) => `${s.emoji} **${s.name}** *(Niv.${s.unlockLevel})*\n${s.desc}`).join("\n\n"),
+    );
+  }
 
-  return interaction.editReply({ embeds: [embed] });
+  // ── Components V2 layout ──────────────────────────────────────────────────
+  const container = new ContainerBuilder()
+    .setAccentColor(cls.color)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `## ${cls.emoji} ${p.username} — ${cls.name} Niv.**${p.level}**`,
+          `${country?.label || "🌍"} | 💀 **${p.monsters_killed}** monstres | 💰 **${p.gold.toLocaleString()}** or | 💎 **${frags}** fragments`,
+          "",
+          specLine,
+        ].join("\n"),
+      ),
+    )
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            [
+              `❤️ **HP** — ${hpBar(displayHp, realMaxHp)} ${displayHp}/${realMaxHp}`,
+              `✨ **XP** — ${xpBar(p.xp, p.xp_next)} ${p.xp}/${p.xp_next}`,
+            ].join("\n"),
+          ),
+        )
+        .setThumbnailAccessory(
+          new ThumbnailBuilder().setURL(target.displayAvatarURL()),
+        ),
+    )
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `⚔️ **ATK** ${realAtk}  🛡️ **DEF** ${realDef}`,
+          "",
+          `🗡️ **Arme** — ${itemStr(weapon)}`,
+          `🛡️ **Armure** — ${itemStr(armor)}`,
+          `💍 **Accessoire** — ${itemStr(accessory)}`,
+        ].join("\n"),
+      ),
+    );
+
+  if (skills.length) {
+    container
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent("### 🔮 Compétences"),
+      );
+    for (const chunk of skillChunks) {
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(chunk),
+      );
+    }
+  }
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      `-# Personnage créé le ${new Date(p.created_at).toLocaleDateString("fr-FR")}`,
+    ),
+  );
+
+  return interaction.editReply({
+    components: [container],
+    flags: MessageFlags.IsComponentsV2,
+  });
 }

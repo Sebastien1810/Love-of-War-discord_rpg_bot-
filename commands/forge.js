@@ -1,232 +1,225 @@
 import {
-  SlashCommandBuilder,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ComponentType,
-} from "discord.js";
-import { pool, rollItemStats } from "../utils/database.js";
-import { RARITY } from "../utils/game.js";
+  SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+  MessageFlags, ContainerBuilder, TextDisplayBuilder, SectionBuilder,
+  ThumbnailBuilder, SeparatorBuilder,
+} from 'discord.js';
+import { pool, rollItemStats } from '../utils/database.js';
+import { RARITY, SPRITES, getSpriteAttachment } from '../utils/game.js';
 
+// ─── GARETH ───────────────────────────────────────────────────────────────────
+function getGarethDialogue(player) {
+  if (Math.random() < 0.2) {
+    return [
+      "J'ai pas dormi. Sois bref.",
+      "Bonne journée aujourd'hui. J'ai forgé une lame magnifique ce matin. Tu veux quoi ?",
+      "J'ai trouvé quelque chose d'étrange dans le minerai hier... Enfin. C'est pas ton problème.",
+    ][Math.floor(Math.random() * 3)];
+  }
+  if (player.hp < player.max_hp * 0.5) return "T'as pris une raclée hein. Ça se voit. Montre-moi tes armes.";
+  if (player.level >= 50) return "... Respect. Assieds-toi. Je m'occupe de toi en priorité.";
+  if (player.level >= 30) return "Un vétéran. Je t'écoute.";
+  if (player.level >= 10) return "Ah. T'es encore vivant. Bien. Qu'est-ce que tu veux ?";
+  return "T'as l'air d'un bleu. Fais pas casser mon matériel.";
+}
+
+const GARETH_TALKS = [
+  "Le meilleur acier vient des Mines du niveau 3. Mais peu osent y aller.",
+  "J'ai forgé pendant 40 ans. Chaque arme que je crée a une âme.",
+  "Un jour quelqu'un m'a apporté un métal que j'avais jamais vu. Noir comme la nuit. J'ai refusé de le travailler.",
+  "Les guerriers modernes savent plus prendre soin de leurs armes. C'est une honte.",
+];
+
+// ─── FORGE LOGIC ─────────────────────────────────────────────────────────────
 function getForgeCost(fromRarity, level) {
   const tier = level <= 10 ? 0 : level <= 20 ? 1 : 2;
   const costs = {
-    common: { frags: 5, gold: [150, 300, 500] },
-    rare: { frags: 15, gold: [600, 1200, 2000] },
-    epic: { frags: 40, gold: [2000, 4000, 8000] },
+    common: { frags: 5,  gold: [150, 300, 500] },
+    rare:   { frags: 15, gold: [600, 1200, 2000] },
+    epic:   { frags: 40, gold: [2000, 4000, 8000] },
   };
   const c = costs[fromRarity];
-  if (!c) return null;
-  return { frags: c.frags, gold: c.gold[tier] };
+  return c ? { frags: c.frags, gold: c.gold[tier] } : null;
+}
+const FORGE_UP = { common: 'rare', rare: 'epic', epic: 'legendary' };
+
+// ─── BUILDERS ─────────────────────────────────────────────────────────────────
+function buildMainContainer(player, frags, dialogue, thumbnailUrl = null) {
+  const opts = ['common', 'rare', 'epic'].map(r => {
+    const cost = getForgeCost(r, player.level);
+    const target = FORGE_UP[r];
+    const ok = frags >= cost.frags && player.gold >= cost.gold;
+    return `${ok ? '✅' : '❌'} ${RARITY[r].emoji} **${RARITY[r].label}** → ${RARITY[target].emoji} **${RARITY[target].label}** — 💎 ${cost.frags} frags + 💰 ${cost.gold.toLocaleString()} or`;
+  });
+  const mainText = `⚒️ **La Forge de Gareth**\n` +
+    `La chaleur du feu te frappe dès l'entrée. Des armes en cours de fabrication jonchent les établis.\n\n` +
+    `**Gareth :** *"${dialogue}"*\n\n` +
+    `**Forger un item** — résultat entièrement aléatoire :\n${opts.join('\n')}\n\n` +
+    `💎 **Fragments :** ${frags} | 💰 **Or :** ${player.gold.toLocaleString()}`;
+
+  const c = new ContainerBuilder().setAccentColor(0xe67e22);
+  if (thumbnailUrl) {
+    c.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(mainText))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnailUrl)),
+    );
+  } else {
+    c.addTextDisplayComponents(new TextDisplayBuilder().setContent(mainText));
+  }
+  return c
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_common_${player.user_id}`).setLabel('Commun → Rare').setStyle(ButtonStyle.Primary).setDisabled(frags < 5 || player.gold < getForgeCost('common', player.level).gold),
+      new ButtonBuilder().setCustomId(`forge_rare_${player.user_id}`).setLabel('Rare → Épique').setStyle(ButtonStyle.Primary).setDisabled(frags < 15 || player.gold < getForgeCost('rare', player.level).gold),
+      new ButtonBuilder().setCustomId(`forge_epic_${player.user_id}`).setLabel('Épique → Légendaire').setStyle(ButtonStyle.Success).setDisabled(frags < 40 || player.gold < getForgeCost('epic', player.level).gold),
+    ))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_talk_${player.user_id}`).setLabel('💬 Parler').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`forge_leave_${player.user_id}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+    ));
 }
 
-const FORGE_UP = { common: "rare", rare: "epic", epic: "legendary" };
+function infoContainer(color, text) {
+  return new ContainerBuilder()
+    .setAccentColor(color)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
+}
 
-// ✅ FIX: Emojis définis en dehors du heredoc pour éviter les problèmes d'encodage
-const RARITY_EMOJIS = {
-  common: "\u26AA", // ⚪
-  rare: "\uD83D\uDD35", // 🔵
-  epic: "\uD83D\uDFE3", // 🟣
-  legendary: "\uD83D\uDFE1", // 🟡
-};
-
+// ─── EXECUTE ──────────────────────────────────────────────────────────────────
 export const data = new SlashCommandBuilder()
-  .setName("forge")
-  .setDescription(
-    "Forger un item de rareté supérieure avec des fragments et de l'or.",
-  );
+  .setName('forge')
+  .setDescription('Rendre visite à Gareth le Forgeron — forger des items de rareté supérieure.');
 
 export async function execute(interaction) {
-  await interaction.deferReply({ flags: 64 });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const userId = interaction.user.id;
 
-  const { rows: pRows } = await pool.query(
-    "SELECT * FROM players WHERE user_id=$1",
-    [userId],
-  );
-  if (!pRows.length)
-    return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
-  const player = pRows[0];
+  const [{ rows: pRows }, { rows: fRows }] = await Promise.all([
+    pool.query('SELECT * FROM players WHERE user_id=$1', [userId]),
+    pool.query('SELECT amount FROM fragments WHERE user_id=$1', [userId]),
+  ]);
+  if (!pRows[0]) return interaction.editReply({ content: '❌ Pas de personnage — utilise `/start` !' });
+  let player = pRows[0];
+  let frags = fRows[0]?.amount || 0;
 
-  const { rows: fragRows } = await pool.query(
-    "SELECT amount FROM fragments WHERE user_id=$1",
-    [userId],
-  );
-  const frags = fragRows[0]?.amount || 0;
-
-  const options = ["common", "rare", "epic"].map((rarity) => {
-    const cost = getForgeCost(rarity, player.level);
-    const target = FORGE_UP[rarity];
-    const canAfford = frags >= cost.frags && player.gold >= cost.gold;
-    return { rarity, target, cost, canAfford };
-  });
-
-  function buildEmbed() {
-    const lines = options.map((o) => {
-      const fromEmoji = RARITY[o.rarity].emoji;
-      const toEmoji = RARITY[o.target].emoji;
-      const fromLabel = RARITY[o.rarity].label;
-      const toLabel = RARITY[o.target].label;
-      const affordable = o.canAfford ? "✅" : "❌";
-      return `${affordable} ${fromEmoji} **${fromLabel}** → ${toEmoji} **${toLabel}**\n💎 ${o.cost.frags} fragments + 💰 ${o.cost.gold.toLocaleString()} or`;
-    });
-
-    return new EmbedBuilder()
-      .setTitle("⚒️ La Forge")
-      .setColor(0xe67e22)
-      .setDescription(
-        "Choisissez une rareté à forger. Le résultat est **entièrement aléatoire**.",
-      )
-      .addFields(
-        { name: "💎 Vos fragments", value: `${frags}`, inline: true },
-        {
-          name: "💰 Votre or",
-          value: `${player.gold.toLocaleString()}`,
-          inline: true,
-        },
-      )
-      .addFields({ name: "📋 Options disponibles", value: lines.join("\n\n") })
-      .setFooter({
-        text: "⚠️ Résultat aléatoire — type, effet et stats non garantis.",
-      });
-  }
-
-  const row = new ActionRowBuilder().addComponents(
-    ...options.map((o) => {
-      const fromLabel = RARITY[o.rarity].label;
-      const toLabel = RARITY[o.target].label;
-      return new ButtonBuilder()
-        .setCustomId(`forge_${o.rarity}`)
-        .setLabel(`${fromLabel} → ${toLabel}`)
-        .setStyle(ButtonStyle.Primary)
-        .setDisabled(!o.canAfford);
-    }),
-  );
-
+  const { files, thumbnailUrl } = getSpriteAttachment(SPRITES.npcs.gareth, 'gareth.png');
+  const dialogue = getGarethDialogue(player);
   const msg = await interaction.editReply({
-    embeds: [buildEmbed()],
-    components: [row],
+    flags: MessageFlags.IsComponentsV2,
+    files,
+    components: [buildMainContainer(player, frags, dialogue, thumbnailUrl)],
   });
 
   const collector = msg.createMessageComponentCollector({
-    componentType: ComponentType.Button,
-    time: 60000,
-    filter: (b) => b.user.id === userId,
-    max: 1,
+    filter: i => {
+      if (i.user.id !== userId) {
+        i.reply({ content: "Ce n'est pas ton menu.", flags: MessageFlags.Ephemeral }).catch(() => {});
+        return false;
+      }
+      return true;
+    },
+    time: 300000,
   });
 
-  collector.on("collect", async (btn) => {
-    await btn.deferUpdate();
-    const fromRarity = btn.customId.replace("forge_", "");
+  collector.on('collect', async i => {
+    await i.deferUpdate();
+    const id = i.customId.replace(`_${userId}`, '');
+
+    if (id === 'forge_leave') {
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainer(0xe67e22, '**Gareth :** *"Reviens quand t\'as besoin."*')] });
+      return collector.stop('done');
+    }
+
+    if (id === 'forge_talk') {
+      const line = GARETH_TALKS[Math.floor(Math.random() * GARETH_TALKS.length)];
+      const fresh = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
+      player = fresh.rows[0];
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [buildMainContainer(player, frags, line, thumbnailUrl)] });
+      return;
+    }
+
+    // ── Forge ────────────────────────────────────────────────────────────────
+    const fromRarity = id.replace('forge_', '');
+    if (!FORGE_UP[fromRarity]) return;
     const targetRarity = FORGE_UP[fromRarity];
     const cost = getForgeCost(fromRarity, player.level);
 
-    // Vérif double
-    const freshFrags =
-      (
-        await pool.query("SELECT amount FROM fragments WHERE user_id=$1", [
-          userId,
-        ])
-      ).rows[0]?.amount || 0;
-    const freshPlayer = (
-      await pool.query("SELECT gold FROM players WHERE user_id=$1", [userId])
-    ).rows[0];
+    // Vérif fraîche
+    const [{ rows: fr }, { rows: pr }] = await Promise.all([
+      pool.query('SELECT amount FROM fragments WHERE user_id=$1', [userId]),
+      pool.query('SELECT gold FROM players WHERE user_id=$1', [userId]),
+    ]);
+    frags = fr[0]?.amount || 0;
+    const gold = pr[0]?.gold || 0;
 
-    if (freshFrags < cost.frags || freshPlayer.gold < cost.gold) {
-      return interaction.editReply({
-        embeds: [
-          new EmbedBuilder()
-            .setTitle("❌ Ressources insuffisantes")
-            .setColor(0xe74c3c)
-            .setDescription(
-              `Il vous faut **${cost.frags}** fragments et **${cost.gold.toLocaleString()}** or.`,
-            ),
-        ],
-        components: [],
-      });
+    if (frags < cost.frags || gold < cost.gold) {
+      const line = frags < cost.frags
+        ? `T'as pas assez de fragments. Il t'en faut **${cost.frags}**, t'en as **${frags}**.`
+        : `L'or d'abord. Il t'en faut **${cost.gold.toLocaleString()}**, t'en as **${gold.toLocaleString()}**.`;
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [buildMainContainer(player, frags, line, thumbnailUrl)] });
+      return;
     }
 
-    await pool.query(
-      "UPDATE fragments SET amount = amount - $1 WHERE user_id=$2",
-      [cost.frags, userId],
-    );
-    await pool.query("UPDATE players SET gold = gold - $1 WHERE user_id=$2", [
-      cost.gold,
-      userId,
-    ]);
+    // Déduction
+    await pool.query('UPDATE fragments SET amount=amount-$1 WHERE user_id=$2', [cost.frags, userId]);
+    await pool.query('UPDATE players SET gold=gold-$1 WHERE user_id=$2', [cost.gold, userId]);
+    frags -= cost.frags;
 
-    const { rows: itemPool } = await pool.query(
-      "SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1",
-      [targetRarity],
-    );
-    if (!itemPool.length)
-      return interaction.editReply({
-        content: "❌ Aucun item trouvé.",
-        components: [],
-      });
-
+    const { rows: itemPool } = await pool.query('SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1', [targetRarity]);
+    if (!itemPool[0]) {
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainer(0xe74c3c, '❌ Aucun item trouvé dans la base. Réessaie.')] });
+      return;
+    }
     const item = itemPool[0];
     const rolled = rollItemStats(item);
-
     await pool.query(
-      `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [
-        userId,
-        item.id,
-        rolled.rolled_atk,
-        rolled.rolled_def,
-        rolled.rolled_hp,
-        rolled.rolled_effect_val,
-      ],
+      'INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val) VALUES ($1,$2,$3,$4,$5,$6)',
+      [userId, item.id, rolled.rolled_atk, rolled.rolled_def, rolled.rolled_hp, rolled.rolled_effect_val],
     );
 
     const r = RARITY[targetRarity];
     const stats = [
       rolled.rolled_atk > 0 ? `⚔️ +${rolled.rolled_atk}` : null,
       rolled.rolled_def > 0 ? `🛡️ +${rolled.rolled_def}` : null,
-      rolled.rolled_hp > 0 ? `❤️ +${rolled.rolled_hp}` : null,
-    ]
-      .filter(Boolean)
-      .join(" | ");
+      rolled.rolled_hp  > 0 ? `❤️ +${rolled.rolled_hp}`  : null,
+    ].filter(Boolean).join(' | ') || '— aucun bonus stat —';
 
-    await interaction.editReply({
-      embeds: [
-        new EmbedBuilder()
-          .setTitle(`⚒️ Forge réussie ! ${r.emoji}`)
-          .setColor(r.color)
-          .setDescription(`Vous avez forgé un item **${r.label}** !`)
-          .addFields(
-            {
-              name: "🎁 Item obtenu",
-              value: `${r.emoji} **${item.name}**`,
-              inline: false,
-            },
-            {
-              name: "📊 Stats rollées",
-              value: stats || "— aucun bonus —",
-              inline: false,
-            },
-            {
-              name: "💎 Fragments restants",
-              value: `${freshFrags - cost.frags}`,
-              inline: true,
-            },
-            {
-              name: "💰 Or restant",
-              value: `${(freshPlayer.gold - cost.gold).toLocaleString()}`,
-              inline: true,
-            },
-          )
-          .setFooter({ text: "Retrouvez votre item dans /inventory" }),
-      ],
-      components: [],
-    });
+    // Refresh player
+    const freshP = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
+    player = freshP.rows[0];
+
+    const resultText = `⚒️ **Forge réussie !** ${r.emoji}\n\n` +
+      `**Gareth :** *"Sage décision. Je déteste voir du bon matériel gâché."*\n\n` +
+      `🎁 Item obtenu : ${r.emoji} **${item.name}** (${r.label})\n` +
+      `📊 Stats : ${stats}\n\n` +
+      `💎 Fragments restants : **${frags}** | 💰 Or restant : **${player.gold.toLocaleString()}**\n` +
+      `*(Retrouvez votre item dans /inventory)*`;
+    const resultC = new ContainerBuilder().setAccentColor(r.color);
+    if (thumbnailUrl) {
+      resultC.addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(resultText))
+          .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnailUrl)),
+      );
+    } else {
+      resultC.addTextDisplayComponents(new TextDisplayBuilder().setContent(resultText));
+    }
+    resultC
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addActionRowComponents(new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`forge_common_${userId}`).setLabel('🔨 Forger encore').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`forge_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+      ));
+
+    await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [resultC] });
   });
 
-  collector.on("end", (_, reason) => {
-    if (reason === "time")
-      interaction.editReply({ components: [] }).catch(() => {});
+  collector.on('end', (_, reason) => {
+    if (reason !== 'done') {
+      interaction.editReply({
+        flags: MessageFlags.IsComponentsV2,
+        components: [infoContainer(0x95a5a6, '**Gareth :** *"Reviens quand t\'as besoin."* *(menu expiré)*')],
+      }).catch(() => {});
+    }
   });
 }

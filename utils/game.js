@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { AttachmentBuilder } from 'discord.js';
+
 // ─── CLASSES ─────────────────────────────────────────────────────────────────
 export const CLASSES = {
   warrior: {
@@ -641,3 +645,63 @@ export const COUNTRIES = [
   { code: "IT",    label: "🇮🇹 Italie" },
   { code: "OTHER", label: "🌍 Autre" },
 ];
+
+// ─── SPRITES ─────────────────────────────────────────────────────────────────
+export const SPRITES = {
+  classes: {
+    guerrier:       'assets/classes/warrior.png',
+    mage:           'assets/classes/mage.png',
+    archer:         'assets/classes/archer.png',
+    paladin:        'assets/classes/paladin.png',
+    // Sprites non encore disponibles — getSpriteAttachment retourne null silencieusement
+    berserker:      'assets/classes/berserker.png',
+    chevalier_mort: 'assets/classes/death_knight.png',
+    necromancien:   'assets/classes/necromancer.png',
+    elementaliste:  'assets/classes/elementalist.png',
+    barde:          'assets/classes/bard.png',
+    assassin:       'assets/classes/assassin.png',
+    rodeur:         'assets/classes/ranger.png',
+    chasseur:       'assets/classes/bounty_hunter.png',
+  },
+  npcs: {
+    // Fichiers réels dans assets/PNJ/
+    gareth:    'assets/PNJ/gareth.png',
+    mira:      'assets/PNJ/mira.png',
+    seraphina: 'assets/PNJ/seraphina.png',
+    eldric:    'assets/PNJ/eldric.png',
+    zoltan:    'assets/PNJ/zoltan.png',
+    // Aventuriers NPC — sprites à venir
+    aldric:    null,
+    seila:     null,
+    morvyn:    null,
+  },
+  monsters: {
+    'Gobelin':            'assets/monsters/goblin.png',
+    'Araignée Géante':    'assets/monsters/giant_spider.png',
+    'Fantôme':            'assets/monsters/ghost.png',
+    'Squelette Guerrier': 'assets/monsters/skeleton_warrior.png',
+    'Troll des Forêts':   'assets/monsters/forest_troll.png',
+    'Chevalier Noir':     'assets/monsters/dark_knight.png',
+    'Dragonnet':          'assets/monsters/dragon_whelp.png',
+    'Démon':              'assets/monsters/demon.png',
+    'Liche Ancienne':     'assets/monsters/ancient_lich.png',
+    'Bête du Vide':       'assets/monsters/void_beast.png',
+  },
+  bosses: {
+    'Seigneur Dragon': 'assets/bosses/dragon_lord.png',
+    'Roi Démon':       'assets/bosses/demon_king.png',
+    'Roi Liche':       'assets/bosses/lich_king.png',
+  },
+};
+
+// Retourne { files, thumbnailUrl } — jamais de crash si fichier manquant.
+// filename = nom propre utilisé dans Discord (ex: 'gareth.png')
+export function getSpriteAttachment(relativePath, filename) {
+  if (!relativePath) return { files: [], thumbnailUrl: null };
+  const fullPath = path.join(process.cwd(), relativePath);
+  if (!fs.existsSync(fullPath)) return { files: [], thumbnailUrl: null };
+  return {
+    files: [new AttachmentBuilder(fullPath, { name: filename })],
+    thumbnailUrl: `attachment://${filename}`,
+  };
+}

@@ -162,19 +162,76 @@ export async function initDatabase() {
         emoji     TEXT NOT NULL DEFAULT '🗺️',
         min_level INTEGER NOT NULL DEFAULT 1
       );
+
+      CREATE TABLE IF NOT EXISTS pvp_stats (
+        user_id TEXT PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+        wins    INTEGER NOT NULL DEFAULT 0,
+        losses  INTEGER NOT NULL DEFAULT 0,
+        draws   INTEGER NOT NULL DEFAULT 0,
+        points  INTEGER NOT NULL DEFAULT 0,
+        streak  INTEGER NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS pvp_history (
+        id               SERIAL PRIMARY KEY,
+        challenger_id    TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+        defender_id      TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+        winner_id        TEXT REFERENCES players(user_id) ON DELETE SET NULL,
+        mise             INTEGER NOT NULL DEFAULT 0,
+        points_exchanged INTEGER NOT NULL DEFAULT 0,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS npc_adventurers (
+        id                SERIAL PRIMARY KEY,
+        npc_id            VARCHAR(20) UNIQUE NOT NULL,
+        name              VARCHAR(50) NOT NULL,
+        class             VARCHAR(20) NOT NULL DEFAULT 'warrior',
+        specialization    VARCHAR(30) DEFAULT NULL,
+        level             INTEGER NOT NULL DEFAULT 1,
+        xp                INTEGER NOT NULL DEFAULT 0,
+        hp                INTEGER NOT NULL DEFAULT 130,
+        max_hp            INTEGER NOT NULL DEFAULT 130,
+        atk               INTEGER NOT NULL DEFAULT 18,
+        def               INTEGER NOT NULL DEFAULT 8,
+        gold              INTEGER NOT NULL DEFAULT 0,
+        equipped_weapon   INTEGER DEFAULT NULL REFERENCES items(id),
+        equipped_armor    INTEGER DEFAULT NULL REFERENCES items(id),
+        equipped_accessory INTEGER DEFAULT NULL REFERENCES items(id),
+        last_farm         TIMESTAMPTZ DEFAULT NULL,
+        farm_count        INTEGER NOT NULL DEFAULT 0,
+        kills             INTEGER NOT NULL DEFAULT 0,
+        deaths            INTEGER NOT NULL DEFAULT 0,
+        win_streak        INTEGER NOT NULL DEFAULT 0,
+        current_streak    INTEGER NOT NULL DEFAULT 0,
+        last_death        TIMESTAMPTZ DEFAULT NULL,
+        created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      INSERT INTO npc_adventurers (npc_id, name, class, hp, max_hp, atk, def)
+      VALUES
+        ('aldric', 'Aldric le Vagabond', 'warrior', 130, 130, 18, 8),
+        ('seila',  'Seïla la Rôdeuse',   'archer',  110, 110, 20, 6),
+        ('morvyn', 'Morvyn le Proscrit', 'mage',     90,  90, 25, 4)
+      ON CONFLICT (npc_id) DO NOTHING
     `);
 
     // ─── COLONNES MANQUANTES (ajout idempotent) ────────────────────────────────
     await client.query(`
-      ALTER TABLE players ADD COLUMN IF NOT EXISTS skill_specs    JSONB       DEFAULT '{}';
-      ALTER TABLE players ADD COLUMN IF NOT EXISTS specialization VARCHAR     DEFAULT NULL;
-      ALTER TABLE players ADD COLUMN IF NOT EXISTS spec_chosen    BOOLEAN     DEFAULT false;
-      ALTER TABLE players ADD COLUMN IF NOT EXISTS last_daily     TIMESTAMPTZ DEFAULT NULL;
-      ALTER TABLE players ADD COLUMN IF NOT EXISTS last_gold_heal TIMESTAMPTZ DEFAULT NULL;
-      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS is_named      BOOLEAN     DEFAULT false;
-      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_level INTEGER     DEFAULT 1;
-      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_xp    INTEGER     DEFAULT 0;
-      ALTER TABLE items    ADD COLUMN IF NOT EXISTS zone_key      TEXT        DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS skill_specs       JSONB       DEFAULT '{}';
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS specialization    VARCHAR     DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS spec_chosen       BOOLEAN     DEFAULT false;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS last_daily        TIMESTAMPTZ DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS last_gold_heal    TIMESTAMPTZ DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS last_free_heal    DATE        DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS last_zoltan_nego  DATE        DEFAULT NULL;
+      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS is_named         BOOLEAN     DEFAULT false;
+      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_level    INTEGER     DEFAULT 1;
+      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_xp       INTEGER     DEFAULT 0;
+      ALTER TABLE items    ADD COLUMN IF NOT EXISTS zone_key         TEXT        DEFAULT NULL;
     `);
 
     // Migrer zone_min → zone_key si zone_key est vide
@@ -273,6 +330,46 @@ export async function initDatabase() {
         ('Hydre','🐍','dragon',18,820,60,30,650,140,260,0.58,'resurrection','Triple Morsure','💚',2.2,2),
         ('Dragon Ancien','👑','dragon',20,999,80,35,800,160,300,0.60,'fire_breath','Extinction','☄️',3.5,3);
       `);
+    }
+
+    // ─── COLONNES COMBAT MANQUANTES ───────────────────────────────────────────
+    await client.query(`
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS gold_total_stolen INTEGER DEFAULT 0;
+    `).catch(() => {});
+
+    // ─── SEED ABYSS MONSTERS (si zone vide) ───────────────────────────────────
+    const { rows: abyssCheck } = await client.query("SELECT COUNT(*) FROM monsters WHERE zone_key='abyss'");
+    if (parseInt(abyssCheck[0].count) === 0) {
+      await client.query(`
+        INSERT INTO monsters (name,emoji,zone_key,min_level,hp,atk,def,xp_reward,gold_min,gold_max,loot_chance,trait,skill_name,skill_emoji,skill_dmg_mult,skill_cooldown) VALUES
+        ('Ombre Dévorante','🌑','abyss',20,800,70,22,700,150,280,0.55,'def_reduce','Morsure du Néant','💀',2.5,3),
+        ('Titan de Cristal','💎','abyss',22,1100,68,35,820,175,320,0.58,'def_growth','Éclat Cristallin','💎',2.2,4),
+        ('Esprit du Chaos','🌀','abyss',24,950,85,20,900,200,360,0.60,'atk_growth','Explosion Chaotique','💥',3.0,3),
+        ('Seigneur des Abysses','👑','abyss',27,1400,92,30,1050,230,420,0.62,'enrage','Morsure Abyssale','⚫',2.8,4),
+        ('Archidémon','😈','abyss',29,1600,100,28,1200,260,480,0.65,'resurrection','Flammes Infernales','🔥',3.5,3)
+      `);
+    }
+
+    // ─── SEED VOID MONSTERS (si zone vide) ────────────────────────────────────
+    const { rows: voidCheck } = await client.query("SELECT COUNT(*) FROM monsters WHERE zone_key='void'");
+    if (parseInt(voidCheck[0].count) === 0) {
+      await client.query(`
+        INSERT INTO monsters (name,emoji,zone_key,min_level,hp,atk,def,xp_reward,gold_min,gold_max,loot_chance,trait,skill_name,skill_emoji,skill_dmg_mult,skill_cooldown) VALUES
+        ('Spectre du Vide','👤','void',30,2000,110,30,1400,300,550,0.68,'atk_growth','Déchirure Dimensionnelle','⚡',3.2,3),
+        ('Colosse Éternel','🗿','void',33,3200,102,52,1700,360,670,0.70,'def_growth','Frappe Titanesque','💢',2.5,4),
+        ('Seigneur du Néant','🌌','void',37,2600,135,36,2000,420,800,0.72,'enrage','Vague d''Apocalypse','☄️',4.0,4),
+        ('Dieu de la Destruction','⚡','void',42,4500,160,42,3000,550,1100,0.80,'resurrection','Jugement Divin Final','👑',5.0,5)
+      `);
+    }
+
+    // ─── SEED ITEM MANQUANT (16e accessoire common) ───────────────────────────
+    const { rows: accCheck } = await client.query("SELECT COUNT(*) FROM items WHERE type='accessory' AND rarity='common'");
+    if (parseInt(accCheck[0].count) < 4) {
+      await client.query(`
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_key)
+        VALUES ('Bracelet de Fer','accessory','common',0,3,10,NULL,NULL,'forest')
+        ON CONFLICT DO NOTHING
+      `).catch(() => {});
     }
 
     console.log("✅ Database initialized");

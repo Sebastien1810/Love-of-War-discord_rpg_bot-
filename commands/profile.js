@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -5,6 +7,7 @@ import {
   SectionBuilder,
   SeparatorBuilder,
   ThumbnailBuilder,
+  AttachmentBuilder,
   MessageFlags,
 } from "discord.js";
 import { pool } from "../utils/database.js";
@@ -13,12 +16,42 @@ import {
   RARITY,
   COUNTRIES,
   SPEC_BRANCHES,
+  SPRITES,
+  getSpriteAttachment,
   hpBar,
   xpBar,
   getPlayerSkills,
   formatItemEffects,
   computeStats,
 } from "../utils/game.js";
+
+const SPEC_TO_SPRITE_KEY = {
+  paladin:     'paladin',
+  berserker:   'berserker',
+  dk:          'chevalier_mort',
+  necro:       'necromancien',
+  elementalist:'elementaliste',
+  bard:        'barde',
+  assassin:    'assassin',
+  ranger:      'rodeur',
+  bounty:      'chasseur',
+};
+const CLASS_TO_SPRITE_KEY = {
+  warrior: 'guerrier',
+  mage:    'mage',
+  archer:  'archer',
+};
+
+function getClassSprite(cls, spec) {
+  const key = (spec && SPEC_TO_SPRITE_KEY[spec]) || CLASS_TO_SPRITE_KEY[cls];
+  if (!key) return null;
+  const spritePath = SPRITES.classes[key];
+  if (!spritePath) return null;
+  const cleanName = `${key}.png`;
+  const { files, thumbnailUrl } = getSpriteAttachment(spritePath, cleanName);
+  if (!thumbnailUrl) return null;
+  return { file: files[0], filename: cleanName };
+}
 
 export const data = new SlashCommandBuilder()
   .setName("profile")
@@ -92,6 +125,9 @@ export async function execute(interaction) {
     );
   }
 
+  // ── Sprite de classe / spécialisation ────────────────────────────────────
+  const classSprite = getClassSprite(p.class, p.specialization);
+
   // ── Components V2 layout ──────────────────────────────────────────────────
   const container = new ContainerBuilder()
     .setAccentColor(cls.color)
@@ -117,7 +153,9 @@ export async function execute(interaction) {
           ),
         )
         .setThumbnailAccessory(
-          new ThumbnailBuilder().setURL(target.displayAvatarURL()),
+          new ThumbnailBuilder().setURL(
+            classSprite ? `attachment://${classSprite.filename}` : target.displayAvatarURL()
+          ),
         ),
     )
     .addSeparatorComponents(new SeparatorBuilder())
@@ -155,5 +193,6 @@ export async function execute(interaction) {
   return interaction.editReply({
     components: [container],
     flags: MessageFlags.IsComponentsV2,
+    ...(classSprite ? { files: [classSprite.file] } : {}),
   });
 }

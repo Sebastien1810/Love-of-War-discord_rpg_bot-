@@ -3,7 +3,9 @@ import { readdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import dotenv from 'dotenv';
+import cron from 'node-cron';
 import { initDatabase } from './utils/database.js';
+import { farmCycle } from './utils/npc_adventurers.js';
 
 dotenv.config();
 
@@ -86,3 +88,12 @@ client.once('ready', async () => {
 // Init DB then login
 await initDatabase();
 await client.login(process.env.DISCORD_TOKEN);
+
+// ─── CRONS NPC ───────────────────────────────────────────────────────────────
+// Aldric : 06:00 - 11:00 - 16:00 - 21:00
+cron.schedule('0 6,11,16,21 * * *', () => farmCycle('aldric').catch(e => console.error('[NPC cron] aldric:', e.message)));
+// Seïla  : 06:30 - 11:30 - 16:30 - 21:30
+cron.schedule('30 6,11,16,21 * * *', () => farmCycle('seila').catch(e => console.error('[NPC cron] seila:', e.message)));
+// Morvyn : 07:00 - 12:00 - 17:00 - 22:00
+cron.schedule('0 7,12,17,22 * * *', () => farmCycle('morvyn').catch(e => console.error('[NPC cron] morvyn:', e.message)));
+console.log('[NPC] Planning de farm initialisé.');

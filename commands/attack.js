@@ -38,7 +38,9 @@ import {
 } from "../utils/game.js";
 
 // ─── ANTI-DOUBLE-COMBAT ────────────────────────────────────────────────────────
-const activePveUsers = new Set();
+const pendingCombatUsers = new Set(); // sélection zone/mode/replay (peut être annulé)
+const activeCombatUsers  = new Set(); // combat actif en cours (tours) — non annulable
+const pendingCollectors  = new Map(); // userId → collector actif (pour l'annuler)
 
 export const data = new SlashCommandBuilder()
   .setName("attack")
@@ -673,10 +675,15 @@ export async function execute(interaction) {
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
   if (player.hp <= 0)
     return interaction.editReply("❌ Tu es trop blessé pour combattre ! Soigne-toi au `/sanctuaire` d'abord.");
-  if (activePveUsers.has(userId))
-    return interaction.editReply("❌ Tu es déjà en combat ! Termine ton aventure en cours.");
+  if (activeCombatUsers.has(userId))
+    return interaction.editReply("⚔️ Tu es déjà en combat actif ! Termine ton combat avant de relancer.");
   if (activePvpUsers.has(userId))
     return interaction.editReply('❌ Tu es en duel PVP ! Termine ton combat avant de partir à l\'aventure.');
+  // Sélection en cours : on annule l'ancien et on relance
+  if (pendingCombatUsers.has(userId)) {
+    pendingCollectors.get(userId)?.stop('superseded');
+    pendingCombatUsers.delete(userId);
+  }
 
   if ((Date.now() - new Date(player.last_attack_reset)) / 3600000 >= 1) {
     await pool.query(
@@ -686,12 +693,12 @@ export async function execute(interaction) {
     player = await getPlayer(userId);
   }
   const { embed, rows } = zoneMenuEmbed(player);
-  activePveUsers.add(userId);
+  pendingCombatUsers.add(userId);
   let mainMsg;
   try {
     mainMsg = await interaction.editReply({ embeds: [embed], components: rows });
   } catch {
-    activePveUsers.delete(userId);
+    pendingCombatUsers.delete(userId);
     return;
   }
 
@@ -791,6 +798,7 @@ export async function execute(interaction) {
     time: 300000,
     filter: (b) => b.user.id === userId,
   });
+  pendingCollectors.set(userId, collector);
 
   collector.on("collect", async (btn) => {
     try {
@@ -810,14 +818,30 @@ export async function execute(interaction) {
         phase === "mode" &&
         (btn.customId === "mode_auto" || btn.customId === "mode_interactive")
       ) {
+        // Transition : sélection → combat actif
+        pendingCombatUsers.delete(userId);
+        pendingCollectors.delete(userId);
+        activeCombatUsers.add(userId);
         await startCombat(
           state,
           mainMsg,
           player,
           btn.customId === "mode_auto" ? "auto" : "interactive",
         );
+        // Auto : tout le combat est résolu, retour en pending pour le replay
+        if (state.phase === "replay") {
+          activeCombatUsers.delete(userId);
+          pendingCombatUsers.add(userId);
+          pendingCollectors.set(userId, collector);
+        }
       } else if (phase === "combat_interactive") {
         await handleCombatTurn(btn, state, mainMsg, player);
+        // Si le combat s'est terminé (fuite / victoire / défaite / limite tours)
+        if (state.phase === "replay") {
+          activeCombatUsers.delete(userId);
+          pendingCombatUsers.add(userId);
+          pendingCollectors.set(userId, collector);
+        }
       } else if (phase === "replay") {
         player = await getPlayer(userId);
         if (btn.customId === "replay_change") {
@@ -833,13 +857,18 @@ export async function execute(interaction) {
       }
     } catch (err) {
       console.error('[Combat] Erreur dans le handler collector:', err);
-      activePveUsers.delete(userId);
+      pendingCombatUsers.delete(userId);
+      activeCombatUsers.delete(userId);
+      pendingCollectors.delete(userId);
       collector.stop('error');
     }
   });
 
   collector.on("end", async (_, reason) => {
-    activePveUsers.delete(userId);
+    pendingCombatUsers.delete(userId);
+    activeCombatUsers.delete(userId);
+    pendingCollectors.delete(userId);
+    if (reason === "superseded") return; // annulé par un nouveau /attack — pas de message
     if (reason === "time") {
       safeEdit(mainMsg, {
         content: '⏰ Menu expiré — utilise `/attack` pour rejouer.',
@@ -1455,6 +1484,7 @@ async function runAutoFight(
       });
     const autoWinSprite = getMonsterSprite(base.name);
     if (autoWinSprite) embed.setThumbnail(`attachment://${autoWinSprite.filename}`);
+    state.phase = "replay";
     return safeEdit(msg, {
       embeds: [embed],
       components: [replayRow(state.zoneKey)],
@@ -1473,6 +1503,7 @@ async function runAutoFight(
       .addFields({ name: "😵", value: `Réveil à **${respawnHp}** HP.`, inline: true });
     const autoDefeatSprite = getMonsterSprite(base.name);
     if (autoDefeatSprite) autoDefeatEmbed.setThumbnail(`attachment://${autoDefeatSprite.filename}`);
+    state.phase = "replay";
     return safeEdit(msg, {
       embeds: [autoDefeatEmbed],
       components: [replayRow(state.zoneKey)],

@@ -207,7 +207,7 @@ async function processVictory(
   }
   const netGold = Math.max(0, goldEarned - goldStolen);
   await pool.query(
-    `UPDATE players SET xp=$1,xp_next=$2,level=$3,atk=$4,def=$5,max_hp=$6,hp=GREATEST(1,LEAST($7,$6)),gold=gold+$8,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
+    `UPDATE players SET xp=$1::integer,xp_next=$2::integer,level=$3::integer,atk=$4::integer,def=$5::integer,max_hp=$6::integer,hp=GREATEST(1,LEAST($7::integer,$6::integer)),gold=gold+$8::integer,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
     [
       parseInt(xp, 10)      || 0,
       parseInt(xp_next, 10) || 1,
@@ -2064,8 +2064,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.pHp = 0;
     const respHp = Math.max(1, Math.floor(state.maxHp * 0.15));
     await pool.query(
-      "UPDATE players SET hp=$1,attacks_used=attacks_used+1,gold=GREATEST(0,gold-$3) WHERE user_id=$2",
-      [Math.round(respHp), userId, Math.round(state.goldStolen || 0)],
+      "UPDATE players SET hp=$1::integer,attacks_used=attacks_used+1,gold=GREATEST(0,gold-$3::integer) WHERE user_id=$2",
+      [parseInt(state.maxHp * 0.15) || 1, userId, parseInt(state.goldStolen, 10) || 0],
     );
     const iDefeatEmbed = new EmbedBuilder()
       .setTitle(`💀 Défaite — ${base.emoji} ${base.name}`)

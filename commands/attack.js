@@ -37,6 +37,7 @@ import {
   xpPenaltyMult,
   rollMobCount,
   pickNpcAlly,
+  MONSTER_MATERIALS,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 
@@ -229,6 +230,22 @@ async function processVictory(
     ],
   );
 
+  // Drop matériau
+  let materialDropped = null;
+  const matName = MONSTER_MATERIALS[monster.name];
+  if (matName && Math.random() < 0.40) {
+    const matResult = await pool.query('SELECT id FROM materials WHERE name = $1', [matName]);
+    if (matResult.rows.length) {
+      await pool.query(
+        `INSERT INTO player_materials (user_id, material_id, quantity)
+         VALUES ($1, $2, 1)
+         ON CONFLICT (user_id, material_id) DO UPDATE SET quantity = player_materials.quantity + 1`,
+        [userId, matResult.rows[0].id]
+      );
+      materialDropped = matName;
+    }
+  }
+
   // Vérifier palier spé
   let specUnlocked = null;
   if (leveledUp) {
@@ -248,6 +265,7 @@ async function processVictory(
     newLevel,
     specUnlocked,
     fragsBonus,
+    materialDropped,
   };
 }
 
@@ -1797,6 +1815,8 @@ async function runAutoFight(
         name: "⚡ Spécialisation !",
         value: `Utilisez \`/specialize\` — palier **${outcome.specUnlocked}** disponible !`,
       });
+    if (outcome.materialDropped)
+      embed.addFields({ name: '🧪 Matériau', value: `**${outcome.materialDropped}** obtenu !`, inline: true });
     if (isNamed)
       embed.addFields({
         name: `👹 ${base.name} évolue !`,
@@ -2552,6 +2572,8 @@ async function showVictory(
       name: "⚡",
       value: `Utilisez \`/specialize\` — palier **${outcome.specUnlocked}** !`,
     });
+  if (outcome.materialDropped)
+    e.addFields({ name: '🧪 Matériau', value: `**${outcome.materialDropped}** obtenu !`, inline: true });
   if (state.isNamedMonster)
     e.addFields({
       name: `👹 ${base.name} évolue !`,

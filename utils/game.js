@@ -848,6 +848,118 @@ export function getSpriteAttachment(relativePath, filename) {
   };
 }
 
+// ─── MÉTIERS ──────────────────────────────────────────────────────────────────
+export const PROFESSIONS = {
+  warrior:     { name: 'Forgeron de Guerre',       emoji: '⚒️', color: 0xe74c3c },
+  paladin:     { name: 'Forgeron Sacré',            emoji: '✨', color: 0xf1c40f },
+  berserker:   { name: 'Forgeron de Sang',          emoji: '🩸', color: 0xc0392b },
+  dk:          { name: 'Forgeron des Ténèbres',     emoji: '💀', color: 0x2c3e50 },
+  mage:        { name: 'Enchanteur',                emoji: '🔮', color: 0x9b59b6 },
+  necro:       { name: 'Nécro-Enchanteur',          emoji: '☠️', color: 0x6c3483 },
+  elementalist:{ name: 'Enchanteur Élémentaire',    emoji: '🌪️', color: 0x2980b9 },
+  bard:        { name: 'Enchanteur Harmonique',     emoji: '🎵', color: 0x1abc9c },
+  archer:      { name: 'Artificier',                emoji: '⚙️', color: 0x27ae60 },
+  assassin:    { name: 'Artificier des Ombres',     emoji: '🗡️', color: 0x1a252f },
+  ranger:      { name: 'Artificier Naturel',        emoji: '🌿', color: 0x229954 },
+  bounty:      { name: 'Artificier de Chasse',      emoji: '💰', color: 0xd4ac0d },
+};
+
+export const MONSTER_MATERIALS = {
+  'Gobelin':           'Croc de Gobelin',
+  'Araignée Géante':   'Toile Venimeuse',
+  'Fantôme':           'Essence Spectrale',
+  'Squelette':         'Os Maudit',
+  'Troll des Cavernes':'Peau de Troll',
+  'Chevalier Noir':    'Acier Maudit',
+  'Dragon Rouge':      'Écaille de Dragon',
+  'Archidémon':        'Corne de Démon',
+  'Liche Ancienne':    'Cristal d\'Âme',
+  'Seigneur du Néant': 'Fragment du Vide',
+};
+
+export function getProfessionXpRequired(level) {
+  return Math.floor(100 * Math.pow(1.3, level - 1));
+}
+
+export function getProfessionFromClass(playerClass, specialization) {
+  return PROFESSIONS[specialization || playerClass]?.name || null;
+}
+
+export const RECIPES = {
+  'Forgeron de Guerre': [
+    { level: 1,  name: 'Épée de Fer',              materials: { 'Croc de Gobelin': 3, 'Os Maudit': 2 } },
+    { level: 5,  name: 'Hache de Guerre',           materials: { 'Peau de Troll': 2, 'Acier Maudit': 1 } },
+    { level: 10, name: 'Lame du Berserker',         materials: { 'Acier Maudit': 3, 'Corne de Démon': 1 } },
+    { level: 20, name: 'Épée du Dragon',            materials: { 'Écaille de Dragon': 3, 'Cristal d\'Âme': 1 } },
+  ],
+  'Forgeron Sacré': [
+    { level: 1,  name: 'Bouclier de Foi',           materials: { 'Os Maudit': 2, 'Essence Spectrale': 1 } },
+    { level: 5,  name: 'Armure Sacrée',             materials: { 'Peau de Troll': 3, 'Essence Spectrale': 2 } },
+    { level: 10, name: 'Casque du Paladin',         materials: { 'Acier Maudit': 2, 'Cristal d\'Âme': 1 } },
+    { level: 20, name: 'Armure Divine',             materials: { 'Corne de Démon': 2, 'Fragment du Vide': 1 } },
+  ],
+  'Forgeron de Sang': [
+    { level: 1,  name: 'Lame Sanglante',            materials: { 'Croc de Gobelin': 4, 'Toile Venimeuse': 2 } },
+    { level: 5,  name: 'Hache Brutale',             materials: { 'Peau de Troll': 2, 'Os Maudit': 3 } },
+    { level: 10, name: 'Épaulières du Berserker',   materials: { 'Acier Maudit': 3, 'Corne de Démon': 2 } },
+    { level: 20, name: 'Armure du Chaos',           materials: { 'Fragment du Vide': 2, 'Corne de Démon': 3 } },
+  ],
+  'Forgeron des Ténèbres': [
+    { level: 1,  name: 'Lame Maudite',              materials: { 'Os Maudit': 3, 'Essence Spectrale': 2 } },
+    { level: 5,  name: 'Armure des Morts',          materials: { 'Os Maudit': 5, 'Acier Maudit': 2 } },
+    { level: 10, name: 'Faux du Chevalier',         materials: { 'Cristal d\'Âme': 2, 'Acier Maudit': 3 } },
+    { level: 20, name: 'Armure du Néant',           materials: { 'Fragment du Vide': 3, 'Cristal d\'Âme': 2 } },
+  ],
+  'Enchanteur': [
+    { level: 1,  name: 'Bâton de Bois',             materials: { 'Essence Spectrale': 2, 'Croc de Gobelin': 2 } },
+    { level: 5,  name: 'Orbe Magique',              materials: { 'Essence Spectrale': 3, 'Toile Venimeuse': 2 } },
+    { level: 10, name: 'Grimoire Ancien',            materials: { 'Cristal d\'Âme': 1, 'Acier Maudit': 2 } },
+    { level: 20, name: 'Bâton de l\'Apocalypse',    materials: { 'Fragment du Vide': 2, 'Cristal d\'Âme': 3 } },
+  ],
+  'Nécro-Enchanteur': [
+    { level: 1,  name: 'Sceptre des Morts',         materials: { 'Os Maudit': 4, 'Essence Spectrale': 2 } },
+    { level: 5,  name: 'Couronne Funèbre',           materials: { 'Os Maudit': 3, 'Cristal d\'Âme': 1 } },
+    { level: 10, name: 'Tome des Âmes',              materials: { 'Cristal d\'Âme': 3, 'Fragment du Vide': 1 } },
+    { level: 20, name: 'Bâton de la Liche',          materials: { 'Fragment du Vide': 3, 'Cristal d\'Âme': 3 } },
+  ],
+  'Enchanteur Élémentaire': [
+    { level: 1,  name: 'Baguette de Givre',         materials: { 'Toile Venimeuse': 2, 'Essence Spectrale': 2 } },
+    { level: 5,  name: 'Orbe de Foudre',            materials: { 'Écaille de Dragon': 1, 'Essence Spectrale': 3 } },
+    { level: 10, name: 'Bâton des Tempêtes',         materials: { 'Écaille de Dragon': 2, 'Corne de Démon': 2 } },
+    { level: 20, name: 'Sceptre du Chaos Élémentaire', materials: { 'Fragment du Vide': 2, 'Écaille de Dragon': 3 } },
+  ],
+  'Enchanteur Harmonique': [
+    { level: 1,  name: 'Luth Enchanté',             materials: { 'Toile Venimeuse': 3, 'Croc de Gobelin': 3 } },
+    { level: 5,  name: 'Harpe des Songes',           materials: { 'Essence Spectrale': 3, 'Peau de Troll': 2 } },
+    { level: 10, name: 'Flûte de l\'Âme',           materials: { 'Cristal d\'Âme': 2, 'Essence Spectrale': 3 } },
+    { level: 20, name: 'Instrument du Destin',       materials: { 'Fragment du Vide': 2, 'Cristal d\'Âme': 2 } },
+  ],
+  'Artificier': [
+    { level: 1,  name: 'Arc Simple',                materials: { 'Croc de Gobelin': 3, 'Peau de Troll': 1 } },
+    { level: 5,  name: 'Arc Long',                  materials: { 'Peau de Troll': 3, 'Toile Venimeuse': 2 } },
+    { level: 10, name: 'Arc du Dragon',             materials: { 'Écaille de Dragon': 2, 'Acier Maudit': 2 } },
+    { level: 20, name: 'Arc du Néant',              materials: { 'Fragment du Vide': 2, 'Écaille de Dragon': 3 } },
+  ],
+  'Artificier des Ombres': [
+    { level: 1,  name: 'Dague Empoisonnée',         materials: { 'Toile Venimeuse': 4, 'Croc de Gobelin': 2 } },
+    { level: 5,  name: 'Lame de l\'Ombre',          materials: { 'Toile Venimeuse': 3, 'Acier Maudit': 2 } },
+    { level: 10, name: 'Double Dague du Néant',     materials: { 'Acier Maudit': 3, 'Corne de Démon': 2 } },
+    { level: 20, name: 'Lames Spectrales',          materials: { 'Fragment du Vide': 3, 'Cristal d\'Âme': 2 } },
+  ],
+  'Artificier Naturel': [
+    { level: 1,  name: 'Piège de Bois',             materials: { 'Croc de Gobelin': 2, 'Peau de Troll': 2 } },
+    { level: 5,  name: 'Arc du Rôdeur',             materials: { 'Peau de Troll': 2, 'Écaille de Dragon': 1 } },
+    { level: 10, name: 'Carquois Enchanté',         materials: { 'Écaille de Dragon': 2, 'Essence Spectrale': 3 } },
+    { level: 20, name: 'Arc de la Forêt Éternelle', materials: { 'Fragment du Vide': 1, 'Écaille de Dragon': 4 } },
+  ],
+  'Artificier de Chasse': [
+    { level: 1,  name: 'Arbalète Basique',          materials: { 'Croc de Gobelin': 4, 'Os Maudit': 2 } },
+    { level: 5,  name: 'Filet de Chasseur',         materials: { 'Toile Venimeuse': 4, 'Peau de Troll': 2 } },
+    { level: 10, name: 'Arbalète du Bounty',        materials: { 'Acier Maudit': 2, 'Corne de Démon': 2 } },
+    { level: 20, name: 'Canon du Chasseur',         materials: { 'Fragment du Vide': 2, 'Corne de Démon': 3 } },
+  ],
+};
+
 // ─── PNJ ALLIÉ ────────────────────────────────────────────────────────────────
 export function pickNpcAlly(playerClass) {
   const allies = {

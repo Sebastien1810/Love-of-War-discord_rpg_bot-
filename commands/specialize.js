@@ -14,6 +14,7 @@ import {
   SPEC_SKILLS,
   SPEC_TREE,
   SPEC_TIERS,
+  PROFESSIONS,
   getPendingSpecs,
 } from "../utils/game.js";
 
@@ -102,9 +103,10 @@ async function showBranchSelect(interaction, player, cls) {
     const branchKey = sel.values[0];
     const branch = branches[branchKey];
 
+    const newProfession = PROFESSIONS[branchKey]?.name || player.profession;
     await pool.query(
-      "UPDATE players SET specialization=$1, spec_chosen=true WHERE user_id=$2",
-      [branchKey, player.user_id],
+      "UPDATE players SET specialization=$1, spec_chosen=true, profession=$2 WHERE user_id=$3",
+      [branchKey, newProfession, player.user_id],
     );
 
     const skills = (SPEC_SKILLS[branchKey] || []).slice(0, 3);

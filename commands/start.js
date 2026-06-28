@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } from 'discord.js';
 import { pool } from '../utils/database.js';
-import { CLASSES, COUNTRIES } from '../utils/game.js';
+import { CLASSES, COUNTRIES, PROFESSIONS } from '../utils/game.js';
 
 export const data = new SlashCommandBuilder()
   .setName('start')
@@ -62,10 +62,11 @@ export async function execute(interaction) {
       const country = COUNTRIES.find(c => c.code === countryCode);
       const cls = CLASSES[selectedClass];
 
+      const profName = PROFESSIONS[selectedClass]?.name || null;
       await pool.query(`
-        INSERT INTO players (user_id, username, class, country, hp, max_hp, atk, def, xp_next)
-        VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 100)
-      `, [userId, username, selectedClass, countryCode, cls.base.hp, cls.base.atk, cls.base.def]);
+        INSERT INTO players (user_id, username, class, country, hp, max_hp, atk, def, xp_next, profession, craft_level, craft_xp)
+        VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 100, $8, 1, 0)
+      `, [userId, username, selectedClass, countryCode, cls.base.hp, cls.base.atk, cls.base.def, profName]);
 
       const successEmbed = new EmbedBuilder()
         .setTitle(`${cls.emoji} Bienvenue, ${username} le ${cls.name} !`)

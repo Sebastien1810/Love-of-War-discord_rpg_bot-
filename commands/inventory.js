@@ -7,7 +7,7 @@ import {
   ComponentType,
 } from "discord.js";
 import { pool } from "../utils/database.js";
-import { RARITY, EFFECTS } from "../utils/game.js";
+import { RARITY, EFFECTS, PROFESSIONS, getProfessionXpRequired } from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
   .setName("inventory")
@@ -110,7 +110,15 @@ export async function execute(interaction) {
       `💰 **${player.gold}** or  |  💎 **${fragments}** fragments`,
     ];
     if (player.profession) {
-      headerLines.push(`⚗️ **${player.profession}** Niv.**${player.craft_level || 1}**`);
+      const profKey  = player.specialization || player.class;
+      const profEmoji = PROFESSIONS[profKey]?.emoji || '⚗️';
+      const cLvl  = parseInt(player.craft_level) || 1;
+      const cXp   = parseInt(player.craft_xp)    || 0;
+      const cNeed = getProfessionXpRequired(cLvl);
+      const pct   = Math.min(100, Math.floor((cXp / cNeed) * 100));
+      const filled = Math.floor(pct / 10);
+      const xpBar  = '█'.repeat(filled) + '░'.repeat(10 - filled);
+      headerLines.push(`${profEmoji} **${player.profession}** Niv.**${cLvl}** \`${xpBar}\` ${cXp}/${cNeed} XP`);
     }
 
     return new EmbedBuilder()
@@ -134,9 +142,7 @@ export async function execute(interaction) {
       new ButtonBuilder()
         .setCustomId("tab_weapons")
         .setLabel(`⚔️ Armes (${weapons.length})`)
-        .setStyle(
-          p === "weapons" ? ButtonStyle.Primary : ButtonStyle.Secondary,
-        ),
+        .setStyle(p === "weapons" ? ButtonStyle.Primary : ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId("tab_armors")
         .setLabel(`🛡️ Armures (${armors.length})`)
@@ -144,13 +150,15 @@ export async function execute(interaction) {
       new ButtonBuilder()
         .setCustomId("tab_accessories")
         .setLabel(`💍 Accessoires (${accessories.length})`)
-        .setStyle(
-          p === "accessories" ? ButtonStyle.Primary : ButtonStyle.Secondary,
-        ),
+        .setStyle(p === "accessories" ? ButtonStyle.Primary : ButtonStyle.Secondary),
       new ButtonBuilder()
-        .setCustomId("tab_materials")
+        .setCustomId("btn_materiaux")
         .setLabel("⚗️ Matériaux")
-        .setStyle(p === "materials" ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId("btn_craft")
+        .setLabel("🔨 Craft")
+        .setStyle(ButtonStyle.Success),
     );
     const rows = [tabRow];
     for (let i = 0; i < Math.min(list.length, 8); i += 4) {
@@ -192,6 +200,50 @@ export async function execute(interaction) {
         embeds: [buildEmbed(page)],
         components: buildRows(page),
       });
+    } else if (btn.customId === 'btn_materiaux') {
+      const { rows: matRows } = await pool.query(
+        `SELECT m.name, m.rarity, pm.quantity
+         FROM player_materials pm
+         JOIN materials m ON m.id = pm.material_id
+         WHERE pm.user_id = $1 AND pm.quantity > 0
+         ORDER BY CASE m.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, m.name`,
+        [userId]
+      );
+      const RARITY_EMOJI = { common: '⚪', rare: '🔵', epic: '🟣', legendary: '🟡' };
+      const matEmbed = new EmbedBuilder()
+        .setTitle('🧪 Vos matériaux')
+        .setColor(0x9b59b6)
+        .setDescription(
+          matRows.length
+            ? matRows.map(r => `${RARITY_EMOJI[r.rarity] || '⚪'} **${r.name}** ×${r.quantity}`).join('\n')
+            : 'Aucun matériau.\nBattez des monstres pour en obtenir !'
+        )
+        .setFooter({ text: '/craft recettes — /craft fabriquer <nom>' });
+      await interaction.editReply({ embeds: [matEmbed, buildEmbed(page)], components: buildRows(page) });
+    } else if (btn.customId === 'btn_craft') {
+      const profKey = player.specialization || player.class;
+      const prof = PROFESSIONS[profKey];
+      if (!prof || !player.profession) {
+        const noMetierEmbed = new EmbedBuilder()
+          .setTitle('❌ Pas de métier')
+          .setColor(0xe74c3c)
+          .setDescription('Vous n\'avez pas encore de métier. Spécialisez-vous avec `/specialize` !')
+        await interaction.editReply({ embeds: [noMetierEmbed, buildEmbed(page)], components: buildRows(page) });
+        return;
+      }
+      const cLvl = parseInt(player.craft_level) || 1;
+      const recipes = (await import('../utils/game.js')).RECIPES[player.profession] || [];
+      const unlocked = recipes.filter(r => r.level <= cLvl);
+      const craftEmbed = new EmbedBuilder()
+        .setTitle(`${prof.emoji} ${player.profession} — Recettes`)
+        .setColor(prof.color)
+        .setDescription(
+          unlocked.length
+            ? unlocked.map(r => `✅ **${r.name}** — ${Object.entries(r.materials).map(([m,q]) => `${m} ×${q}`).join(', ')}`).join('\n')
+            : `Aucune recette au niveau ${cLvl}. Progressez en craft !`
+        )
+        .setFooter({ text: '/craft fabriquer <nom>' });
+      await interaction.editReply({ embeds: [craftEmbed, buildEmbed(page)], components: buildRows(page) });
     } else if (btn.customId.startsWith("equip_")) {
       const invId = parseInt(btn.customId.replace("equip_", ""));
       const item = items.find((i) => i.inv_id === invId);

@@ -264,11 +264,59 @@ export async function initDatabase() {
       ALTER TABLE players ADD COLUMN IF NOT EXISTS last_gold_heal    TIMESTAMPTZ DEFAULT NULL;
       ALTER TABLE players ADD COLUMN IF NOT EXISTS last_free_heal    DATE        DEFAULT NULL;
       ALTER TABLE players ADD COLUMN IF NOT EXISTS last_zoltan_nego  DATE        DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS profession        VARCHAR(50) DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS craft_level       INTEGER     DEFAULT 1;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS craft_xp          INTEGER     DEFAULT 0;
       ALTER TABLE monsters ADD COLUMN IF NOT EXISTS is_named         BOOLEAN     DEFAULT false;
       ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_level    INTEGER     DEFAULT 1;
       ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_xp       INTEGER     DEFAULT 0;
       ALTER TABLE items    ADD COLUMN IF NOT EXISTS zone_key         TEXT        DEFAULT NULL;
       ALTER TABLE items    ADD COLUMN IF NOT EXISTS class_restriction VARCHAR(50) DEFAULT NULL;
+    `);
+
+    // ─── TABLES MÉTIERS ───────────────────────────────────────────────────────
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS materials (
+        id             SERIAL PRIMARY KEY,
+        name           VARCHAR(100) UNIQUE,
+        monster_source VARCHAR(100),
+        rarity         VARCHAR(20) DEFAULT 'common',
+        description    TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS player_materials (
+        id          SERIAL PRIMARY KEY,
+        user_id     TEXT,
+        material_id INTEGER REFERENCES materials(id),
+        quantity    INTEGER DEFAULT 0,
+        UNIQUE(user_id, material_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS craft_recipes (
+        id             SERIAL PRIMARY KEY,
+        name           VARCHAR(100),
+        result_item_id INTEGER REFERENCES items(id),
+        profession     VARCHAR(50),
+        level_required INTEGER DEFAULT 1,
+        materials      JSONB,
+        description    TEXT
+      );
+    `);
+
+    // ─── SEED MATÉRIAUX ────────────────────────────────────────────────────────
+    await client.query(`
+      INSERT INTO materials (name, monster_source, rarity, description) VALUES
+        ('Croc de Gobelin',    'Gobelin',          'common',    'Une dent acérée arrachée à un gobelin'),
+        ('Toile Venimeuse',    'Araignée Géante',  'common',    'Fil de soie imbibé de venin'),
+        ('Essence Spectrale',  'Fantôme',          'rare',      'Résidu éthéré d''un esprit dissous'),
+        ('Os Maudit',          'Squelette',        'common',    'Os imprégné de magie noire'),
+        ('Peau de Troll',      'Troll des Cavernes','rare',     'Peau régénérante d''un troll'),
+        ('Acier Maudit',       'Chevalier Noir',   'rare',      'Métal forgé dans les ténèbres'),
+        ('Écaille de Dragon',  'Dragon Rouge',     'epic',      'Écaille iridescente d''un dragon'),
+        ('Corne de Démon',     'Archidémon',       'epic',      'Corne imprégnée d''énergie démoniaque'),
+        ('Cristal d''Âme',     'Liche Ancienne',   'legendary', 'Cristal contenant une âme emprisonnée'),
+        ('Fragment du Vide',   'Seigneur du Néant','legendary', 'Éclat de néant pur')
+      ON CONFLICT (name) DO NOTHING;
     `);
 
     // Migrer zone_min → zone_key si zone_key est vide
@@ -455,6 +503,71 @@ export async function initDatabase() {
         ('Antre du Dragon Ancien', 'dragon', 'Dragon Ancien',        4000,  120, 60),
         ('Abîme Sans Fond',        'abyss',  'Seigneur Démon',       8000,  180, 80),
         ('Cœur du Néant',          'void',   'Entité du Vide',       15000, 300, 150)
+      `);
+    }
+
+    // ─── SEED ITEMS CRAFT (idempotent) ────────────────────────────────────────
+    const { rows: craftItemCheck } = await client.query(
+      "SELECT 1 FROM items WHERE name = 'Lame du Berserker'"
+    );
+    if (!craftItemCheck.length) {
+      await client.query(`
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_key) VALUES
+        -- Guerrier / Forgeron de Guerre
+        ('Lame du Berserker',      'weapon','epic',      55, 0,  0,  'lifesteal',     15, 'mines'),
+        ('Épée du Dragon',         'weapon','legendary', 90, 0,  20, 'ignore_def',    40, 'dragon'),
+        -- Paladin / Forgeron Sacré
+        ('Bouclier de Foi',        'armor', 'common',     0,15, 30,  NULL,           NULL,'forest'),
+        ('Armure Sacrée',          'armor', 'rare',        0,30, 50,  'regen',        12, 'ruins'),
+        ('Casque du Paladin',      'armor', 'epic',       10,45, 80,  'absorb',       20, 'mines'),
+        ('Armure Divine',          'armor', 'legendary',  20,70,120,  'crit_reduction',35,'dragon'),
+        -- Berserker / Forgeron de Sang
+        ('Lame Sanglante',         'weapon','common',     18, 0,  0,  'poison',        6, 'forest'),
+        ('Hache Brutale',          'weapon','rare',       35, 0,  0,  'enrage_self',  15, 'ruins'),
+        ('Épaulières du Berserker','armor', 'epic',        5,40, 60,  'lifesteal',    15, 'mines'),
+        ('Armure du Chaos',        'armor', 'legendary',   0,55,100,  'enrage_self',  40, 'void'),
+        -- Chevalier de la Mort / Forgeron des Ténèbres
+        ('Lame Maudite',           'weapon','common',     20, 0,  0,  NULL,           NULL,'forest'),
+        ('Armure des Morts',       'armor', 'rare',        0,28, 40,  NULL,           NULL,'ruins'),
+        ('Faux du Chevalier',      'weapon','epic',       50, 0,  0,  'ignore_def',   25, 'castle'),
+        -- Mage / Enchanteur
+        ('Bâton de Bois',          'weapon','common',     12, 0,  0,  NULL,           NULL,'forest'),
+        ('Orbe Magique',           'weapon','rare',       28, 0,  0,  'ignore_def',   10, 'ruins'),
+        ('Grimoire Ancien',        'weapon','epic',       45, 0,  0,  'crit_bonus',   20, 'castle'),
+        ('Bâton de l''Apocalypse', 'weapon','legendary',  75, 0,  0,  'ignore_def',   50, 'void'),
+        -- Nécromancien / Nécro-Enchanteur
+        ('Sceptre des Morts',      'weapon','common',     15, 0,  0,  NULL,           NULL,'forest'),
+        ('Couronne Funèbre',       'armor', 'rare',        0,18, 30,  NULL,           NULL,'ruins'),
+        ('Tome des Âmes',          'weapon','epic',       42, 0,  0,  'lifesteal',    12, 'castle'),
+        ('Bâton de la Liche',      'weapon','legendary',  80, 0,  0,  'lifesteal',    30, 'void'),
+        -- Élémentaliste / Enchanteur Élémentaire
+        ('Baguette de Givre',      'weapon','common',     13, 0,  0,  NULL,           NULL,'forest'),
+        ('Orbe de Foudre',         'weapon','rare',       30, 0,  0,  'crit_bonus',   10, 'ruins'),
+        ('Sceptre du Chaos Élémentaire','weapon','legendary',70,0, 0, 'ignore_def',   45, 'void'),
+        -- Barde / Enchanteur Harmonique
+        ('Luth Enchanté',          'weapon','common',     11, 0,  0,  NULL,           NULL,'forest'),
+        ('Harpe des Songes',       'weapon','rare',       25, 0,  0,  'regen',         8, 'ruins'),
+        ('Flûte de l''Âme',        'weapon','epic',       40, 0,  0,  'lifesteal',    10, 'castle'),
+        ('Instrument du Destin',   'weapon','legendary',  65, 0,  0,  'crit_bonus',   30, 'void'),
+        -- Archer / Artificier
+        ('Arc Simple',             'weapon','common',     14, 0,  0,  NULL,           NULL,'forest'),
+        ('Arc du Dragon',          'weapon','epic',       48, 0,  0,  'crit_bonus',   20, 'mines'),
+        ('Arc du Néant',           'weapon','legendary',  78, 0,  0,  'ignore_def',   40, 'void'),
+        -- Assassin / Artificier des Ombres
+        ('Dague Empoisonnée',      'weapon','common',     16, 0,  0,  'poison',        5, 'forest'),
+        ('Lame de l''Ombre',       'weapon','rare',       32, 0,  0,  'ignore_def',   10, 'ruins'),
+        ('Double Dague du Néant',  'weapon','epic',       52, 0,  0,  'crit_bonus',   25, 'castle'),
+        ('Lames Spectrales',       'weapon','legendary',  85, 0,  0,  'lifesteal',    30, 'void'),
+        -- Rôdeur / Artificier Naturel
+        ('Piège de Bois',          'weapon','common',     10, 0,  0,  'poison',        4, 'forest'),
+        ('Arc du Rôdeur',          'weapon','rare',       27, 0,  0,  'crit_bonus',    8, 'ruins'),
+        ('Carquois Enchanté',      'accessory','epic',    15,10, 20,  'regen',        10, 'mines'),
+        ('Arc de la Forêt Éternelle','weapon','legendary',72,0,  0,  'lifesteal',    25, 'void'),
+        -- Chasseur de Primes / Artificier de Chasse
+        ('Arbalète Basique',       'weapon','common',     17, 0,  0,  NULL,           NULL,'forest'),
+        ('Filet de Chasseur',      'armor', 'rare',        0,22, 35,  NULL,           NULL,'ruins'),
+        ('Arbalète du Bounty',     'weapon','epic',       47, 0,  0,  'enrage_self',  20, 'castle'),
+        ('Canon du Chasseur',      'weapon','legendary',  82, 0,  0,  'crit_bonus',   35, 'void');
       `);
     }
 

@@ -16,6 +16,7 @@ import {
   hpBar,
   skillPower,
   calcDamage,
+  MONSTER_MATERIALS,
 } from './game.js';
 
 // ─── STATE GLOBAL ─────────────────────────────────────────────────────────────
@@ -193,6 +194,16 @@ async function endGroupCombat(combatMsg, state, group) {
     const shareXp  = Math.max(1, Math.floor(totalXp  * 0.6));
     const shareGold = Math.max(1, Math.floor(totalGold * 0.6));
 
+    // Drops matériaux des monstres vaincus
+    const droppedMaterials = {};
+    for (const mob of state.monsters) {
+      const matName = MONSTER_MATERIALS[mob.name];
+      if (matName && Math.random() < 0.40) {
+        droppedMaterials[matName] = (droppedMaterials[matName] || 0) + 1;
+      }
+    }
+    const matEntries = Object.entries(droppedMaterials);
+
     let rewardLines = '';
     for (const m of state.members) {
       await pool.query(
@@ -203,13 +214,30 @@ async function endGroupCombat(combatMsg, state, group) {
          WHERE user_id = $3`,
         [shareXp, shareGold, m.user_id]
       );
+      // Distribuer les matériaux à chaque membre
+      for (const [matName, qty] of matEntries) {
+        const matResult = await pool.query('SELECT id FROM materials WHERE name = $1', [matName]);
+        if (matResult.rows.length) {
+          await pool.query(
+            `INSERT INTO player_materials (user_id, material_id, quantity)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (user_id, material_id) DO UPDATE SET quantity = player_materials.quantity + $3`,
+            [m.user_id, matResult.rows[0].id, qty]
+          );
+        }
+      }
       rewardLines += `**${m.username}** : +${shareXp} XP | +${shareGold} 💰\n`;
+    }
+
+    let matLine = '';
+    if (matEntries.length) {
+      matLine = '\n**🧪 Matériaux obtenus**\n' + matEntries.map(([n, q]) => `${n} ×${q}`).join(' | ');
     }
 
     const embed = new EmbedBuilder()
       .setTitle('🏆 Victoire !')
       .setColor(0xf1c40f)
-      .setDescription(`Le groupe a vaincu tous les ennemis !\n\n**Récompenses**\n${rewardLines}`)
+      .setDescription(`Le groupe a vaincu tous les ennemis !\n\n**Récompenses**\n${rewardLines}${matLine}`)
       .setFooter({ text: 'XP et gold partagés entre les membres survivants.' });
 
     await combatMsg.edit({ embeds: [embed], components: [] }).catch(() => {});

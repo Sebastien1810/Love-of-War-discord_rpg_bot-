@@ -50,6 +50,13 @@ export async function execute(interaction) {
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
   let player = pRows[0];
 
+  // Récupérer fragments
+  const { rows: fragRows } = await pool.query(
+    "SELECT amount FROM fragments WHERE user_id=$1",
+    [userId],
+  ).catch(() => ({ rows: [] }));
+  const fragments = fragRows[0]?.amount || 0;
+
   const { rows: items } = await pool.query(
     `
     SELECT inv.id as inv_id, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, i.*
@@ -66,17 +73,23 @@ export async function execute(interaction) {
   const weapons = items.filter((i) => i.type === "weapon");
   const armors = items.filter((i) => i.type === "armor");
   const accessories = items.filter((i) => i.type === "accessory");
+  const materials = items.filter((i) => i.type === "material");
   let page = "weapons";
 
   function buildEmbed(p) {
     const list =
-      p === "weapons" ? weapons : p === "armors" ? armors : accessories;
+      p === "weapons" ? weapons
+      : p === "armors" ? armors
+      : p === "materials" ? materials
+      : accessories;
     const title =
       p === "weapons"
         ? "⚔️ Armes"
         : p === "armors"
           ? "🛡️ Armures"
-          : "💍 Accessoires";
+          : p === "materials"
+            ? "⚗️ Matériaux"
+            : "💍 Accessoires";
     const lines = list.map((item) => formatRolledItem(item, player));
     const eqW = items.find((i) => i.inv_id === player.equipped_weapon);
     const eqA = items.find((i) => i.inv_id === player.equipped_armor);
@@ -92,11 +105,20 @@ export async function execute(interaction) {
         ? `💍 ${RARITY[eqX.rarity].emoji} ${eqX.name}`
         : "💍 Aucun accessoire",
     ].join("\n");
+
+    const headerLines = [
+      `💰 **${player.gold}** or  |  💎 **${fragments}** fragments`,
+    ];
+    if (player.profession) {
+      headerLines.push(`⚗️ **${player.profession}** Niv.**${player.craft_level || 1}**`);
+    }
+
     return new EmbedBuilder()
       .setTitle(`🎒 Inventaire — ${title}`)
       .setColor(0x2dd4bf)
       .setDescription(
-        lines.length ? lines.join("\n\n") : "Aucun item dans cette catégorie.",
+        headerLines.join("\n") + "\n\n" +
+        (lines.length ? lines.join("\n\n") : "Aucun item dans cette catégorie."),
       )
       .addFields({ name: "🧥 Équipement actuel", value: eqStr })
       .setFooter({ text: `${items.length} items au total` });
@@ -104,7 +126,10 @@ export async function execute(interaction) {
 
   function buildRows(p) {
     const list =
-      p === "weapons" ? weapons : p === "armors" ? armors : accessories;
+      p === "weapons" ? weapons
+      : p === "armors" ? armors
+      : p === "materials" ? materials
+      : accessories;
     const tabRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId("tab_weapons")
@@ -122,6 +147,10 @@ export async function execute(interaction) {
         .setStyle(
           p === "accessories" ? ButtonStyle.Primary : ButtonStyle.Secondary,
         ),
+      new ButtonBuilder()
+        .setCustomId("tab_materials")
+        .setLabel("⚗️ Matériaux")
+        .setStyle(p === "materials" ? ButtonStyle.Primary : ButtonStyle.Secondary),
     );
     const rows = [tabRow];
     for (let i = 0; i < Math.min(list.length, 8); i += 4) {

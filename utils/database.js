@@ -372,6 +372,35 @@ export async function initDatabase() {
       `).catch(() => {});
     }
 
+    // ─── ARMURES ANTI-CRIT (idempotent) ───────────────────────────────────────
+    const { rows: anticritCheck } = await client.query(
+      "SELECT COUNT(*) FROM items WHERE effect_1='crit_reduction'"
+    );
+    if (parseInt(anticritCheck[0].count) === 0) {
+      await client.query(`
+        INSERT INTO items (name, type, rarity, def_bonus, effect_1, effect_1_val, zone_key) VALUES
+        ('Plastron Anti-Lame',         'armor', 'rare',      20, 'crit_reduction', 20, 'ruins'),
+        ('Armure du Rempart',          'armor', 'epic',      35, 'crit_reduction', 35, 'castle'),
+        ('Cuirasse Inébranlable',      'armor', 'epic',      40, 'crit_reduction', 40, 'dragon'),
+        ('Armure Légendaire du Titan', 'armor', 'legendary', 60, 'crit_reduction', 50, 'void')
+        ON CONFLICT DO NOTHING
+      `);
+    }
+
+    // ─── MIGRATION STATS MONSTRES ×1.15 ATK / ×1.10 DEF / ×1.20 HP ─────────
+    await client.query(`
+      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS rebalanced BOOLEAN DEFAULT false
+    `);
+    await client.query(`
+      UPDATE monsters
+      SET atk = ROUND(atk * 1.15),
+          def = ROUND(def * 1.10),
+          hp  = ROUND(hp  * 1.20),
+          xp_reward = ROUND(xp_reward * 1.10),
+          rebalanced = true
+      WHERE rebalanced = false OR rebalanced IS NULL
+    `);
+
     console.log("✅ Database initialized");
   } finally {
     client.release();

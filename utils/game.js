@@ -8,7 +8,7 @@ export const CLASSES = {
     name: "Guerrier",
     emoji: "⚔️",
     description: "Robuste et puissant. Excelle au corps à corps.",
-    base: { hp: 130, atk: 18, def: 8 },
+    base: { hp: 160, atk: 22, def: 10 },
     color: 0xe74c3c,
   },
   mage: {
@@ -22,7 +22,7 @@ export const CLASSES = {
     name: "Archer",
     emoji: "🏹",
     description: "Équilibré et précis. Bonus de coup critique.",
-    base: { hp: 110, atk: 20, def: 6 },
+    base: { hp: 110, atk: 18, def: 6 },
     color: 0x2ecc71,
   },
 };
@@ -99,36 +99,36 @@ export const SPEC_BRANCHES = {
 export const SPEC_SKILLS = {
   // ── GUERRIER : PALADIN ────────────────────────────────────────────────────
   paladin: [
-    { id: "pal_1", name: "Frappe Sacrée",    emoji: "✨", unlockLevel: 10, cooldownTurns: 3,  desc: "Dégâts + soin 15% des dégâts infligés." },
-    { id: "pal_2", name: "Bouclier de Foi",  emoji: "🛡️", unlockLevel: 15, cooldownTurns: 4,  desc: "Absorbe 60% des dégâts pendant 2 tours." },
-    { id: "pal_3", name: "Lumière Divine",   emoji: "💫", unlockLevel: 20, cooldownTurns: 5,  desc: "Soin 30% HP max + immunité 1 tour." },
+    { id: "pal_1", name: "Frappe Sacrée",    emoji: "✨", unlockLevel: 10, cooldownTurns: 3,  desc: "Dégâts + soin 25% des dégâts infligés." },
+    { id: "pal_2", name: "Bouclier de Foi",  emoji: "🛡️", unlockLevel: 15, cooldownTurns: 4,  desc: "Absorbe 75% des dégâts pendant 2 tours." },
+    { id: "pal_3", name: "Lumière Divine",   emoji: "💫", unlockLevel: 20, cooldownTurns: 5,  desc: "Soin 45% HP max + immunité 1 tour." },
     { id: "pal_4", name: "Châtiment",        emoji: "⚡", unlockLevel: 25, cooldownTurns: 4,  desc: "2× dégâts si vos HP < 50%." },
     { id: "pal_5", name: "Aura Protectrice", emoji: "🌟", unlockLevel: 35, cooldownTurns: 5,  desc: "Réduit dégâts reçus de 40% pendant 3 tours." },
-    { id: "pal_6", name: "Résurrection",     emoji: "🕊️", unlockLevel: 50, cooldownTurns: 99, desc: "Si HP = 0 → revit à 25% HP. 1×/combat. Passif." },
+    { id: "pal_6", name: "Résurrection",     emoji: "🕊️", unlockLevel: 50, cooldownTurns: 99, desc: "Si HP = 0 → revit à 40% HP. 1×/combat. Passif." },
     { id: "pal_7", name: "Jugement",         emoji: "⚖️", unlockLevel: 80, cooldownTurns: 5,  desc: "Dégâts proportionnels aux HP perdus." },
-    { id: "pal_ult", name: "Wrath Divine",   emoji: "👼", unlockLevel: 100, cooldownTurns: 99, desc: "5× dégâts + soin total + immunité 2 tours. 1×/combat." },
+    { id: "pal_ult", name: "Wrath Divine",   emoji: "👼", unlockLevel: 100, cooldownTurns: 99, desc: "7× dégâts + soin total + immunité 3 tours. 1×/combat." },
   ],
   // ── GUERRIER : BERSERKER ─────────────────────────────────────────────────
   berserker: [
-    { id: "brs_1", name: "Rage",            emoji: "😤", unlockLevel: 10, cooldownTurns: 3,  desc: "ATK +50% pendant 3 tours. DEF -20%." },
-    { id: "brs_2", name: "Coup Sauvage",    emoji: "💢", unlockLevel: 15, cooldownTurns: 3,  desc: "2× dégâts. Vous vous blessez de 10% HP max." },
-    { id: "brs_3", name: "Frénésie",        emoji: "🔥", unlockLevel: 20, cooldownTurns: 4,  desc: "3 attaques rapides à 80% ATK chacune." },
+    { id: "brs_1", name: "Rage",            emoji: "😤", unlockLevel: 10, cooldownTurns: 3,  desc: "ATK +80% pendant 3 tours. DEF -10%." },
+    { id: "brs_2", name: "Coup Sauvage",    emoji: "💢", unlockLevel: 15, cooldownTurns: 3,  desc: "2.5× dégâts. Vous vous blessez de 10% HP max." },
+    { id: "brs_3", name: "Frénésie",        emoji: "🔥", unlockLevel: 20, cooldownTurns: 4,  desc: "4 attaques rapides à 90% ATK chacune." },
     { id: "brs_4", name: "Soif de Sang",    emoji: "🩸", unlockLevel: 25, cooldownTurns: 5,  desc: "Lifesteal 40% pendant 3 tours." },
-    { id: "brs_5", name: "Instinct Bestial",emoji: "🐗", unlockLevel: 35, cooldownTurns: 4,  desc: "Dégâts × (1 + HP perdus / HP max). Plus efficace à bas HP." },
+    { id: "brs_5", name: "Instinct Bestial",emoji: "🐗", unlockLevel: 35, cooldownTurns: 4,  desc: "Dégâts × (1 + HP perdus / HP max) × 1.5. Plus efficace à bas HP." },
     { id: "brs_6", name: "Carnage",         emoji: "🗡️", unlockLevel: 50, cooldownTurns: 5,  desc: "5 frappes aléatoires entre 60% et 150% ATK." },
-    { id: "brs_7", name: "Berserk Total",   emoji: "⚔️", unlockLevel: 80, cooldownTurns: 6,  desc: "Ignore DEF + ATK × 2 pendant 2 tours." },
-    { id: "brs_ult", name: "Ragnarok",      emoji: "🌋", unlockLevel: 100, cooldownTurns: 99, desc: "Dégâts = 80% HP actuels du monstre. Ignore DEF. 1×/combat." },
+    { id: "brs_7", name: "Berserk Total",   emoji: "⚔️", unlockLevel: 80, cooldownTurns: 6,  desc: "Ignore DEF + ATK × 3 pendant 2 tours." },
+    { id: "brs_ult", name: "Ragnarok",      emoji: "🌋", unlockLevel: 100, cooldownTurns: 99, desc: "Dégâts = 90% HP actuels du monstre. Ignore DEF. 1×/combat." },
   ],
   // ── GUERRIER : CHEVALIER DE LA MORT ─────────────────────────────────────
   dk: [
-    { id: "dk_1", name: "Drain d'Âme",         emoji: "💜", unlockLevel: 10, cooldownTurns: 3,  desc: "Vole 20% des HP actuels du monstre." },
+    { id: "dk_1", name: "Drain d'Âme",         emoji: "💜", unlockLevel: 10, cooldownTurns: 3,  desc: "Vole 30% des HP actuels du monstre." },
     { id: "dk_2", name: "Aura de Mort",         emoji: "🌑", unlockLevel: 15, cooldownTurns: 4,  desc: "Empoisonne automatiquement le monstre (15 dmg/tour) pendant 3 tours." },
-    { id: "dk_3", name: "Lame Maudite",         emoji: "⚫", unlockLevel: 20, cooldownTurns: 4,  desc: "Dégâts + réduit DEF monstre 30% pendant 3 tours." },
-    { id: "dk_4", name: "Pacte Obscur",         emoji: "🖤", unlockLevel: 25, cooldownTurns: 4,  desc: "Sacrifie 15% HP max → ATK × 2 pendant 2 tours." },
-    { id: "dk_5", name: "Armure de Ténèbres",   emoji: "🛡️", unlockLevel: 35, cooldownTurns: 5,  desc: "50% des dégâts reçus sont convertis en soin pendant 3 tours." },
+    { id: "dk_3", name: "Lame Maudite",         emoji: "⚫", unlockLevel: 20, cooldownTurns: 4,  desc: "Dégâts + réduit DEF monstre 45% pendant 4 tours." },
+    { id: "dk_4", name: "Pacte Obscur",         emoji: "🖤", unlockLevel: 25, cooldownTurns: 4,  desc: "Sacrifie 15% HP max → ATK × 3 pendant 2 tours." },
+    { id: "dk_5", name: "Armure de Ténèbres",   emoji: "🛡️", unlockLevel: 35, cooldownTurns: 5,  desc: "65% des dégâts reçus sont convertis en soin pendant 3 tours." },
     { id: "dk_6", name: "Vortex d'Âmes",        emoji: "🌀", unlockLevel: 50, cooldownTurns: 5,  desc: "Drain 35% HP monstre + immunité 1 tour." },
-    { id: "dk_7", name: "Cavalcade Infernale",  emoji: "🏇", unlockLevel: 80, cooldownTurns: 6,  desc: "4 frappes drainantes — chaque frappe soigne 25% des dégâts." },
-    { id: "dk_ult", name: "La Faucheuse",       emoji: "☠️", unlockLevel: 100, cooldownTurns: 99, desc: "Instakill si monstre < 35% HP, sinon drain 60% HP. 1×/combat." },
+    { id: "dk_7", name: "Cavalcade Infernale",  emoji: "🏇", unlockLevel: 80, cooldownTurns: 6,  desc: "5 frappes drainantes — chaque frappe soigne 25% des dégâts." },
+    { id: "dk_ult", name: "La Faucheuse",       emoji: "☠️", unlockLevel: 100, cooldownTurns: 99, desc: "Instakill si monstre < 45% HP, sinon drain 75% HP. 1×/combat." },
   ],
   // ── MAGE : NÉCROMANCIEN ───────────────────────────────────────────────────
   necro: [
@@ -165,14 +165,14 @@ export const SPEC_SKILLS = {
   ],
   // ── ARCHER : ASSASSIN ────────────────────────────────────────────────────
   assassin: [
-    { id: "ass_1", name: "Lame dans l'Ombre",      emoji: "🗡️", unlockLevel: 10, cooldownTurns: 3,  desc: "Crit garanti × 2.5 + ignore 50% DEF." },
+    { id: "ass_1", name: "Lame dans l'Ombre",      emoji: "🗡️", unlockLevel: 10, cooldownTurns: 3,  desc: "Crit garanti × 2.0 + ignore 50% DEF." },
     { id: "ass_2", name: "Disparition",            emoji: "👤", unlockLevel: 15, cooldownTurns: 4,  desc: "Esquive la prochaine attaque + contre-attaque à 150% ATK." },
     { id: "ass_3", name: "Poison Mortel",          emoji: "☠️", unlockLevel: 20, cooldownTurns: 4,  desc: "Poison intense 30 dmg/tour pendant 4 tours." },
     { id: "ass_4", name: "Frappe Fatale",          emoji: "💀", unlockLevel: 25, cooldownTurns: 4,  desc: "30% chance d'instakill, sinon 3× dégâts." },
-    { id: "ass_5", name: "Danse des Lames",        emoji: "⚔️", unlockLevel: 35, cooldownTurns: 4,  desc: "4 frappes crit garanti à 80% ATK chacune." },
+    { id: "ass_5", name: "Danse des Lames",        emoji: "⚔️", unlockLevel: 35, cooldownTurns: 4,  desc: "4 frappes crit garanti à 70% ATK chacune." },
     { id: "ass_6", name: "Exécution Silencieuse",  emoji: "🌑", unlockLevel: 50, cooldownTurns: 5,  desc: "4× dégâts si le monstre est au-dessus de 70% HP." },
     { id: "ass_7", name: "Ombre Jumelle",          emoji: "👥", unlockLevel: 80, cooldownTurns: 6,  desc: "Votre ombre double tous vos dégâts pendant 3 tours." },
-    { id: "ass_ult", name: "Mort Subite",          emoji: "💥", unlockLevel: 100, cooldownTurns: 99, desc: "Si Disparition active → instakill garanti, sinon 6× dégâts. 1×/combat." },
+    { id: "ass_ult", name: "Mort Subite",          emoji: "💥", unlockLevel: 100, cooldownTurns: 99, desc: "Si Disparition active → instakill 80% chance, sinon 6× dégâts. 1×/combat." },
   ],
   // ── ARCHER : RÔDEUR ──────────────────────────────────────────────────────
   ranger: [
@@ -201,9 +201,9 @@ export const SPEC_SKILLS = {
 // ─── COMPÉTENCES DE BASE ──────────────────────────────────────────────────────
 export const SKILLS = {
   warrior: [
-    { id: "w1", name: "Frappe Puissante", emoji: "💥", desc: "Inflige 1.6× les dégâts normaux. Puissance augmente avec le niveau.", unlockLevel: 1,  cooldownTurns: 3, baseSkill: true },
-    { id: "w2", name: "Cri de Guerre",    emoji: "📣", desc: "Attaque et réduit l'ATK du monstre de 20-35% pour le reste du combat.",  unlockLevel: 8,  cooldownTurns: 4, baseSkill: true },
-    { id: "w3", name: "Bouclier Divin",   emoji: "🛡️", desc: "Attaque et absorbe 40-60% des dégâts reçus au prochain tour.",          unlockLevel: 15, cooldownTurns: 5, baseSkill: true },
+    { id: "w1", name: "Frappe Puissante", emoji: "💥", desc: "Inflige 2.5× les dégâts normaux. Puissance augmente avec le niveau.", unlockLevel: 1,  cooldownTurns: 3, baseSkill: true },
+    { id: "w2", name: "Cri de Guerre",    emoji: "📣", desc: "Attaque 1.5× et réduit l'ATK du monstre de 30-45% pour le reste du combat.", unlockLevel: 8,  cooldownTurns: 4, baseSkill: true },
+    { id: "w3", name: "Bouclier Divin",   emoji: "🛡️", desc: "Attaque 1.8× et absorbe 50-70% des dégâts reçus au prochain tour.",  unlockLevel: 15, cooldownTurns: 5, baseSkill: true },
   ],
   mage: [
     { id: "m1", name: "Boule de Feu",       emoji: "🔥", desc: "Ignore 25-55% de la DEF ennemie. Parfait contre les blindés.",                    unlockLevel: 1,  cooldownTurns: 3, baseSkill: true },
@@ -220,10 +220,10 @@ export const SKILLS = {
 // ─── ARBRE DE SPÉCIALISATION (choices Niv.20-100 existants, inchangés) ────────
 export const SPEC_TREE = {
   warrior: {
-    20:  { title: "🌪️ Tourbillon débloqué !",  desc: "Frappe 3× à 70% ATK.", type: "unlock", skill: { id: "w4", name: "Tourbillon", emoji: "🌪️", desc: "Frappe 3× à 70% ATK.", cooldownTurns: 4 } },
+    20:  { title: "🌪️ Tourbillon débloqué !",  desc: "Frappe 4× à 80% ATK.", type: "unlock", skill: { id: "w4", name: "Tourbillon", emoji: "🌪️", desc: "Frappe 4× à 80% ATK.", cooldownTurns: 4 } },
     25:  { title: "Tourbillon évolue",           type: "choice", specId: "w4_var",   A: { label: "🔥 Tourbillon Enflammé",  desc: "Brûlure 3 tours (+15 dmg/tour)." },  B: { label: "🩸 Tourbillon Vampirique", desc: "Vol de vie 40%." } },
     30:  { title: "Tourbillon — Évolution II",   type: "choice", specId: "w4_var2",  A: { label: "🔥+ Inferno",             desc: "Brûlure 5 tours (+25 dmg/tour)." },  B: { label: "🩸+ Grand Drain",          desc: "Vol de vie 70%." } },
-    35:  { title: "💀 Exécution débloquée !",    desc: "200% dégâts si monstre < 30% HP.", type: "unlock", skill: { id: "w5", name: "Exécution", emoji: "💀", desc: "200% dégâts si monstre < 30% HP.", cooldownTurns: 5 } },
+    35:  { title: "💀 Exécution débloquée !",    desc: "300% dégâts si monstre < 35% HP.", type: "unlock", skill: { id: "w5", name: "Exécution", emoji: "💀", desc: "300% dégâts si monstre < 35% HP.", cooldownTurns: 5 } },
     40:  { title: "Exécution évolue",            type: "choice", specId: "w5_var",   A: { label: "☠️ Décapitation",         desc: "Instakill si < 15% HP." },           B: { label: "🔱 Exécution Brutale",     desc: "300% dégâts sans condition." } },
     45:  { title: "Exécution — Évolution II",    type: "choice", specId: "w5_var2",  A: { label: "☠️+ Tranchant Absolu",    desc: "Instakill < 25% HP." },              B: { label: "🔱+ Colère Pure",          desc: "400% dégâts garantis." } },
     50:  { title: "Frappe Puissante évolue",     type: "choice", specId: "w1_var",   A: { label: "💢 Sismique",             desc: "2× dégâts + stun 1 tour." },         B: { label: "⚡ Foudre",                desc: "2.5× dégâts + DEF -20%." } },
@@ -232,11 +232,11 @@ export const SPEC_TREE = {
     65:  { title: "Frappe — Évolution II",       type: "choice", specId: "w1_var2",  A: { label: "💢+ Méga Séisme",         desc: "3× dégâts + stun 2 tours." },        B: { label: "⚡+ Éclair Divin",         desc: "3.5× + DEF -40%." } },
     70:  { title: "Cri — Évolution II",          type: "choice", specId: "w2_var2",  A: { label: "📯+ Rugissement",         desc: "ATK -80% + DEF -30%." },             B: { label: "🔰+ Forteresse",           desc: "DEF +100% pendant 3 tours." } },
     75:  { title: "Bouclier — Évolution II",     type: "choice", specId: "w3_var2",  A: { label: "✨+ Égide",               desc: "Absorb 100% + regen 50 HP/tour." },  B: { label: "⚡+ Contre Divine",        desc: "Renvoie 120%." } },
-    80:  { title: "🔱 Rage des Titans débloquée !", desc: "x4 dégâts + immunité 1 tour.", type: "unlock", skill: { id: "w6", name: "Rage des Titans", emoji: "🔱", desc: "x4 dégâts + immunité 1 tour. CD:6.", cooldownTurns: 6 } },
+    80:  { title: "🔱 Rage des Titans débloquée !", desc: "x5 dégâts + immunité 2 tours.", type: "unlock", skill: { id: "w6", name: "Rage des Titans", emoji: "🔱", desc: "x5 dégâts + immunité 2 tours. CD:6.", cooldownTurns: 6 } },
     85:  { title: "Rage évolue",                 type: "choice", specId: "w6_var",   A: { label: "🔱A Colère",              desc: "x4 + immunité 1 tour." },            B: { label: "🔱B Berserk",              desc: "x3 pendant 3 tours." } },
     90:  { title: "Rage — Évolution II",         type: "choice", specId: "w6_var2",  A: { label: "🔱A+ Titan",              desc: "x5 + immunité 2 tours." },           B: { label: "🔱B+ Frénésie",            desc: "x3.5 pendant 5 tours." } },
     95:  { title: "Combo ultime",                type: "choice", specId: "w_combo",  A: { label: "🌀 Combo Tourbillon",     desc: "Tourbillon + Exécution même tour." }, B: { label: "💀 Combo Exécution",      desc: "Exécution 300% après Tourbillon." } },
-    100: { title: "💫 Jugement Divin — ULTIME !", desc: "x6 dégâts + instakill < 50% + immunité 2 tours.", type: "unlock", skill: { id: "w_ult", name: "Jugement Divin", emoji: "💫", desc: "x6 dégâts + instakill < 50% + immunité 2 tours. 1×/combat.", cooldownTurns: 99 } },
+    100: { title: "💫 Jugement Divin — ULTIME !", desc: "x8 dégâts + instakill < 50% + immunité 3 tours.", type: "unlock", skill: { id: "w_ult", name: "Jugement Divin", emoji: "💫", desc: "x8 dégâts + instakill < 50% + immunité 3 tours. 1×/combat.", cooldownTurns: 99 } },
   },
   mage: {
     20:  { title: "🌀 Distorsion Temporelle débloquée !", desc: "Annule l'attaque ennemie + contre.", type: "unlock", skill: { id: "m4", name: "Distorsion Temporelle", emoji: "🌀", desc: "Annule l'attaque ennemie + contre-attaque 100% ATK.", cooldownTurns: 4 } },
@@ -412,14 +412,15 @@ export const RARITY = {
 };
 
 export const EFFECTS = {
-  lifesteal:  { label: "Vol de Vie",    desc: (v) => `Restaure ${v}% des dégâts infligés en HP` },
-  ignore_def: { label: "Perce-Armure",  desc: (v) => `Ignore ${v}% de la DEF du monstre` },
-  crit_bonus: { label: "Critique+",     desc: (v) => `+${v}% de chance de coup critique` },
-  poison:     { label: "Poison",        desc: (v) => `Inflige ${v} dégâts/tour pendant 3 tours` },
-  regen:      { label: "Régénération",  desc: (v) => `Récupère ${v} HP après chaque victoire` },
-  thorns:     { label: "Épines",        desc: (v) => `Renvoie ${v}% des dégâts reçus` },
-  absorb:     { label: "Absorption",    desc: (v) => `Réduit les dégâts reçus de ${v}% une fois/combat` },
-  enrage_self:{ label: "Frénésie",      desc: (v) => `ATK +${v}% quand HP < 30%` },
+  lifesteal:      { label: "Vol de Vie",        desc: (v) => `Restaure ${v}% des dégâts infligés en HP` },
+  ignore_def:     { label: "Perce-Armure",      desc: (v) => `Ignore ${v}% de la DEF du monstre` },
+  crit_bonus:     { label: "Critique+",         desc: (v) => `+${v}% de chance de coup critique` },
+  poison:         { label: "Poison",            desc: (v) => `Inflige ${v} dégâts/tour pendant 3 tours` },
+  regen:          { label: "Régénération",      desc: (v) => `Récupère ${v} HP après chaque victoire` },
+  thorns:         { label: "Épines",            desc: (v) => `Renvoie ${v}% des dégâts reçus` },
+  absorb:         { label: "Absorption",        desc: (v) => `Réduit les dégâts reçus de ${v}% une fois/combat` },
+  enrage_self:    { label: "Frénésie",          desc: (v) => `ATK +${v}% quand HP < 30%` },
+  crit_reduction: { label: "Anti-Crit",         desc: (v) => `Réduit les coups critiques reçus de ${v}%` },
 };
 
 export const TRAITS = {
@@ -444,7 +445,7 @@ export function xpForNextLevel(level) {
 
 export function statGainOnLevelUp(cls) {
   return (
-    { warrior: { atk: 2, def: 2, hp: 15 }, mage: { atk: 3, def: 1, hp: 8 }, archer: { atk: 2, def: 1, hp: 12 } }[cls] ||
+    { warrior: { atk: 3, def: 1, hp: 10 }, mage: { atk: 3, def: 1, hp: 8 }, archer: { atk: 2, def: 1, hp: 12 } }[cls] ||
     { atk: 2, def: 1, hp: 10 }
   );
 }
@@ -454,54 +455,54 @@ export function skillPower(skillId, level) {
   const t = Math.min(level / 20, 1);
   const base = {
     // ── COMPÉTENCES DE BASE ───────────────────────────────────────────────
-    w1: { mult: 1.6 + t * 0.4 },
-    w2: { atkReduce: Math.floor(20 + t * 15) },
-    w3: { absorb: Math.floor(40 + t * 20) },
-    w4: { hits: 3, atkMult: 0.7 },
-    w5: { mult: 2.0, threshold: 0.3 },
-    w6: { mult: 4.0 },
-    w_ult: { mult: 6.0, threshold: 0.5 },
+    w1: { mult: 2.5 + t * 0.5 },
+    w2: { mult: 1.5, atkReduce: Math.floor(30 + t * 15) },
+    w3: { mult: 1.8, absorb: Math.floor(50 + t * 20) },
+    w4: { hits: 4, atkMult: 0.8 },
+    w5: { mult: 3.0, threshold: 0.35 },
+    w6: { mult: 5.0, immuneTurns: 2 },
+    w_ult: { mult: 8.0, threshold: 0.5, immuneTurns: 3 },
     m1: { ignoreDef: Math.floor(25 + t * 30) },
     m2: { drain: Math.floor(15 + t * 15) },
     m3: { mult: 2.5, selfDmg: 10 },
-    m4: { atkMult: 1.0 },
+    m4: { atkMult: 0.7 },
     m5: { familiarAtk: 0.5, turns: 3 },
-    m6: { drainPct: 0.5 },
+    m6: { drainPct: 0.4 },
     m_ult: { mult: 8.0 },
-    a1: { critMult: 1.8 + t * 0.7 },
+    a1: { critMult: Math.min(1.8 + t * 0.2, 2.0) },
     a2: { poisonDmg: Math.floor(8 + t * 12) },
     a3: { hits: level >= 15 ? 3 : 2 },
-    a4: { critMult: 3.0 },
+    a4: { critMult: 2.5, ignoreDef: 60 },
     a5: { atkMult: 1.5 },
     a6: { hits: 10 },
     a_ult: { hits: 20, atkMult: 1.2 },
     // ── PALADIN ────────────────────────────────────────────────────────────
-    pal_1: { mult: 1.0, healPct: 15 },
-    pal_2: { absorbPct: 60, turns: 2 },
-    pal_3: { healPct: 30 },
+    pal_1: { mult: 1.0, healPct: 25 },
+    pal_2: { absorbPct: 75, turns: 2 },
+    pal_3: { healPct: 45 },
     pal_4: { mult: 2.0, threshold: 0.5 },
     pal_5: { reducePct: 40, turns: 3 },
-    pal_6: { revivePct: 25 },
+    pal_6: { revivePct: 40 },
     pal_7: { baseMult: 0.5 },
-    pal_ult: { mult: 5.0 },
+    pal_ult: { mult: 7.0, immuneTurns: 3 },
     // ── BERSERKER ──────────────────────────────────────────────────────────
-    brs_1: { atkBonus: 50, defMalus: 20, turns: 3 },
-    brs_2: { mult: 2.0, selfDmgPct: 10 },
-    brs_3: { hits: 3, atkMult: 0.8 },
+    brs_1: { atkBonus: 80, defMalus: 10, turns: 3 },
+    brs_2: { mult: 2.5, selfDmgPct: 10 },
+    brs_3: { hits: 4, atkMult: 0.9 },
     brs_4: { lifestealPct: 40, turns: 3 },
-    brs_5: {},
+    brs_5: { factor: 1.5 },
     brs_6: { hits: 5 },
-    brs_7: { turns: 2 },
-    brs_ult: { pct: 0.8 },
+    brs_7: { turns: 2, atkMult: 3 },
+    brs_ult: { pct: 0.9 },
     // ── CHEVALIER DE LA MORT ───────────────────────────────────────────────
-    dk_1: { drainPct: 20 },
+    dk_1: { drainPct: 30 },
     dk_2: { poisonDmg: 15, turns: 3 },
-    dk_3: { defReducePct: 30, turns: 3 },
-    dk_4: { selfDmgPct: 15, atkMult: 2.0, turns: 2 },
-    dk_5: { convertPct: 50, turns: 3 },
+    dk_3: { defReducePct: 45, turns: 4 },
+    dk_4: { selfDmgPct: 15, atkMult: 3.0, turns: 2 },
+    dk_5: { convertPct: 65, turns: 3 },
     dk_6: { drainPct: 35 },
-    dk_7: { hits: 4, lifestealPct: 25 },
-    dk_ult: { threshold: 0.35, drainPct: 0.6 },
+    dk_7: { hits: 5, lifestealPct: 25 },
+    dk_ult: { threshold: 0.45, drainPct: 0.75 },
     // ── NÉCROMANCIEN ───────────────────────────────────────────────────────
     nec_1: { skelAtk: 0.20 },
     nec_2: { skelAtk: 0.20, count: 2, selfDmgPct: 10 },
@@ -530,14 +531,14 @@ export function skillPower(skillId, level) {
     brd_7: { threshold: 0.4, instakillChance: 0.3, mult: 2.0 },
     brd_ult: {},
     // ── ASSASSIN ───────────────────────────────────────────────────────────
-    ass_1: { critMult: 2.5, ignoreDef: 50 },
+    ass_1: { critMult: 2.0, ignoreDef: 50 },
     ass_2: { counterMult: 1.5 },
     ass_3: { poisonDmg: 30, turns: 4 },
     ass_4: { instakillChance: 0.3, mult: 3.0 },
-    ass_5: { hits: 4, atkMult: 0.8, critMult: 2.0 },
+    ass_5: { hits: 4, atkMult: 0.7, critMult: 2.0 },
     ass_6: { threshold: 0.7, mult: 4.0 },
     ass_7: { turns: 3 },
-    ass_ult: { mult: 6.0 },
+    ass_ult: { mult: 6.0, instakillChance: 0.8 },
     // ── RÔDEUR ────────────────────────────────────────────────────────────
     rng_1: { wolfAtk: 0.25 },
     rng_2: { dmgBonus: 1.3 },
@@ -560,16 +561,27 @@ export function skillPower(skillId, level) {
   return base[skillId] || {};
 }
 
+const MAX_CRIT_MULT = 2.5;
+
 export function calcDamage(atk, def, options = {}) {
-  const { ignoreDef = 0, isCrit = false, critMult = 1.5 } = options; // ← crit base harmonisé à 1.5×
+  const { ignoreDef = 0, isCrit = false, critMult = 1.5, targetCritReduction = 0 } = options;
   const effectiveDef = Math.floor(def * (1 - Math.min(ignoreDef, 100) / 100));
   const base = Math.max(1, atk - Math.floor(effectiveDef / 2));
   const roll = base + Math.floor(Math.random() * Math.ceil(base * 0.3));
-  return isCrit ? Math.floor(roll * critMult) : roll;
+  if (isCrit) {
+    const cappedMult = Math.min(critMult, MAX_CRIT_MULT);
+    let dmg = Math.floor(roll * cappedMult);
+    if (targetCritReduction > 0) {
+      dmg = Math.floor(dmg * (1 - Math.min(targetCritReduction / 100, 0.6)));
+    }
+    return Math.max(1, dmg);
+  }
+  return Math.max(1, roll);
 }
 
 export function critChance(playerClass, critBonus = 0) {
-  return Math.min((playerClass === "archer" ? 0.2 : 0.1) + critBonus / 100, 0.65);
+  const cappedBonus = Math.min(critBonus, 50);
+  return Math.min((playerClass === "archer" ? 0.2 : 0.1) + cappedBonus / 100, 0.65);
 }
 
 export function getStatBonus(weapon, armor, effectKey, accessory = null) {
@@ -585,6 +597,15 @@ export function getStatBonus(weapon, armor, effectKey, accessory = null) {
 
 export function computeStats(player, weapon, armor, accessory = null) {
   const n = (v) => parseInt(v, 10) || 0;
+  const items = [weapon, armor, accessory];
+  const effectSum = (key) => items.reduce((sum, item) => {
+    if (!item) return sum;
+    let v = 0;
+    if (item.effect_1 === key) v += n(item.rolled_effect_val ?? item.effect_1_val);
+    if (item.effect_2 === key) v += n(item.effect_2_val);
+    if (item.effect_3 === key) v += n(item.effect_3_val);
+    return sum + v;
+  }, 0);
   return {
     atk: n(player.atk)
       + n(weapon?.atk_bonus)    + n(weapon?.rolled_atk)
@@ -598,6 +619,7 @@ export function computeStats(player, weapon, armor, accessory = null) {
       + n(weapon?.hp_bonus)    + n(weapon?.rolled_hp)
       + n(armor?.hp_bonus)     + n(armor?.rolled_hp)
       + n(accessory?.hp_bonus) + n(accessory?.rolled_hp),
+    critReduction: Math.min(effectSum('crit_reduction'), 60),
   };
 }
 

@@ -584,10 +584,8 @@ export function getStatBonus(weapon, armor, effectKey, accessory = null) {
 }
 
 export function computeStats(player, weapon, armor, accessory = null) {
-  const enrageBonus = getStatBonus(weapon, armor, "enrage_self", accessory);
-  const enrageMult = enrageBonus > 0 && player.hp / player.max_hp < 0.3 ? 1 + enrageBonus / 100 : 1;
   return {
-    atk: Math.floor((player.atk + (weapon?.rolled_atk || 0) + (armor?.rolled_atk || 0) + (accessory?.rolled_atk || 0)) * enrageMult),
+    atk: player.atk + (weapon?.rolled_atk || 0) + (armor?.rolled_atk || 0) + (accessory?.rolled_atk || 0),
     def: player.def + (weapon?.rolled_def || 0) + (armor?.rolled_def || 0) + (accessory?.rolled_def || 0),
     maxHp: player.max_hp + (weapon?.rolled_hp || 0) + (armor?.rolled_hp || 0) + (accessory?.rolled_hp || 0),
   };

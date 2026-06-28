@@ -37,6 +37,9 @@ import {
   xpPenaltyMult,
 } from "../utils/game.js";
 
+// ─── ANTI-DOUBLE-COMBAT ────────────────────────────────────────────────────────
+const activePveUsers = new Set();
+
 export const data = new SlashCommandBuilder()
   .setName("attack")
   .setDescription("Partir à l'aventure dans une zone !");
@@ -116,6 +119,7 @@ async function processVictory(
   realMaxHp,
   isNamed,
   extraBonuses = {},
+  currentHp = null,
 ) {
   const goldMult    = extraBonuses.goldMult    || 1;
   const xpMult      = extraBonuses.xpMult      || 1;
@@ -169,14 +173,22 @@ async function processVictory(
     leveledUp = true;
     newLevel = level;
   }
-  const effectiveMaxHp = realMaxHp || max_hp;
-  const hpAfter = Math.min(
-    player.hp + Math.floor(effectiveMaxHp * 0.25) + regenBonus,
-    effectiveMaxHp,
-  );
+  // HP post-combat : on part du HP réel en fin de combat (pas du HP de début)
+  // Equipment bonus = différence entre computeStats et la colonne brute
+  const equipHpBonus = realMaxHp ? Math.max(0, realMaxHp - player.max_hp) : 0;
+  const newMaxHp = max_hp + equipHpBonus;
+  const hpNow = currentHp !== null ? Math.max(0, currentHp) : player.hp;
+  // Si le joueur était full HP avant le combat ET monte de niveau → remplit jusqu'au nouveau max
+  const wasFullHp = hpNow >= (realMaxHp || player.max_hp);
+  let hpAfter;
+  if (wasFullHp && leveledUp) {
+    hpAfter = newMaxHp;
+  } else {
+    hpAfter = Math.min(Math.max(1, hpNow) + regenBonus, newMaxHp);
+  }
   const netGold = Math.max(0, goldEarned - goldStolen);
   await pool.query(
-    `UPDATE players SET xp=$1,xp_next=$2,level=$3,atk=$4,def=$5,max_hp=$6,hp=$7,gold=gold+$8,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
+    `UPDATE players SET xp=$1,xp_next=$2,level=$3,atk=$4,def=$5,max_hp=$6,hp=GREATEST(1,LEAST($7,$6)),gold=gold+$8,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
     [xp, xp_next, level, atk, def, max_hp, hpAfter, netGold, userId],
   );
 
@@ -630,7 +642,10 @@ export async function execute(interaction) {
   let player = await getPlayer(userId);
   if (!player)
     return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
-
+  if (player.hp <= 0)
+    return interaction.editReply("❌ Tu es trop blessé pour combattre ! Soigne-toi au `/sanctuaire` d'abord.");
+  if (activePveUsers.has(userId))
+    return interaction.editReply("❌ Tu es déjà en combat ! Termine ton aventure en cours.");
   if (activePvpUsers.has(userId))
     return interaction.editReply('❌ Tu es en duel PVP ! Termine ton combat avant de partir à l\'aventure.');
 
@@ -642,6 +657,7 @@ export async function execute(interaction) {
     player = await getPlayer(userId);
   }
   const { embed, rows } = zoneMenuEmbed(player);
+  activePveUsers.add(userId);
   const mainMsg = await interaction.editReply({
     embeds: [embed],
     components: rows,
@@ -781,6 +797,7 @@ export async function execute(interaction) {
   });
 
   collector.on("end", async (_, reason) => {
+    activePveUsers.delete(userId);
     if (reason === "time") await mainMsg.delete().catch(() => {});
   });
 }
@@ -1342,6 +1359,7 @@ async function runAutoFight(
         regenBonus: getStatBonus(weapon, armor, 'regen', accessory),
         goldStolen,
       },
+      pHp,
     );
     const r = outcome.lootItem ? RARITY[outcome.lootItem.rarity] : null;
     const fx = outcome.lootItem ? formatItemEffects(outcome.lootItem) : null;
@@ -1392,7 +1410,7 @@ async function runAutoFight(
       ...(autoWinSprite ? { files: [autoWinSprite.file] } : {}),
     });
   } else {
-    const respawnHp = Math.max(1, Math.floor(player.max_hp * 0.15));
+    const respawnHp = Math.max(1, Math.floor(maxHp * 0.15));
     await pool.query(
       "UPDATE players SET hp=$1,attacks_used=attacks_used+1 WHERE user_id=$2",
       [respawnHp, userId],
@@ -1515,7 +1533,7 @@ async function handleCombatTurn(btn, state, msg, player) {
   if (state.turn > 30) {
     state.phase = "replay";
     state.pHp = 0;
-    const respHp = Math.max(1, Math.floor(player.max_hp * 0.15));
+    const respHp = Math.max(1, Math.floor(state.maxHp * 0.15));
     await pool.query(
       "UPDATE players SET hp=$1,attacks_used=attacks_used+1 WHERE user_id=$2",
       [respHp, userId],
@@ -1524,11 +1542,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       .setColor(0x2b2d31)
       .setTitle("⏱️ Limite de temps atteinte !")
       .setDescription("Le combat a duré 30 tours sans vainqueur. Tu restes sur le champ de bataille, épuisé...");
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId("replay").setLabel("🔄 Rejouer").setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId("quit").setLabel("❌ Quitter").setStyle(ButtonStyle.Danger),
-    );
-    return btn.update({ embeds: [embed], components: [row] });
+    return btn.update({ embeds: [embed], components: [replayRow(state.zoneKey)] });
   }
   const {
     weapon,
@@ -1668,6 +1682,7 @@ async function handleCombatTurn(btn, state, msg, player) {
           regenBonus: getStatBonus(weapon, armor, 'regen', accessory),
           goldStolen: state.goldStolen || 0,
         },
+        pHp,
       );
       return await showVictory(msg, state, outcome, player, base, pHp, maxHp, combatLog, zoneKey);
     }
@@ -1859,6 +1874,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         regenBonus: getStatBonus(weapon, armor, 'regen', accessory),
         goldStolen: state.goldStolen || 0,
       },
+      pHp,
     );
     return await showVictory(
       msg,
@@ -1995,7 +2011,7 @@ async function handleCombatTurn(btn, state, msg, player) {
   if (pHp <= 0) {
     state.phase = "replay";
     state.pHp = 0;
-    const respHp = Math.max(1, Math.floor(player.max_hp * 0.15));
+    const respHp = Math.max(1, Math.floor(state.maxHp * 0.15));
     await pool.query(
       "UPDATE players SET hp=$1,attacks_used=attacks_used+1,gold=GREATEST(0,gold-$3) WHERE user_id=$2",
       [respHp, userId, state.goldStolen || 0],

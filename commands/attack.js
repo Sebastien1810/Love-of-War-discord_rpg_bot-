@@ -36,6 +36,7 @@ import {
   formatItemEffects,
   xpPenaltyMult,
   rollMobCount,
+  pickNpcAlly,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 
@@ -1202,6 +1203,12 @@ async function startCombat(state, msg, player, mode) {
 
   const fullVariantLabel = variantLabel + namedLabel;
 
+  // PNJ allié si joueur bas niveau contre un monstre nommé
+  state.npcAlly = null;
+  if (player.level < 10 && isNamed) {
+    state.npcAlly = pickNpcAlly(player.class);
+  }
+
   if (mode === "auto") {
     state.phase = "combat_auto";
     await runAutoFight(
@@ -1352,6 +1359,10 @@ async function startCombat(state, msg, player, mode) {
     if (generatedMobs.length > 1) {
       state.combatLog.push(`⚠️ ${generatedMobs.length} ennemis apparaissent !`);
     }
+    if (state.npcAlly) {
+      const intro = state.npcAlly.dialogue_enter[Math.floor(Math.random() * state.npcAlly.dialogue_enter.length)];
+      state.combatLog.push(`${state.npcAlly.emoji} **${state.npcAlly.name}** surgit à tes côtés !\n*"${intro}"*`);
+    }
     console.log(`[COMBAT] mode interactif — ${generatedMobs.length} mob(s), cls=${state.cls?.name}`);
     const initSprite = getMonsterSprite(state.monsters[0]?.baseName || state.monsterBase?.name);
     await safeEdit(msg, {
@@ -1439,6 +1450,12 @@ async function runAutoFight(
     monsterMaxHp = mStats.hp;
   let won = false,
     ultUsed = false;
+
+  // Intro PNJ allié
+  if (state.npcAlly) {
+    const intro = state.npcAlly.dialogue_enter[Math.floor(Math.random() * state.npcAlly.dialogue_enter.length)];
+    log.push(`${state.npcAlly.emoji} **${state.npcAlly.name}** surgit à tes côtés ! *"${intro}"*`);
+  }
 
   // Double attaque variante frénétique
   const isDoublAtk = variant.doubleAtk || false;
@@ -1624,6 +1641,17 @@ async function runAutoFight(
       break;
     }
 
+    // PNJ allié attaque
+    if (state.npcAlly && mHp > 0) {
+      const npcDmg = Math.floor(state.npcAlly.atk * (0.7 + Math.random() * 0.6));
+      mHp = Math.max(0, mHp - npcDmg);
+      const attackLine = state.npcAlly.dialogue_attack[
+        Math.floor(Math.random() * state.npcAlly.dialogue_attack.length)
+      ];
+      log.push(`Tour ${t} ${state.npcAlly.emoji} ${attackLine} **(${npcDmg} dégâts)**`);
+      if (mHp <= 0) { won = true; break; }
+    }
+
     // Attaque monstre
     let mdmg = 0,
       mAtkLabel = "";
@@ -1775,6 +1803,12 @@ async function runAutoFight(
         value: `Passé au niveau **${monsterLevel + 1}** — devient plus puissant pour tout le monde !`,
         inline: false,
       });
+    if (state.npcAlly) {
+      const endLine = state.npcAlly.dialogue_end_victory[
+        Math.floor(Math.random() * state.npcAlly.dialogue_end_victory.length)
+      ];
+      embed.addFields({ name: `${state.npcAlly.emoji} ${state.npcAlly.name}`, value: `*"${endLine}"*` });
+    }
     const autoWinSprite = getMonsterSprite(base.name);
     if (autoWinSprite) embed.setThumbnail(`attachment://${autoWinSprite.filename}`);
     state.phase = "replay";
@@ -2299,6 +2333,17 @@ async function handleCombatTurn(btn, state, msg, player) {
     combatLog.push(`Tour ${state.turn} — ☠️ **Résurrection monstre !**`);
   }
 
+  // ── PNJ allié attaque ─────────────────────────────────────────────────────
+  if (state.npcAlly && mHp > 0) {
+    const npcDmg = Math.floor(state.npcAlly.atk * (0.7 + Math.random() * 0.6));
+    mHp = Math.max(0, mHp - npcDmg);
+    if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = mHp;
+    const attackLine = state.npcAlly.dialogue_attack[
+      Math.floor(Math.random() * state.npcAlly.dialogue_attack.length)
+    ];
+    combatLog.push(`${state.npcAlly.emoji} ${attackLine} **(${npcDmg} dégâts)**`);
+  }
+
   // ── Check victoire multi-mob ───────────────────────────────────────────────
   if (mHp <= 0) {
     const deathResult = handleMobHpZero(mHp, state, combatLog, player.specialization === 'necro');
@@ -2512,6 +2557,12 @@ async function showVictory(
       name: `👹 ${base.name} évolue !`,
       value: `Passé au niveau **${monsterLevel + 1}** !`,
     });
+  if (state.npcAlly) {
+    const endLine = state.npcAlly.dialogue_end_victory[
+      Math.floor(Math.random() * state.npcAlly.dialogue_end_victory.length)
+    ];
+    e.addFields({ name: `${state.npcAlly.emoji} ${state.npcAlly.name}`, value: `*"${endLine}"*` });
+  }
   const victorySprite = getMonsterSprite(base.name);
   if (victorySprite) e.setThumbnail(`attachment://${victorySprite.filename}`);
   return safeEdit(msg, {

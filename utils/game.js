@@ -847,3 +847,70 @@ export function getSpriteAttachment(relativePath, filename) {
     thumbnailUrl: `attachment://${filename}`,
   };
 }
+
+// ─── PNJ ALLIÉ ────────────────────────────────────────────────────────────────
+export function pickNpcAlly(playerClass) {
+  const allies = {
+    warrior: {
+      name: 'Aldric',
+      emoji: '⚔️',
+      atk: 25,
+      dialogue_enter: [
+        "Tiens bon, je suis là.",
+        "Un monstre nommé ? Intéressant. Je m'en occupe.",
+        "Recule. Laisse-moi faire.",
+      ],
+      dialogue_attack: [
+        "Aldric frappe avec brutalité.",
+        "Aldric encaisse un coup et riposte.",
+        "Aldric rugit et attaque.",
+      ],
+      dialogue_end_victory: [
+        "Bien. Tu t'en sortiras.",
+        "La prochaine fois, tu n'auras plus besoin de moi.",
+        "Monte encore en niveau. Alors tu n'auras besoin de personne.",
+      ],
+    },
+    archer: {
+      name: 'Seïla',
+      emoji: '🏹',
+      atk: 22,
+      dialogue_enter: [
+        "Je t'observais. Tu allais mourir.",
+        "Je ne t'aide pas par bonté. C'est une dette.",
+        "Une flèche suffira peut-être.",
+      ],
+      dialogue_attack: [
+        "Seïla tire depuis l'ombre.",
+        "Une flèche siffle — précise.",
+        "Seïla vise un point faible.",
+      ],
+      dialogue_end_victory: [
+        "Tu dois t'entraîner davantage.",
+        "La dette est remboursée.",
+        "*(elle disparaît sans un mot)*",
+      ],
+    },
+    mage: {
+      name: 'Morvyn',
+      emoji: '🔮',
+      atk: 28,
+      dialogue_enter: [
+        "Les morts m'ont prévenu que tu aurais besoin d'aide.",
+        "Tu aurais dû fuir. Mais puisque tu es là...",
+        "Intéressant adversaire. Je vais l'étudier. En l'attaquant.",
+      ],
+      dialogue_attack: [
+        "Morvyn invoque une ombre qui frappe.",
+        "Un sort sombre jaillit du bâton de Morvyn.",
+        "Morvyn murmure et le monstre chancelle.",
+      ],
+      dialogue_end_victory: [
+        "Retiens bien cette leçon.",
+        "La prochaine fois, les morts ne me préviendront peut-être pas à temps.",
+        "*(il note quelque chose dans son grimoire et s'éloigne)*",
+      ],
+    },
+  };
+  return allies[playerClass] || allies.warrior;
+}

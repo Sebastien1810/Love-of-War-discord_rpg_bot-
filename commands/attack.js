@@ -44,6 +44,25 @@ export const data = new SlashCommandBuilder()
   .setName("attack")
   .setDescription("Partir à l'aventure dans une zone !");
 
+// ─── INTERACTION SAFETY HELPERS ──────────────────────────────────────────────
+async function safeEdit(msg, content) {
+  try {
+    return await msg.edit(content);
+  } catch (err) {
+    if (err.code !== 10008 && err.code !== 10062)
+      console.error('[Combat] msg.edit error:', err.code, err.message);
+  }
+}
+
+async function safeUpdate(btn, content) {
+  try {
+    return await btn.update(content);
+  } catch (err) {
+    if (err.code !== 10062)
+      console.error('[Combat] btn.update error:', err.code, err.message);
+  }
+}
+
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
 async function getPlayer(userId) {
   const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [
@@ -658,10 +677,13 @@ export async function execute(interaction) {
   }
   const { embed, rows } = zoneMenuEmbed(player);
   activePveUsers.add(userId);
-  const mainMsg = await interaction.editReply({
-    embeds: [embed],
-    components: rows,
-  });
+  let mainMsg;
+  try {
+    mainMsg = await interaction.editReply({ embeds: [embed], components: rows });
+  } catch {
+    activePveUsers.delete(userId);
+    return;
+  }
 
   let state = {
     phase: "zone",
@@ -761,14 +783,18 @@ export async function execute(interaction) {
   });
 
   collector.on("collect", async (btn) => {
-    await btn.deferUpdate();
+    try {
+      await btn.deferUpdate();
+    } catch {
+      return; // interaction expirée, ignorer ce clic
+    }
     const { phase } = state;
 
     if (phase === "zone" && btn.customId.startsWith("zone_")) {
       state.zoneKey = btn.customId.replace("zone_", "");
       state.phase = "mode";
       const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
-      await mainMsg.edit({ embeds: [mEmbed], components: [row] });
+      await safeEdit(mainMsg, { embeds: [mEmbed], components: [row] });
     } else if (
       phase === "mode" &&
       (btn.customId === "mode_auto" || btn.customId === "mode_interactive")
@@ -786,19 +812,25 @@ export async function execute(interaction) {
       if (btn.customId === "replay_change") {
         state.phase = "zone";
         const { embed: zEmbed, rows: zRows } = zoneMenuEmbed(player);
-        await mainMsg.edit({ embeds: [zEmbed], components: zRows });
+        await safeEdit(mainMsg, { embeds: [zEmbed], components: zRows });
       } else if (btn.customId.startsWith("replay_")) {
         state.zoneKey = btn.customId.replace("replay_", "");
         state.phase = "mode";
         const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
-        await mainMsg.edit({ embeds: [mEmbed], components: [row] });
+        await safeEdit(mainMsg, { embeds: [mEmbed], components: [row] });
       }
     }
   });
 
   collector.on("end", async (_, reason) => {
     activePveUsers.delete(userId);
-    if (reason === "time") await mainMsg.delete().catch(() => {});
+    if (reason === "time") {
+      safeEdit(mainMsg, {
+        content: '⏰ Menu expiré — utilise `/attack` pour rejouer.',
+        embeds: [],
+        components: [],
+      });
+    }
   });
 }
 
@@ -819,11 +851,7 @@ async function startCombat(state, msg, player, mode) {
     [state.zoneKey],
   );
   if (!monsters.length)
-    return msg.edit({
-      content: "❌ Aucun monstre trouvé.",
-      embeds: [],
-      components: [],
-    });
+    return safeEdit(msg, { content: "❌ Aucun monstre trouvé.", embeds: [], components: [] });
 
   const baseMonster = monsters[0];
   const isNamed = baseMonster.is_named || false;
@@ -983,7 +1011,7 @@ async function startCombat(state, msg, player, mode) {
       bntTurnStart: 0,
     });
     const initSprite = getMonsterSprite(state.monsterBase?.name);
-    await msg.edit({
+    await safeEdit(msg, {
       embeds: [buildCombatEmbed(state, initSprite?.filename)],
       components: buildCombatRow(state),
       ...(initSprite ? { files: [initSprite.file] } : {}),
@@ -1404,7 +1432,7 @@ async function runAutoFight(
       });
     const autoWinSprite = getMonsterSprite(base.name);
     if (autoWinSprite) embed.setThumbnail(`attachment://${autoWinSprite.filename}`);
-    return msg.edit({
+    return safeEdit(msg, {
       embeds: [embed],
       components: [replayRow(state.zoneKey)],
       ...(autoWinSprite ? { files: [autoWinSprite.file] } : {}),
@@ -1422,7 +1450,7 @@ async function runAutoFight(
       .addFields({ name: "😵", value: `Réveil à **${respawnHp}** HP.`, inline: true });
     const autoDefeatSprite = getMonsterSprite(base.name);
     if (autoDefeatSprite) autoDefeatEmbed.setThumbnail(`attachment://${autoDefeatSprite.filename}`);
-    return msg.edit({
+    return safeEdit(msg, {
       embeds: [autoDefeatEmbed],
       components: [replayRow(state.zoneKey)],
       ...(autoDefeatSprite ? { files: [autoDefeatSprite.file] } : {}),
@@ -1542,7 +1570,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       .setColor(0x2b2d31)
       .setTitle("⏱️ Limite de temps atteinte !")
       .setDescription("Le combat a duré 30 tours sans vainqueur. Tu restes sur le champ de bataille, épuisé...");
-    return btn.update({ embeds: [embed], components: [replayRow(state.zoneKey)] });
+    return safeUpdate(btn, { embeds: [embed], components: [replayRow(state.zoneKey)] });
   }
   const {
     weapon,
@@ -1697,7 +1725,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         [userId],
       );
       state.phase = "replay";
-      return msg.edit({
+      return safeEdit(msg, {
         embeds: [
           new EmbedBuilder()
             .setTitle("🏃 Fuite réussie")
@@ -1709,7 +1737,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     }
     combatLog.push(`Tour ${state.turn} — 🏃 Fuite échouée !`);
     state.combatLog = combatLog;
-    return msg.edit({
+    return safeEdit(msg, {
       embeds: [buildCombatEmbed(state)],
       components: buildCombatRow(state),
     });
@@ -2023,14 +2051,14 @@ async function handleCombatTurn(btn, state, msg, player) {
       .addFields({ name: "😵", value: `Réveil à **${respHp}** HP.`, inline: true });
     const iDefeatSprite = getMonsterSprite(base.name);
     if (iDefeatSprite) iDefeatEmbed.setThumbnail(`attachment://${iDefeatSprite.filename}`);
-    return msg.edit({
+    return safeEdit(msg, {
       embeds: [iDefeatEmbed],
       components: [replayRow(zoneKey)],
       ...(iDefeatSprite ? { files: [iDefeatSprite.file] } : {}),
     });
   }
   const turnSprite = getMonsterSprite(state.monsterBase?.name);
-  await msg.edit({
+  await safeEdit(msg, {
     embeds: [buildCombatEmbed(state, turnSprite?.filename)],
     components: buildCombatRow(state),
     ...(turnSprite ? { files: [turnSprite.file] } : {}),
@@ -2089,7 +2117,7 @@ async function showVictory(
     });
   const victorySprite = getMonsterSprite(base.name);
   if (victorySprite) e.setThumbnail(`attachment://${victorySprite.filename}`);
-  return msg.edit({
+  return safeEdit(msg, {
     embeds: [e],
     components: [replayRow(zoneKey)],
     ...(victorySprite ? { files: [victorySprite.file] } : {}),

@@ -348,6 +348,30 @@ function handleMobHpZero(mHp, state, combatLog, isNecro) {
   return { allDead: false, mHp: tgt?.hp ?? 0, mAtk: tgt?.atk, mDef: tgt?.def, monsterMaxHp: tgt?.maxHp };
 }
 
+// ─── checkMobDeath — marque un mob mort, absorbe l'âme, retarget, détecte victoire ──
+function checkMobDeath(mob, state, combatLog, isNecro = false) {
+  if (!mob || mob.hp > 0 || !mob.alive) return false;
+  mob.hp = 0;
+  mob.alive = false;
+  if (combatLog) combatLog.push(`💀 **${mob.name}** est vaincu !`);
+  if (isNecro && !mob.soulAbsorbed) {
+    mob.soulAbsorbed = true;
+    state.necSouls = Math.min(10, (state.necSouls || 0) + 1);
+    if (combatLog) combatLog.push(`💀 Âme absorbée [${state.necSouls}/10 — +${state.necSouls * 5}% ATK]`);
+  }
+  if (state.monsters) {
+    if (!state.monsters[state.targetIndex]?.alive) {
+      const next = state.monsters.find(m => m.alive);
+      if (next) {
+        state.targetIndex = next.id;
+        if (combatLog) combatLog.push(`🎯 Nouvelle cible : **${next.name}**`);
+      }
+    }
+    if (!state.monsters.some(m => m.alive)) state.combatOver = true;
+  }
+  return true;
+}
+
 async function processVictoryMulti(state, player, userId) {
   const { weapon, armor, accessory } = state;
   let totalXp = 0, totalGold = 0;
@@ -818,7 +842,13 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
           totalAoe += aoeEach;
           for (const mob of aliveMobs) {
             mob.hp = Math.max(0, mob.hp - aoeEach);
-            if (mob.hp <= 0 && mob.alive) { mob.alive = false; mob.soulAbsorbed = false; }
+            if (mob.hp <= 0 && mob.alive) {
+              mob.alive = false;
+              if (!mob.soulAbsorbed) {
+                mob.soulAbsorbed = true;
+                state.necSouls = Math.min(10, (state.necSouls || 0) + 1);
+              }
+            }
           }
         }
         state.necUndeads = [];
@@ -1373,6 +1403,7 @@ async function startCombat(state, msg, player, mode) {
       resistanceStacks: 0,
       maxResistanceStacks: 5,
       processing: false,
+      combatOver: false,
     });
     if (generatedMobs.length > 1) {
       state.combatLog.push(`⚠️ ${generatedMobs.length} ennemis apparaissent !`);
@@ -1625,9 +1656,9 @@ async function runAutoFight(
       itemPoisonApplied = true;
     }
     // Élémentaliste brûlure (ele_3)
-    if (eleBurnTurns > 0) { mHp -= Math.floor(eleBurnDmg * (1 - effectResist)); eleBurnTurns--; }
+    if (eleBurnTurns > 0) { mHp -= Math.floor(eleBurnDmg * (1 - effectResist)); eleBurnTurns--; if (mHp <= 0) { won = true; break; } }
     // Barde discorde (brd_5)
-    if (brdSelfDmgTurns > 0) { mHp -= Math.floor(mAtk * 0.15); brdSelfDmgTurns--; }
+    if (brdSelfDmgTurns > 0) { mHp -= Math.floor(mAtk * 0.15); brdSelfDmgTurns--; if (mHp <= 0) { won = true; break; } }
     // Effets réduits si Mystique
     const pDmgEff = Math.floor(pdmg * (1 - effectResist));
     // Trait counter : riposte si dégâts > 30
@@ -1639,10 +1670,12 @@ async function runAutoFight(
     if (poisonTurns > 0) {
       mHp -= Math.floor(poisonDmg * (1 - effectResist));
       poisonTurns--;
+      if (mHp <= 0) { won = true; break; }
     }
     if (burnTurns > 0) {
       mHp -= Math.floor(burnDmg * (1 - effectResist));
       burnTurns--;
+      if (mHp <= 0) { won = true; break; }
     }
     mHp -= pDmgEff;
 
@@ -2119,13 +2152,22 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (tgtMob && tgtMob.alive) {
         tgtMob.hp = Math.max(0, tgtMob.hp - udmg);
         mHp = tgtMob.hp;
-        if (tgtMob.hp <= 0) { tgtMob.alive = false; }
+        if (tgtMob.hp <= 0) checkMobDeath(tgtMob, state, combatLog, true);
       } else { mHp = Math.max(0, mHp - udmg); }
       combatLog.push(`💀 **${u.role === 'skeleton' ? 'Squelette' : u.role === 'dead_archer' ? 'Archer' : u.role === 'black_knight' ? 'Chevalier Noir' : u.role === 'minor_lich' ? 'Liche' : 'Seigneur'}** — **${udmg}** dmg`);
       // Mort des invocations si HP ≤ 0
       if (u.hp !== undefined && u.hp <= 0) deadUndeads.push(u);
     }
     if (deadUndeads.length) state.necUndeads = state.necUndeads.filter(u => !deadUndeads.includes(u));
+    // Sync mHp depuis la cible actuelle après retarget éventuel
+    const necTgt = state.monsters?.[state.targetIndex];
+    if (necTgt) { mHp = necTgt.hp; mAtk = necTgt.atk; mDef = necTgt.def; monsterMaxHp = necTgt.maxHp; }
+    if (state.combatOver) {
+      state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
+      const outcome = await processVictoryMulti(state, player, userId);
+      state.processing = false;
+      return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
+    }
   }
   // ── Rôdeur : loup attaque chaque tour ────────────────────────────────────
   if (state.wolfActive) {
@@ -2485,6 +2527,13 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (pHp <= 0) break;
     }
     mAtkLabel = mAtkLabel.replace(/\| $/, '');
+    // Safety sweep : tout mob à 0 HP et alive=true (ass_2 counter, etc.) → mort propre
+    if (state.monsters) {
+      const isNecroSweep = player.specialization === 'necro';
+      for (const mob of state.monsters) {
+        if (mob.hp <= 0 && mob.alive) checkMobDeath(mob, state, combatLog, isNecroSweep);
+      }
+    }
   }
 
   combatLog.push(`Tour ${state.turn} — ${turnDesc}Vous **${pdmg}** | ${mAtkLabel}`);
@@ -2508,6 +2557,20 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (iDefeatSprite) iDefeatEmbed.setThumbnail(`attachment://${iDefeatSprite.filename}`);
     state.processing = false;
     return safeEdit(msg, { embeds: [iDefeatEmbed], components: [replayRow(zoneKey)], ...(iDefeatSprite ? { files: [iDefeatSprite.file] } : {}) });
+  }
+
+  // ── Victoire détectée par checkMobDeath (ass_2 counter, sweep, etc.) ──────────
+  if (state.combatOver) {
+    state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
+    if (state.monsters) {
+      const outcome = await processVictoryMulti(state, player, userId);
+      state.processing = false;
+      return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
+    }
+    const outcome = await processVictory(player, base, variant, zoneKey, userId, maxHp, isNamedMonster,
+      { goldMult: state.bntGoldBonus||1, xpMult: state.bntXpBonus||1, extraLoot: state.bntExtraLoot||0, regenBonus: getStatBonus(weapon, armor, 'regen', accessory), goldStolen: state.goldStolen||0 }, pHp);
+    state.processing = false;
+    return showVictory(msg, state, outcome, player, base, pHp, maxHp, combatLog, zoneKey);
   }
 
   // ── Aussi vérifier victoire après attaque des mobs (poison/brûlure sur eux) ──

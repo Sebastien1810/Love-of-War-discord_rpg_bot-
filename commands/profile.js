@@ -99,10 +99,13 @@ export async function execute(interaction) {
   function itemStr(item) {
     if (!item) return "*Aucun*";
     const r = RARITY[item.rarity];
+    const totalAtk = (item.atk_bonus || 0) + (item.rolled_atk || 0);
+    const totalDef = (item.def_bonus || 0) + (item.rolled_def || 0);
+    const totalHp  = (item.hp_bonus  || 0) + (item.rolled_hp  || 0);
     const stats = [
-      item.rolled_atk > 0 ? `⚔️+${item.rolled_atk}` : null,
-      item.rolled_def > 0 ? `🛡️+${item.rolled_def}` : null,
-      item.rolled_hp > 0 ? `❤️+${item.rolled_hp}` : null,
+      totalAtk > 0 ? `⚔️+${totalAtk}` : null,
+      totalDef > 0 ? `🛡️+${totalDef}` : null,
+      totalHp  > 0 ? `❤️+${totalHp}`  : null,
     ].filter(Boolean).join(" ");
     const fx = formatItemEffects(item);
     return `${r.emoji} **${item.name}**\n${stats || "—"}${fx ? "\n" + fx : ""}`;

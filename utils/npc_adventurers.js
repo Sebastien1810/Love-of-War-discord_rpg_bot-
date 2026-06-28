@@ -371,12 +371,7 @@ export async function farmCycle(npcId) {
 async function fetchNpcItem(itemId) {
   if (!itemId) return null;
   const { rows } = await pool.query(
-    `SELECT *,
-       atk_bonus    AS rolled_atk,
-       def_bonus    AS rolled_def,
-       hp_bonus     AS rolled_hp,
-       effect_1_val AS rolled_effect_val
-     FROM items WHERE id=$1`,
+    'SELECT *, effect_1_val AS rolled_effect_val FROM items WHERE id=$1',
     [itemId],
   );
   return rows[0] || null;

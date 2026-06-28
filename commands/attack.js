@@ -850,8 +850,10 @@ function getMonsterSprite(monsterName) {
 
 // ─── START COMBAT ─────────────────────────────────────────────────────────────
 async function startCombat(state, msg, player, mode) {
+  console.log(`[COMBAT] startCombat mode=${mode} player=${player.username} class=${player.class} zone=${state.zoneKey}`);
   const userId = player.user_id;
   const { weapon, armor, accessory } = await getEquipped(player);
+  console.log(`[COMBAT] équipement OK weapon=${weapon?.name||'aucun'} armor=${armor?.name||'aucun'}`);
   const { rows: monsters } = await pool.query(
     "SELECT * FROM monsters WHERE zone_key=$1 ORDER BY RANDOM() LIMIT 1",
     [state.zoneKey],
@@ -899,6 +901,8 @@ async function startCombat(state, msg, player, mode) {
   const cls = CLASSES[player.class];
   const skillSpecs = player.skill_specs || {};
   const availSkills = getPlayerSkills(player.class, player.level, skillSpecs, player.specialization);
+
+  console.log(`[COMBAT] monstre=${base.name} cls=${cls ? player.class : 'UNDEFINED!'} availSkills=${availSkills.length} maxHp=${maxHp} baseAtk=${baseAtk}`);
 
   const fullVariantLabel = variantLabel + namedLabel;
 
@@ -1016,12 +1020,14 @@ async function startCombat(state, msg, player, mode) {
       bntKillCount: 0,
       bntTurnStart: 0,
     });
+    console.log(`[COMBAT] mode interactif — buildCombatEmbed cls=${state.cls?.name} monster=${state.monster?.name}`);
     const initSprite = getMonsterSprite(state.monsterBase?.name);
     await safeEdit(msg, {
       embeds: [buildCombatEmbed(state, initSprite?.filename)],
       components: buildCombatRow(state),
       ...(initSprite ? { files: [initSprite.file] } : {}),
     });
+    console.log('[COMBAT] mode interactif — embed envoyé OK');
   }
 }
 
@@ -1048,6 +1054,7 @@ async function runAutoFight(
   extraSkills,
   extraTraits,
 ) {
+  console.log(`[AUTO] runAutoFight démarré vs ${base.name} HP=${mStats.hp} playerHP=${player.hp}`);
   const userId = player.user_id;
   let mHp = mStats.hp,
     pHp = player.hp,

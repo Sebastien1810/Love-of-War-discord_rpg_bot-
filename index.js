@@ -9,6 +9,13 @@ import { farmCycle } from './utils/npc_adventurers.js';
 
 dotenv.config();
 
+process.on('unhandledRejection', (reason) => {
+  console.error('[UNHANDLED REJECTION]', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[UNCAUGHT EXCEPTION]', err);
+});
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const client = new Client({

@@ -4,6 +4,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ComponentType,
+  StringSelectMenuBuilder,
 } from 'discord.js';
 import { pool } from './database.js';
 import { activePvpUsers } from './pvp.js';
@@ -232,10 +233,10 @@ async function endGroupCombat(combatMsg, state, group) {
   }
 }
 
-// ─── MAIN ENTRY POINT ─────────────────────────────────────────────────────────
-export async function launchGroupCombat(interaction, group, members) {
-  const groupId = group.id;
+// ─── ZONE & COMBAT LAUNCH ─────────────────────────────────────────────────────
+const ZONE_MIN_LEVEL = { forest: 1, ruins: 4, mines: 7, castle: 10, dragon: 15, abyss: 20, void: 30 };
 
+export async function launchGroupCombat(interaction, group, members) {
   // Vérifie disponibilité de tous les membres
   for (const m of members) {
     if (activeCombatUsers.has(m.user_id)) {
@@ -250,16 +251,72 @@ export async function launchGroupCombat(interaction, group, members) {
     }
   }
 
-  // Fetch full player data for each member (members from /attack may only have user_id+username)
+  // Fetch full player data for each member
   const playerCache = {};
   for (const m of members) {
     const { rows: pRows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [m.user_id]);
     if (pRows[0]) playerCache[m.user_id] = pRows[0];
   }
 
-  // Determine zone d'après le niveau moyen du groupe
-  const avgLevel = Object.values(playerCache).reduce((s, p) => s + parseInt(p.level), 0) / members.length;
-  const zone = zoneFromLevel(avgLevel);
+  // Bloque les membres dès maintenant (libérés si annulation/timeout)
+  for (const m of members) activeCombatUsers.add(m.user_id);
+
+  // Sélecteur de zone (identique au solo)
+  const zoneRow = new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(`grp_zone_${interaction.user.id}`)
+      .setPlaceholder('Choisir une zone...')
+      .addOptions([
+        { label: '🌲 Forêt',             description: 'Niveau 1+',  value: 'forest' },
+        { label: '🏚️ Ruines Maudites',   description: 'Niveau 4+',  value: 'ruins'  },
+        { label: '⛏️ Mines Sombres',     description: 'Niveau 7+',  value: 'mines'  },
+        { label: '🏰 Château Maudit',    description: 'Niveau 10+', value: 'castle' },
+        { label: '🐉 Repaire du Dragon', description: 'Niveau 15+', value: 'dragon' },
+        { label: '🌑 Abysses',           description: 'Niveau 20+', value: 'abyss'  },
+        { label: '⬛ Le Vide',           description: 'Niveau 30+', value: 'void'   },
+      ])
+  );
+
+  const selMsg = await interaction.editReply({
+    content: `⚔️ **Combat de groupe** — ${members.length} membre(s)\nChoisis la zone d'aventure :`,
+    components: [zoneRow],
+  });
+
+  const zoneCollector = selMsg.createMessageComponentCollector({
+    filter: i => i.user.id === interaction.user.id,
+    time: 30000,
+    max: 1,
+  });
+
+  zoneCollector.on('collect', async i => {
+    await i.deferUpdate();
+    const zone = i.values[0];
+    const avgLevel = Object.values(playerCache).reduce((s, p) => s + parseInt(p.level), 0) / members.length;
+
+    if (avgLevel < ZONE_MIN_LEVEL[zone]) {
+      for (const m of members) activeCombatUsers.delete(m.user_id);
+      return interaction.editReply({
+        content: `❌ Niveau moyen du groupe trop bas pour cette zone (requis : Niv.**${ZONE_MIN_LEVEL[zone]}**).`,
+        components: [],
+      }).catch(() => {});
+    }
+
+    await startGroupFight(interaction, group, members, playerCache, zone);
+  });
+
+  zoneCollector.on('end', async (_, reason) => {
+    if (reason === 'time') {
+      for (const m of members) activeCombatUsers.delete(m.user_id);
+      await interaction.editReply({
+        content: '⏰ Sélection de zone expirée — combat annulé.',
+        components: [],
+      }).catch(() => {});
+    }
+  });
+}
+
+async function startGroupFight(interaction, group, members, playerCache, zone) {
+  const groupId = group.id;
 
   // Génère les mobs (plus nombreux en groupe)
   const baseMobCount = rollMobCount(zone);
@@ -271,7 +328,8 @@ export async function launchGroupCombat(interaction, group, members) {
   );
 
   if (!monsterRows.length) {
-    return interaction.editReply({ content: '❌ Aucun monstre trouvé pour cette zone.' }).catch(() => {});
+    for (const m of members) activeCombatUsers.delete(m.user_id);
+    return interaction.editReply({ content: '❌ Aucun monstre trouvé pour cette zone.', components: [] }).catch(() => {});
   }
 
   const hpScale = 1 + members.length * 0.35;

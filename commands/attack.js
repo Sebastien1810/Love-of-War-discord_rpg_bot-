@@ -529,6 +529,7 @@ function computeSkillDamage(
       ignoreDef: pow.ignoreDef ?? 60,
       isCrit: true,
       critMult: pow.critMult,
+      bypassCritCap: true,
     });
   if (skillId === "a5")
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.atkMult);

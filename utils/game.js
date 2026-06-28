@@ -494,7 +494,7 @@ export function skillPower(skillId, level) {
     a1: { critMult: Math.min(1.8 + t * 0.2, 2.0) },
     a2: { poisonDmg: Math.floor(8 + t * 12) },
     a3: { hits: level >= 15 ? 3 : 2 },
-    a4: { critMult: 2.5, ignoreDef: 60 },
+    a4: { critMult: 3.0, ignoreDef: 60 },
     a5: { atkMult: 1.5 },
     a6: { hits: 10 },
     a_ult: { hits: 20, atkMult: 1.2 },
@@ -586,13 +586,13 @@ export function skillPower(skillId, level) {
 const MAX_CRIT_MULT = 2.5;
 
 export function calcDamage(atk, def, options = {}) {
-  const { ignoreDef = 0, isCrit = false, critMult = 1.5, targetCritReduction = 0 } = options;
+  const { ignoreDef = 0, isCrit = false, critMult = 1.5, targetCritReduction = 0, bypassCritCap = false } = options;
   const effectiveDef = Math.floor(def * (1 - Math.min(ignoreDef, 100) / 100));
   const base = Math.max(1, atk - Math.floor(effectiveDef / 2));
   const roll = base + Math.floor(Math.random() * Math.ceil(base * 0.3));
   if (isCrit) {
-    const cappedMult = Math.min(critMult, MAX_CRIT_MULT);
-    let dmg = Math.floor(roll * cappedMult);
+    const effectiveMult = bypassCritCap ? critMult : Math.min(critMult, MAX_CRIT_MULT);
+    let dmg = Math.floor(roll * effectiveMult);
     if (targetCritReduction > 0) {
       dmg = Math.floor(dmg * (1 - Math.min(targetCritReduction / 100, 0.6)));
     }

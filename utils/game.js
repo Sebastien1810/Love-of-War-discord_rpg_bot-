@@ -132,14 +132,14 @@ export const SPEC_SKILLS = {
   ],
   // ── MAGE : NÉCROMANCIEN ───────────────────────────────────────────────────
   necro: [
-    { id: "nec_1", name: "Invoquer Squelette",      emoji: "💀", unlockLevel: 10, cooldownTurns: 3,  desc: "Invoque 1 squelette (20% ATK/tour). Max 3." },
-    { id: "nec_2", name: "Pacte de Sang",           emoji: "🩸", unlockLevel: 15, cooldownTurns: 4,  desc: "Sacrifie 10% HP → invoque 2 squelettes instantanément." },
-    { id: "nec_3", name: "Armure d'Os",             emoji: "🦴", unlockLevel: 20, cooldownTurns: 5,  desc: "Les squelettes absorbent la prochaine attaque à votre place." },
-    { id: "nec_4", name: "Légion des Damnés",       emoji: "👥", unlockLevel: 25, cooldownTurns: 4,  desc: "Tous les squelettes actifs attaquent en même temps." },
-    { id: "nec_5", name: "Résurrection Obscure",    emoji: "☀️", unlockLevel: 35, cooldownTurns: 5,  desc: "Relève 1 squelette détruit avec +50% ATK." },
-    { id: "nec_6", name: "Seigneur des Morts",      emoji: "👑", unlockLevel: 50, cooldownTurns: 5,  desc: "Augmente le max de squelettes à 4 + bonus ATK +30% à l'armée." },
-    { id: "nec_7", name: "Apocalypse Squelettique", emoji: "💣", unlockLevel: 80, cooldownTurns: 6,  desc: "Sacrifice l'armée entière → dégâts × nombre de squelettes." },
-    { id: "nec_ult", name: "Liche",                 emoji: "☠️", unlockLevel: 100, cooldownTurns: 99, desc: "Immunité 1 tour + l'armée de squelettes régénère chaque tour. 1×/combat." },
+    { id: "nec_1",   name: "Invoquer Squelette",          emoji: "🦴", unlockLevel: 10,  cooldownTurns: 3,  desc: "Invoque un Squelette Tank (20% ATK). Il absorbe le prochain coup à ta place." },
+    { id: "nec_2",   name: "Invoquer Archer Mort",         emoji: "🏹", unlockLevel: 15,  cooldownTurns: 3,  desc: "Invoque un Archer Mort (25% ATK). Attaque chaque tour en ignorant 30% DEF ennemie." },
+    { id: "nec_3",   name: "Invoquer Chevalier Noir",      emoji: "⚫", unlockLevel: 20,  cooldownTurns: 4,  desc: "Invoque un Chevalier Noir (35% ATK). Attaque ET absorbe 20% des dégâts reçus." },
+    { id: "nec_4",   name: "Pacte de Sang",                emoji: "💉", unlockLevel: 25,  cooldownTurns: 5,  desc: "Sacrifie toutes les invocations. Chaque invocation inflige 150% ATK à tous les ennemis." },
+    { id: "nec_5",   name: "Invoquer Liche Mineure",       emoji: "💀", unlockLevel: 35,  cooldownTurns: 4,  desc: "Invoque une Liche Mineure (30% ATK). Réduit ATK et DEF du mob de 15% par tour." },
+    { id: "nec_6",   name: "Commandement des Morts",       emoji: "⚔️", unlockLevel: 50,  cooldownTurns: 4,  desc: "Toutes les invocations attaquent simultanément et gagnent +30% ATK permanent." },
+    { id: "nec_7",   name: "Invoquer Seigneur des Morts",  emoji: "👑", unlockLevel: 80,  cooldownTurns: 6,  desc: "Invoque le Seigneur des Morts (60% stats du mob actuel). L'invocation la plus puissante." },
+    { id: "nec_ult", name: "Roi des Morts",                emoji: "☠️", unlockLevel: 100, cooldownTurns: 99, desc: "ULTIME — Invoque 1 de chaque créature. Si déjà invoquées, remplace par versions +50%. 1×/combat." },
   ],
   // ── MAGE : ÉLÉMENTALISTE ──────────────────────────────────────────────────
   elementalist: [
@@ -329,6 +329,28 @@ export const ZONES = {
   void:   { name: "Le Néant Éternel",   emoji: "🌑", minLevel: 30, lootRarities: ["legendary", "legendary"] },
 };
 
+// ─── MULTI-MOBS ───────────────────────────────────────────────────────────────
+export const MULTI_MOB_CHANCES = {
+  forest: { 1: 0.75, 2: 0.20, 3: 0.05 },
+  ruins:  { 1: 0.65, 2: 0.25, 3: 0.10 },
+  mines:  { 1: 0.55, 2: 0.30, 3: 0.15 },
+  castle: { 1: 0.45, 2: 0.35, 3: 0.20 },
+  dragon: { 1: 0.40, 2: 0.35, 3: 0.25 },
+  abyss:  { 1: 0.30, 2: 0.40, 3: 0.30 },
+  void:   { 1: 0.20, 2: 0.40, 3: 0.40 },
+};
+
+export function rollMobCount(zone) {
+  const chances = MULTI_MOB_CHANCES[zone] || { 1: 1.0 };
+  const roll = Math.random();
+  let cumulative = 0;
+  for (const [count, chance] of Object.entries(chances)) {
+    cumulative += chance;
+    if (roll < cumulative) return parseInt(count);
+  }
+  return 1;
+}
+
 export const LEGENDARY_DROP_CHANCE = {
   forest: 0, ruins: 0, mines: 0.01, castle: 0.03, dragon: 0.06, abyss: 0.1, void: 0.2,
 };
@@ -504,14 +526,14 @@ export function skillPower(skillId, level) {
     dk_7: { hits: 5, lifestealPct: 25 },
     dk_ult: { threshold: 0.45, drainPct: 0.75 },
     // ── NÉCROMANCIEN ───────────────────────────────────────────────────────
-    nec_1: { skelAtk: 0.20 },
-    nec_2: { skelAtk: 0.20, count: 2, selfDmgPct: 10 },
-    nec_3: {},
-    nec_4: {},
-    nec_5: { bonusAtkPct: 50 },
-    nec_6: { bonusAtkPct: 30 },
-    nec_7: {},
-    nec_ult: {},
+    nec_1: { summonType: 'skeleton',     atkPct: 0.20 },
+    nec_2: { summonType: 'dead_archer',  atkPct: 0.25 },
+    nec_3: { summonType: 'black_knight', atkPct: 0.35 },
+    nec_4: { sacrificeMult: 1.5 },
+    nec_5: { summonType: 'minor_lich',   atkPct: 0.30, debuffPct: 0.15 },
+    nec_6: { atkBuffPct: 0.30 },
+    nec_7: { mobAtkPct: 0.60, mobHpPct: 0.60 },
+    nec_ult: { ultMult: 1.5 },
     // ── ÉLÉMENTALISTE ──────────────────────────────────────────────────────
     ele_1: { mult: 1.0 },
     ele_2: { minHits: 2, maxHits: 4, atkMult: 0.6 },

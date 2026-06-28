@@ -8,7 +8,7 @@ import {
 } from 'discord.js';
 import { pool } from '../utils/database.js';
 import { hpBar } from '../utils/game.js';
-import { launchGroupCombat } from '../utils/group_combat.js';
+import { activeCombatUsers } from './attack.js';
 import crypto from 'crypto';
 
 function generateInviteCode() {
@@ -146,7 +146,9 @@ export async function execute(interaction) {
       return interaction.editReply({ content: '❌ Tu n\'es pas dans un groupe !' });
     }
     if (currentGroup.status === 'in_combat' || currentGroup.status === 'in_dungeon') {
-      return interaction.editReply({ content: '❌ Impossible de quitter pendant un combat !' });
+      await pool.query('DELETE FROM group_members WHERE user_id = $1', [userId]);
+      activeCombatUsers.delete(userId);
+      return interaction.editReply({ content: '✅ Tu as quitté le groupe. Tu combattras seul désormais.' });
     }
 
     await pool.query('DELETE FROM group_members WHERE user_id = $1', [userId]);
@@ -231,17 +233,12 @@ export async function execute(interaction) {
         `📊 Statut : **${currentGroup.status}**\n\n` +
         memberDesc
       )
-      .setFooter({ text: 'Seul le leader peut lancer le combat ou dissoudre le groupe.' });
+      .setFooter({ text: 'Utilisez /attack pour lancer un combat de groupe automatiquement.' });
 
     const isLeader = currentGroup.leader_id === userId;
     const inBattle = currentGroup.status === 'in_combat' || currentGroup.status === 'in_dungeon';
 
     const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`grp_combat_${userId}`)
-        .setLabel('⚔️ Combat de groupe')
-        .setStyle(ButtonStyle.Primary)
-        .setDisabled(inBattle || members.length < 2),
       new ButtonBuilder()
         .setCustomId(`grp_disband_${userId}`)
         .setLabel('💀 Dissoudre')
@@ -259,33 +256,6 @@ export async function execute(interaction) {
 
     collector.on('collect', async btn => {
       await btn.deferUpdate();
-
-      if (btn.customId.startsWith('grp_combat_')) {
-        if (currentGroup.leader_id !== userId) {
-          return;
-        }
-        collector.stop('action');
-
-        // Re-fetch members depuis DB avec les stats fraîches
-        const { rows: freshMembers } = await pool.query(
-          `SELECT gm.user_id, gm.username, p.level, p.class, p.specialization, p.hp, p.max_hp,
-                  p.atk, p.def, p.equipped_weapon, p.equipped_armor, p.equipped_accessory,
-                  p.skill_specs, p.specialization
-           FROM group_members gm
-           JOIN players p ON p.user_id = gm.user_id
-           WHERE gm.group_id = $1
-           ORDER BY gm.joined_at`,
-          [currentGroup.id]
-        );
-
-        await interaction.editReply({
-          content: '⚔️ **Combat de groupe lancé !** Regarde le canal principal.',
-          embeds: [],
-          components: [],
-        });
-
-        await launchGroupCombat(interaction, currentGroup, freshMembers);
-      }
 
       if (btn.customId.startsWith('grp_disband_')) {
         if (currentGroup.leader_id !== userId) return;

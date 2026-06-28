@@ -239,19 +239,26 @@ export async function launchGroupCombat(interaction, group, members) {
   // Vérifie disponibilité de tous les membres
   for (const m of members) {
     if (activeCombatUsers.has(m.user_id)) {
-      return interaction.channel.send({
-        content: `❌ **${m.username}** est déjà en combat solo ! Attendez qu'il termine.`
-      });
+      return interaction.editReply({
+        content: `❌ **${m.username}** est déjà en combat ! Attendez qu'il termine.`
+      }).catch(() => {});
     }
     if (activePvpUsers.has(m.user_id)) {
-      return interaction.channel.send({
+      return interaction.editReply({
         content: `❌ **${m.username}** est en duel PVP ! Attendez qu'il termine.`
-      });
+      }).catch(() => {});
     }
   }
 
+  // Fetch full player data for each member (members from /attack may only have user_id+username)
+  const playerCache = {};
+  for (const m of members) {
+    const { rows: pRows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [m.user_id]);
+    if (pRows[0]) playerCache[m.user_id] = pRows[0];
+  }
+
   // Determine zone d'après le niveau moyen du groupe
-  const avgLevel = members.reduce((s, m) => s + parseInt(m.level), 0) / members.length;
+  const avgLevel = Object.values(playerCache).reduce((s, p) => s + parseInt(p.level), 0) / members.length;
   const zone = zoneFromLevel(avgLevel);
 
   // Génère les mobs (plus nombreux en groupe)
@@ -264,7 +271,7 @@ export async function launchGroupCombat(interaction, group, members) {
   );
 
   if (!monsterRows.length) {
-    return interaction.channel.send({ content: '❌ Aucun monstre trouvé pour cette zone.' });
+    return interaction.editReply({ content: '❌ Aucun monstre trouvé pour cette zone.' }).catch(() => {});
   }
 
   const hpScale = 1 + members.length * 0.35;
@@ -289,16 +296,18 @@ export async function launchGroupCombat(interaction, group, members) {
   // Calcule les stats de chaque membre avec équipement
   const memberStates = [];
   for (const m of members) {
-    const { weapon, armor, accessory } = await fetchEquipped(m);
-    const stats = computeStats(m, weapon, armor, accessory);
-    const hp = Math.min(parseInt(m.hp), stats.maxHp);
+    const player = playerCache[m.user_id];
+    if (!player) continue;
+    const { weapon, armor, accessory } = await fetchEquipped(player);
+    const stats = computeStats(player, weapon, armor, accessory);
+    const hp = Math.min(parseInt(player.hp), stats.maxHp);
     memberStates.push({
-      user_id:       m.user_id,
-      username:      m.username,
-      class:         m.class,
-      level:         parseInt(m.level),
-      specialization: m.specialization || null,
-      skill_specs:   m.skill_specs || {},
+      user_id:        player.user_id,
+      username:       m.username || player.username,
+      class:          player.class,
+      level:          parseInt(player.level),
+      specialization: player.specialization || null,
+      skill_specs:    player.skill_specs || {},
       hp,
       maxHp: stats.maxHp,
       atk:   stats.atk,
@@ -334,7 +343,7 @@ export async function launchGroupCombat(interaction, group, members) {
   const currentMember = state.members[state.currentTurnIndex];
   const rows = buildGroupRow(state, currentMember);
 
-  const combatMsg = await interaction.channel.send({ embeds: [embed], components: rows });
+  const combatMsg = await interaction.editReply({ embeds: [embed], components: rows });
 
   // Collector sur le message public (accepte tout membre du groupe)
   const memberIds = new Set(memberStates.map(m => m.user_id));

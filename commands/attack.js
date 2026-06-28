@@ -37,6 +37,7 @@ import {
   xpPenaltyMult,
   rollMobCount,
 } from "../utils/game.js";
+import { launchGroupCombat } from '../utils/group_combat.js';
 
 // ─── ANTI-DOUBLE-COMBAT ────────────────────────────────────────────────────────
 const pendingCombatUsers = new Set(); // sélection zone/mode/replay (peut être annulé)
@@ -923,6 +924,20 @@ export async function execute(interaction) {
   if (pendingCombatUsers.has(userId)) {
     pendingCollectors.get(userId)?.stop('superseded');
     pendingCombatUsers.delete(userId);
+  }
+
+  // Vérifie si le joueur est dans un groupe → combat de groupe automatique
+  const { rows: grpRows } = await pool.query(
+    `SELECT g.id, g.leader_id, g.invite_code, g.status,
+      json_agg(json_build_object('user_id', gm.user_id, 'username', gm.username)) as members
+     FROM groups g
+     JOIN group_members gm ON g.id = gm.group_id
+     WHERE gm.user_id = $1
+     GROUP BY g.id`,
+    [userId]
+  );
+  if (grpRows.length > 0) {
+    return await launchGroupCombat(interaction, grpRows[0], grpRows[0].members);
   }
 
   if ((Date.now() - new Date(player.last_attack_reset)) / 3600000 >= 1) {

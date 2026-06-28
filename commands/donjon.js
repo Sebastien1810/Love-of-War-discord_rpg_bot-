@@ -231,6 +231,273 @@ async function completeDungeon(msg, state, player, config, zone) {
   await msg.edit({ embeds: [embed], components: [] }).catch(() => {});
 }
 
+// ─── DONJON DE GROUPE ─────────────────────────────────────────────────────────
+async function runGroupDungeon(interaction, config, zone, group, members) {
+  // Vérifie disponibilité de tous les membres
+  for (const m of members) {
+    if (activeCombatUsers.has(m.user_id)) {
+      return interaction.editReply({ content: `❌ **${m.username}** est déjà en combat ! Attendez qu'il termine.` });
+    }
+    if (activePvpUsers.has(m.user_id)) {
+      return interaction.editReply({ content: `❌ **${m.username}** est en duel PVP ! Attendez qu'il termine.` });
+    }
+  }
+
+  // Fetch données complètes de chaque membre
+  const playerDataMap = {};
+  for (const m of members) {
+    const { rows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [m.user_id]);
+    if (rows[0]) playerDataMap[m.user_id] = rows[0];
+  }
+
+  // Construit les états membres
+  const memberStates = {};
+  for (const m of members) {
+    const p = playerDataMap[m.user_id];
+    if (!p) continue;
+    const { weapon, armor, accessory } = await fetchEquipped(p);
+    const stats = computeStats(p, weapon, armor, accessory);
+    memberStates[m.user_id] = {
+      hp:       Math.min(parseInt(p.hp), stats.maxHp),
+      maxHp:    stats.maxHp,
+      stats,
+      alive:    true,
+      username: m.username,
+      user_id:  m.user_id,
+    };
+  }
+
+  if (!Object.keys(memberStates).length) {
+    return interaction.editReply({ content: '❌ Aucun membre disponible.' });
+  }
+
+  // Bloque tous les membres
+  for (const m of members) activeCombatUsers.add(m.user_id);
+  await pool.query('UPDATE groups SET status = $1 WHERE id = $2', ['in_dungeon', group.id]);
+
+  await interaction.editReply({ content: `🏰 **Donjon de groupe lancé !** — ${config.name}` });
+  const msg = await interaction.channel.send({ content: `🏚️ **${config.name}** — En préparation…`, components: [] });
+
+  let currentRoom = 1;
+  let currentMemberIndex = 0;
+  const skillCooldowns = {}; // `${userId}_${skillId}` → tours restants
+
+  function getAliveMids() {
+    return Object.keys(memberStates).filter(id => memberStates[id].alive);
+  }
+
+  async function buildGroupDisplay(monster, isBoss) {
+    const roomLabel = isBoss ? '👑 BOSS' : `Salle ${currentRoom}/${config.rooms}`;
+    const aliveMids = getAliveMids();
+    const currentId = aliveMids.length > 0 ? aliveMids[currentMemberIndex % aliveMids.length] : null;
+    let display = `🏚️ **${config.name}** — ${roomLabel}\n\n`;
+    for (const [uid, ms] of Object.entries(memberStates)) {
+      const bar = hpBar(ms.hp, ms.maxHp, 8);
+      const isTurn = uid === currentId ? ' **◄ TON TOUR**' : '';
+      display += ms.alive
+        ? `**${ms.username}** ❤️ \`${bar}\` ${ms.hp}/${ms.maxHp}${isTurn}\n`
+        : `~~**${ms.username}**~~ 💀 KO\n`;
+    }
+    display += '\n';
+    const mobBar = hpBar(monster.hp, monster.maxHp, 8);
+    display += `${isBoss ? '👑' : (monster.emoji || '👹')} **${monster.name}** \`${mobBar}\` ${monster.hp}/${monster.maxHp}`;
+    if (isBoss) display += `\n💢 **Skill :** ${config.boss.skill}`;
+    return { display, currentId };
+  }
+
+  function buildGroupRow(currentId, skills) {
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`gdj_atk_${currentId}`).setLabel('⚔️ Attaquer').setStyle(ButtonStyle.Primary)
+    );
+    for (const skill of skills.slice(0, 3)) {
+      const cd = skillCooldowns[`${currentId}_${skill.id}`] || 0;
+      row.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`gdj_sk_${skill.id}_${currentId}`)
+          .setLabel(`${skill.emoji || '⚡'} ${skill.name.slice(0, 14)}${cd > 0 ? ` (${cd})` : ''}`)
+          .setStyle(cd > 0 ? ButtonStyle.Secondary : ButtonStyle.Danger)
+          .setDisabled(cd > 0)
+      );
+    }
+    return row;
+  }
+
+  async function cleanup(won) {
+    for (const m of members) activeCombatUsers.delete(m.user_id);
+    await pool.query('UPDATE groups SET status = $1 WHERE id = $2', ['idle', group.id]);
+
+    if (won) {
+      let rewardText = `🏆 **Donjon complété ! — ${config.name}**\n\n`;
+      for (const m of members) {
+        const ms = memberStates[m.user_id];
+        const xp   = Math.floor(1000 * config.xp_mult * 0.5);
+        const gold = Math.floor(500  * config.xp_mult);
+        await pool.query(
+          `UPDATE players SET hp=$1::integer, xp=GREATEST(0,xp::integer+$2::integer), gold=GREATEST(0,gold::integer+$3::integer) WHERE user_id=$4`,
+          [ms?.hp ?? 1, xp, gold, m.user_id]
+        );
+        const { rows: itemRows } = await pool.query('SELECT * FROM items WHERE name = $1', [config.exclusive_item]);
+        let itemText = '';
+        if (itemRows[0]) {
+          const item = itemRows[0];
+          const { rows: pRows } = await pool.query('SELECT class, specialization FROM players WHERE user_id = $1', [m.user_id]);
+          const p = pRows[0];
+          const canEquip = !item.class_restriction || item.class_restriction === p?.class || item.class_restriction === p?.specialization;
+          if (canEquip) {
+            await pool.query(
+              'INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp) VALUES ($1,$2,$3,$4,$5)',
+              [m.user_id, item.id, item.atk_bonus || 0, item.def_bonus || 0, item.hp_bonus || 0]
+            );
+            itemText = ` | 🌟 ${item.name}`;
+          }
+        }
+        rewardText += `**${m.username}** : +${xp} XP | +${gold} 💰${itemText}\n`;
+      }
+      const { rows: dRows } = await pool.query('SELECT id FROM dungeons WHERE zone_key = $1 LIMIT 1', [zone]);
+      if (dRows[0]) {
+        for (const m of members) {
+          await pool.query(
+            `INSERT INTO dungeon_cooldowns (user_id, dungeon_id, last_completed) VALUES ($1,$2,NOW()) ON CONFLICT (user_id, dungeon_id) DO UPDATE SET last_completed = NOW()`,
+            [m.user_id, dRows[0].id]
+          );
+        }
+      }
+      rewardText += '\n⏰ Cooldown : 15 minutes avant de pouvoir y retourner.';
+      await msg.edit({ content: rewardText, components: [] }).catch(() => {});
+    } else {
+      for (const m of members) {
+        const { rows } = await pool.query('SELECT max_hp FROM players WHERE user_id = $1', [m.user_id]);
+        const respawnHp = Math.max(1, Math.floor(parseInt(rows[0]?.max_hp || 100) * 0.15));
+        await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [respawnHp, m.user_id]);
+      }
+      await msg.edit({ content: '💀 **Défaite !** Tout le groupe est tombé. Soignez-vous avant de retenter.', components: [] }).catch(() => {});
+    }
+  }
+
+  async function runRoom(isBoss) {
+    let monster;
+    if (isBoss) {
+      const bossHp = Math.floor(config.boss.hp * (1 + members.length * 0.5));
+      monster = { name: config.boss.name, emoji: '👑', hp: bossHp, maxHp: bossHp, atk: config.boss.atk, def: config.boss.def };
+    } else {
+      monster = await generateRoomMonster(zone, 1.3 + members.length * 0.2, 1.2);
+      if (!monster) { await cleanup(false); return; }
+    }
+    await setupTurn(monster, isBoss);
+  }
+
+  async function setupTurn(monster, isBoss) {
+    const aliveMids = getAliveMids();
+    if (!aliveMids.length) { await cleanup(false); return; }
+
+    const currentId = aliveMids[currentMemberIndex % aliveMids.length];
+    const p = playerDataMap[currentId];
+    const skills = getPlayerSkills(p.class, parseInt(p.level), p.skill_specs || {}, p.specialization || null);
+
+    const { display } = await buildGroupDisplay(monster, isBoss);
+    const row = buildGroupRow(currentId, skills);
+    await msg.edit({ content: display, components: [row] }).catch(() => {});
+
+    const collector = msg.createMessageComponentCollector({
+      filter: i => i.user.id === currentId,
+      time: 60000,
+      max: 1,
+    });
+
+    let turnDone = false;
+
+    async function doPlayerAction(customId) {
+      const p2 = playerDataMap[currentId];
+      const { weapon, armor, accessory } = await fetchEquipped(p2);
+      const stats = computeStats(p2, weapon, armor, accessory);
+      const skills2 = getPlayerSkills(p2.class, parseInt(p2.level), p2.skill_specs || {}, p2.specialization || null);
+
+      let dmg = Math.max(1, Math.floor(calcDamage(stats.atk, monster.def) * (0.85 + Math.random() * 0.3)));
+
+      if (customId && customId.startsWith('gdj_sk_')) {
+        const withoutPrefix = customId.slice('gdj_sk_'.length);
+        const userSuffix = `_${currentId}`;
+        const skillId = withoutPrefix.slice(0, -userSuffix.length);
+        const skill = skills2.find(s => s.id === skillId);
+        const cd = skillCooldowns[`${currentId}_${skillId}`] || 0;
+        if (skill && cd === 0) {
+          const pow = skillPower(skillId, parseInt(p2.level));
+          const mult = pow.mult || pow.atkMult || pow.critMult || 1.5;
+          dmg = Math.max(1, Math.floor(calcDamage(stats.atk, monster.def) * mult));
+          skillCooldowns[`${currentId}_${skillId}`] = skill.cooldownTurns || 3;
+        }
+      }
+
+      monster.hp = Math.max(0, monster.hp - dmg);
+
+      // Décrémente les cooldowns de ce joueur
+      for (const key of Object.keys(skillCooldowns)) {
+        if (key.startsWith(`${currentId}_`) && skillCooldowns[key] > 0) skillCooldowns[key]--;
+      }
+
+      currentMemberIndex++;
+      const aliveMids2 = getAliveMids();
+      const isFullRound = aliveMids2.length > 0 && (currentMemberIndex % aliveMids2.length === 0);
+
+      // Tour du monstre après un tour complet des joueurs
+      if (isFullRound && monster.hp > 0 && aliveMids2.length > 0) {
+        const targetId = aliveMids2[Math.floor(Math.random() * aliveMids2.length)];
+        const target = memberStates[targetId];
+        let mobDmg;
+        if (isBoss) {
+          const roll = Math.random();
+          if (zone === 'dragon' && roll < 0.3)      mobDmg = Math.floor(target.hp * 0.5);
+          else if (zone === 'abyss' && roll < 0.3)  mobDmg = Math.floor(target.hp * 0.7);
+          else if (zone === 'void'  && roll < 0.2)  mobDmg = Math.random() < 0.2 ? target.hp : Math.max(1, Math.floor(calcDamage(monster.atk, target.stats.def)));
+          else if (zone === 'ruins' && roll < 0.25) mobDmg = Math.max(1, Math.floor(calcDamage(monster.atk, target.stats.def) * 3.0));
+          else mobDmg = Math.max(1, Math.floor(calcDamage(monster.atk, target.stats.def) * (0.65 + Math.random() * 0.35)));
+        } else {
+          mobDmg = Math.max(1, Math.floor(calcDamage(monster.atk, target.stats.def) * (0.85 + Math.random() * 0.3)));
+        }
+        target.hp = Math.max(0, target.hp - mobDmg);
+        if (target.hp <= 0) { target.hp = 0; target.alive = false; }
+        await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [target.hp, targetId]);
+      }
+
+      // Tous morts ?
+      if (!getAliveMids().length) { await cleanup(false); return; }
+
+      // Monstre vaincu ?
+      if (monster.hp <= 0) {
+        for (const [uid, ms] of Object.entries(memberStates)) {
+          await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [ms.hp, uid]);
+        }
+        if (isBoss) { await cleanup(true); }
+        else {
+          currentRoom++;
+          if (currentRoom > config.rooms) await runRoom(true);
+          else await runRoom(false);
+        }
+        return;
+      }
+
+      // Continue la salle
+      await setupTurn(monster, isBoss);
+    }
+
+    collector.on('collect', async i => {
+      await i.deferUpdate().catch(() => {});
+      if (turnDone) return;
+      turnDone = true;
+      await doPlayerAction(i.customId);
+    });
+
+    collector.on('end', async (_, reason) => {
+      if (reason === 'time' && !turnDone) {
+        turnDone = true;
+        await doPlayerAction(null); // auto-attaque basique
+      }
+    });
+  }
+
+  await runRoom(false);
+}
+
 // ─── EXECUTE ──────────────────────────────────────────────────────────────────
 export async function execute(interaction) {
   await interaction.deferReply({ ephemeral: true });
@@ -309,6 +576,18 @@ export async function execute(interaction) {
           content: `⏰ Cooldown ! Tu peux retourner dans ce donjon dans **${remaining} minute(s)**.`
         });
       }
+    }
+
+    // Vérifie si le joueur est dans un groupe → donjon de groupe automatique
+    const { rows: grpRows } = await pool.query(
+      `SELECT g.id, g.leader_id, g.invite_code, g.status,
+        json_agg(json_build_object('user_id', gm.user_id, 'username', gm.username)) as members
+       FROM groups g JOIN group_members gm ON g.id = gm.group_id
+       WHERE gm.user_id = $1 GROUP BY g.id`,
+      [userId]
+    );
+    if (grpRows.length > 0) {
+      return await runGroupDungeon(interaction, config, zone, grpRows[0], grpRows[0].members);
     }
 
     // Calcule les stats avec équipement

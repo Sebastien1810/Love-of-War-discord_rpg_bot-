@@ -209,8 +209,11 @@ async function processVictory(
     hpAfter = Math.min(Math.max(1, hpNow) + regenBonus, newMaxHp);
   }
   const netGold = Math.max(0, goldEarned - goldStolen);
+  // hpAfter est déjà clampé à newMaxHp en JS — pas besoin du LEAST($7,$6) SQL
+  // qui capait incorrectement sur max_hp base (sans bonus d'équipement)
+  console.log(`[DEBUG HP] hpNow=${hpNow} regenBonus=${regenBonus} newMaxHp=${newMaxHp} hpAfter=${hpAfter}`);
   await pool.query(
-    `UPDATE players SET xp=$1::integer,xp_next=$2::integer,level=$3::integer,atk=$4::integer,def=$5::integer,max_hp=$6::integer,hp=GREATEST(1,LEAST($7::integer,$6::integer)),gold=gold+$8::integer,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
+    `UPDATE players SET xp=$1::integer,xp_next=$2::integer,level=$3::integer,atk=$4::integer,def=$5::integer,max_hp=$6::integer,hp=GREATEST(1,$7::integer),gold=gold+$8::integer,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
     [
       parseInt(xp, 10)      || 0,
       parseInt(xp_next, 10) || 1,
@@ -299,8 +302,9 @@ function generateMonstersForInteractive(zone, dbRows, count, playerLevel) {
 function handleMobHpZero(mHp, state, combatLog, isNecro) {
   if (!state.monsters) return { allDead: mHp <= 0, mHp };
   const mob = state.monsters[state.targetIndex];
-  if (mob) mob.hp = Math.max(0, mHp);
-  if (mob && mHp <= 0 && mob.alive) {
+  // Ne pas écraser mob.hp si le mob est déjà mort (ex: tué par nec_4/AoE dans applySkillSideEffects)
+  if (mob && mob.alive) mob.hp = Math.max(0, mHp);
+  if (mob && (mHp <= 0 || !mob.alive) && mob.alive) {
     mob.alive = false; mob.hp = 0;
     combatLog.push(`💀 **${mob.name}** est vaincu !`);
     if (isNecro && !mob.soulAbsorbed) {
@@ -308,6 +312,10 @@ function handleMobHpZero(mHp, state, combatLog, isNecro) {
       state.necSouls = Math.min(10, (state.necSouls || 0) + 1);
       combatLog.push(`💀 Âme absorbée [${state.necSouls}/10 — +${state.necSouls * 5}% ATK]`);
     }
+  } else if (mob && !mob.alive && !mob.soulAbsorbed && isNecro) {
+    // Mob tué en dehors du flux principal (nec_4/AoE) — absorber l'âme ici
+    mob.soulAbsorbed = true;
+    state.necSouls = Math.min(10, (state.necSouls || 0) + 1);
   }
   const allDead = !state.monsters.some(m => m.alive);
   if (allDead) return { allDead: true, mHp: 0 };
@@ -358,8 +366,9 @@ async function processVictoryMulti(state, player, userId) {
   const hpAfter = wasFullHp && leveledUp ? newMaxHp : Math.min(Math.max(1, hpNow) + regenBonus, newMaxHp);
   const netGold = Math.max(0, totalGold - (state.goldStolen || 0));
   const killCount = state.monsters.length;
+  console.log(`[DEBUG HP] multi-mob hpNow=${hpNow} newMaxHp=${newMaxHp} hpAfter=${hpAfter}`);
   await pool.query(
-    `UPDATE players SET xp=$1::integer,xp_next=$2::integer,level=$3::integer,atk=$4::integer,def=$5::integer,max_hp=$6::integer,hp=GREATEST(1,LEAST($7::integer,$6::integer)),gold=gold+$8::integer,monsters_killed=monsters_killed+${killCount},attacks_used=attacks_used+1 WHERE user_id=$9`,
+    `UPDATE players SET xp=$1::integer,xp_next=$2::integer,level=$3::integer,atk=$4::integer,def=$5::integer,max_hp=$6::integer,hp=GREATEST(1,$7::integer),gold=gold+$8::integer,monsters_killed=monsters_killed+${killCount},attacks_used=attacks_used+1 WHERE user_id=$9`,
     [parseInt(xp)||0, parseInt(xp_next)||1, parseInt(level)||1, parseInt(atk)||1, parseInt(def)||1, parseInt(max_hp)||1, parseInt(hpAfter)||1, parseInt(netGold)||0, userId],
   );
   let specUnlocked = null;
@@ -2183,6 +2192,11 @@ async function handleCombatTurn(btn, state, msg, player) {
     mAtk = state.mAtk;
     pHp = state.pHp;
     mHp = state.mHp;
+    // Sync mHp si un skill AoE (nec_4, etc.) a modifié mob.hp directement dans state.monsters
+    if (state.monsters?.[state.targetIndex]) {
+      const tgtAfterSk = state.monsters[state.targetIndex];
+      if (tgtAfterSk.hp < mHp) mHp = tgtAfterSk.hp; // prend le minimum (plus de dégâts)
+    }
     poisonTurns = state.poisonTurns;
     poisonDmg = state.poisonDmg;
     burnTurns = state.burnTurns;
@@ -2224,10 +2238,14 @@ async function handleCombatTurn(btn, state, msg, player) {
   }
   if (poisonTurns > 0) {
     mHp -= Math.floor(poisonDmg * (1 - effectResist));
+    mHp = Math.max(0, mHp);
+    if (state.monsters?.[state.targetIndex]?.alive) state.monsters[state.targetIndex].hp = mHp;
     state.poisonTurns--;
   }
   if (burnTurns > 0) {
     mHp -= Math.floor(burnDmg * (1 - effectResist));
+    mHp = Math.max(0, mHp);
+    if (state.monsters?.[state.targetIndex]?.alive) state.monsters[state.targetIndex].hp = mHp;
     state.burnTurns--;
   }
   const pdmgEff = Math.floor(pdmg * (1 - effectResist));
@@ -2330,20 +2348,28 @@ async function handleCombatTurn(btn, state, msg, player) {
         if (mob.currentSkillCd > 0) mob.currentSkillCd--;
       }
       if (variant.doubleAtk) { const d2 = Math.max(1, calcDamage(mobAtk, effectivePDef)); pHp -= d2; mobMdmg += d2; }
+
+      // ── ESQUIVE (Disparition ass_2) — vérifié EN PREMIER avant tout absorb ──
+      if (state.assEvadePending) {
+        const counter = Math.floor(calcDamage(atk, mDef, { ignoreDef: effIgnoreDef }) * 1.5);
+        mHp = Math.max(0, mHp - counter);
+        if (state.monsters?.[state.targetIndex]?.alive) state.monsters[state.targetIndex].hp = mHp;
+        state.assEvadePending = false;
+        const esquiveLabel = `${mob.isProxy ? base.emoji : mob.emoji} [💨 Esquive+Contre ${counter}] **0**`;
+        if (!mob.isProxy) mAtkLabel += `${esquiveLabel} | `;
+        else mAtkLabel = esquiveLabel;
+        // L'esquive annule tout : absorb NON consommé, dégâts NON reçus
+        continue;
+      }
+
+      // ── Réductions/absorb (seulement si pas esquivé) ────────────────────────
       if (absorbUsed) { mobMdmg = Math.floor(mobMdmg * (1 - (state.absorbPct||60)/100)); state.absorbUsed = false; mobLabel += ' [Bouclier]'; }
       if (state.itemAbsorbPct > 0 && !state.itemAbsorbUsed) { mobMdmg = Math.floor(mobMdmg * (1 - state.itemAbsorbPct/100)); state.itemAbsorbUsed = true; mobLabel += ` [Absorb-${state.itemAbsorbPct}%]`; }
-      if ((mob.trait === 'gold_steal' || (!mob.isProxy && false)) && mobMdmg > 0) { const stolen = Math.floor(Math.random()*5)+3; state.goldStolen=(state.goldStolen||0)+stolen; mobLabel+=` [Vole ${stolen}💰]`; }
-      if (!mob.isProxy && (base.trait === 'gold_steal' || extraTraits?.includes('gold_steal')) && mobMdmg > 0) { const stolen = Math.floor(Math.random()*5)+3; state.goldStolen=(state.goldStolen||0)+stolen; mobLabel+=` [Vole ${stolen}💰]`; }
+      if ((mob.isProxy ? (base.trait === 'gold_steal' || extraTraits?.includes('gold_steal')) : mob.trait === 'gold_steal') && mobMdmg > 0) { const stolen = Math.floor(Math.random()*5)+3; state.goldStolen=(state.goldStolen||0)+stolen; mobLabel+=` [Vole ${stolen}💰]`; }
       if (state.absorbTurns > 0 && mob === attackingMobs[0]) { mobMdmg = Math.floor(mobMdmg * 0.25); state.absorbTurns--; mobLabel += ' [Bouclier Pal]'; }
       if (state.dmgReduceTurns > 0 && mob === attackingMobs[0]) { mobMdmg = Math.floor(mobMdmg * (1-(state.dmgReducePct||40)/100)); state.dmgReduceTurns--; }
       if (state.dkConvertTurns > 0 && mob === attackingMobs[0]) { const healed=Math.floor(mobMdmg*(state.dkConvertPct||50)/100); pHp=Math.min(pHp+healed,maxHp); state.dkConvertTurns--; mobLabel+=` [Drain +${healed}]`; }
       if (state.brdMissTurns > 0) { if (Math.random() < 0.5) { mobMdmg=0; mobLabel+=' [Raté]'; } state.brdMissTurns--; }
-      if (state.assEvadePending && mobMdmg > 0) {
-        const counter = Math.floor(calcDamage(atk, mDef, { ignoreDef: effIgnoreDef }) * 1.5);
-        mHp = Math.max(0, mHp - counter);
-        if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = mHp;
-        mobMdmg = 0; state.assEvadePending = false; mobLabel += ` [Esquive+Contre ${counter}]`;
-      }
       if (immuneTurns > 0) { mobMdmg = 0; state.immuneTurns--; mobLabel += ' [Immunité]'; }
 
       // Nécro tank absorbe un coup

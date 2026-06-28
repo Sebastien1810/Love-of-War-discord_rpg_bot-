@@ -746,6 +746,96 @@ export const SPRITES = {
   },
 };
 
+// ─── CONFIG DONJONS ──────────────────────────────────────────────────────────
+export const DUNGEON_CONFIG = {
+  forest: {
+    name: 'Caverne Oubliée',
+    zone_key: 'forest',
+    rooms: 5,
+    boss: { name: 'Roi Gobelin',          hp: 500,   atk: 25,  def: 10,  skill: 'Cri de Guerre — ATK joueur -20% pendant 2 tours' },
+    exclusive_item: 'Couronne du Roi Gobelin',
+    xp_mult: 2.0,
+    min_level: 1,
+  },
+  ruins: {
+    name: 'Crypte Maudite',
+    zone_key: 'ruins',
+    rooms: 5,
+    boss: { name: 'Archimage Déchu',      hp: 800,   atk: 40,  def: 15,  skill: 'Nova Arcanique — 3× dégâts' },
+    exclusive_item: 'Grimoire de l\'Archimage',
+    xp_mult: 2.5,
+    min_level: 4,
+  },
+  mines: {
+    name: 'Profondeurs Infernales',
+    zone_key: 'mines',
+    rooms: 5,
+    boss: { name: 'Golem de Pierre',      hp: 1200,  atk: 55,  def: 30,  skill: 'Séisme — skip tour joueur' },
+    exclusive_item: 'Peau de Golem',
+    xp_mult: 3.0,
+    min_level: 7,
+  },
+  castle: {
+    name: 'Trône des Condamnés',
+    zone_key: 'castle',
+    rooms: 5,
+    boss: { name: 'Seigneur des Cendres', hp: 2000,  atk: 80,  def: 40,  skill: 'Flammes — brûlure 5 tours' },
+    exclusive_item: 'Cendres du Seigneur',
+    xp_mult: 3.5,
+    min_level: 10,
+  },
+  dragon: {
+    name: 'Antre du Dragon Ancien',
+    zone_key: 'dragon',
+    rooms: 5,
+    boss: { name: 'Dragon Ancien',        hp: 4000,  atk: 120, def: 60,  skill: 'Souffle — 50% HP actuels' },
+    exclusive_item: 'Écaille du Dragon Ancien',
+    xp_mult: 4.0,
+    min_level: 15,
+  },
+  abyss: {
+    name: 'Abîme Sans Fond',
+    zone_key: 'abyss',
+    rooms: 5,
+    boss: { name: 'Seigneur Démon',       hp: 8000,  atk: 180, def: 80,  skill: 'Apocalypse — 70% HP actuels' },
+    exclusive_item: 'Trident Démoniaque',
+    xp_mult: 5.0,
+    min_level: 20,
+  },
+  void: {
+    name: 'Cœur du Néant',
+    zone_key: 'void',
+    rooms: 5,
+    boss: { name: 'Entité du Vide',       hp: 15000, atk: 300, def: 150, skill: 'Annihilation — 20% chance instakill' },
+    exclusive_item: 'Fragment d\'Éternité',
+    xp_mult: 6.0,
+    min_level: 30,
+  },
+};
+
+export const SPECIAL_DUNGEONS = [
+  {
+    name: 'Tour de l\'Éternité',
+    zone_key: 'special',
+    rooms: 10,
+    boss: { name: 'Gardien Éternel',  hp: 20000, atk: 250, def: 120, skill: 'Temps Figé — skip 2 tours' },
+    exclusive_item: 'Anneau du Temps',
+    xp_mult: 8.0,
+    available_days: [1, 4], // lundi, jeudi
+    min_level: 1,
+  },
+  {
+    name: 'Abîme des Légendes',
+    zone_key: 'special',
+    rooms: 10,
+    boss: { name: 'Légende Oubliée', hp: 25000, atk: 300, def: 150, skill: 'Jugement Final — 80% HP actuels' },
+    exclusive_item: 'Lame des Légendes',
+    xp_mult: 10.0,
+    available_days: [2, 5], // mardi, vendredi
+    min_level: 1,
+  },
+];
+
 // Retourne { files, thumbnailUrl } — jamais de crash si fichier manquant.
 // filename = nom propre utilisé dans Discord (ex: 'gareth.png')
 export function getSpriteAttachment(relativePath, filename) {

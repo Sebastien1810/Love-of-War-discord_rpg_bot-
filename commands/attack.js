@@ -40,7 +40,7 @@ import {
 
 // ─── ANTI-DOUBLE-COMBAT ────────────────────────────────────────────────────────
 const pendingCombatUsers = new Set(); // sélection zone/mode/replay (peut être annulé)
-const activeCombatUsers  = new Set(); // combat actif en cours (tours) — non annulable
+export const activeCombatUsers  = new Set(); // combat actif en cours (tours) — non annulable
 const pendingCollectors  = new Map(); // userId → collector actif (pour l'annuler)
 
 export const data = new SlashCommandBuilder()

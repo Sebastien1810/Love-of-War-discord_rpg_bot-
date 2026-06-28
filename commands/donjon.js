@@ -1,0 +1,562 @@
+import {
+  SlashCommandBuilder,
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ComponentType,
+} from 'discord.js';
+import { pool } from '../utils/database.js';
+import {
+  computeStats,
+  getPlayerSkills,
+  DUNGEON_CONFIG,
+  SPECIAL_DUNGEONS,
+  hpBar,
+  skillPower,
+  calcDamage,
+} from '../utils/game.js';
+import { activeCombatUsers } from './attack.js';
+import { activePvpUsers } from '../utils/pvp.js';
+
+export const data = new SlashCommandBuilder()
+  .setName('donjon')
+  .setDescription('Explorer un donjon')
+  .addSubcommand(sub => sub
+    .setName('liste')
+    .setDescription('Voir les donjons disponibles et leurs récompenses'))
+  .addSubcommand(sub => sub
+    .setName('solo')
+    .setDescription('Entrer seul dans un donjon (5 salles + boss)')
+    .addStringOption(opt => opt
+      .setName('zone')
+      .setDescription('Choisir le donjon')
+      .setRequired(true)
+      .addChoices(
+        { name: '🌲 Caverne Oubliée (Forêt — Niv.1+)',       value: 'forest' },
+        { name: '🏚️ Crypte Maudite (Ruines — Niv.4+)',        value: 'ruins'  },
+        { name: '⛏️ Profondeurs Infernales (Mines — Niv.7+)',  value: 'mines'  },
+        { name: '🏰 Trône des Condamnés (Château — Niv.10+)', value: 'castle' },
+        { name: '🐉 Antre du Dragon Ancien (Niv.15+)',         value: 'dragon' },
+        { name: '🌑 Abîme Sans Fond (Niv.20+)',                value: 'abyss'  },
+        { name: '⬛ Cœur du Néant (Niv.30+)',                  value: 'void'   }
+      )));
+
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+async function fetchPlayer(userId) {
+  const { rows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [userId]);
+  return rows[0] || null;
+}
+
+async function fetchEquipped(player) {
+  async function fetchItem(invId) {
+    if (!invId) return null;
+    const { rows } = await pool.query(
+      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+       FROM items i JOIN inventory inv ON inv.item_id = i.id WHERE inv.id = $1`,
+      [invId]
+    );
+    return rows[0] || null;
+  }
+  const [weapon, armor, accessory] = await Promise.all([
+    fetchItem(player.equipped_weapon),
+    fetchItem(player.equipped_armor),
+    fetchItem(player.equipped_accessory),
+  ]);
+  return { weapon, armor, accessory };
+}
+
+function buildDungeonEmbed(state, config) {
+  const { room, totalRooms, playerHp, playerMaxHp, monster, isBoss } = state;
+  const roomLabel = isBoss ? '👑 BOSS' : `Salle ${room}/${totalRooms}`;
+  const playerBar = hpBar(playerHp, playerMaxHp, 10);
+  const mobBar    = hpBar(monster.hp, monster.maxHp, 8);
+
+  const bossLine = isBoss
+    ? `\n💢 **Skill** : ${config.boss.skill}\n`
+    : '';
+
+  const logLines = state.logs.length
+    ? '\n\n' + state.logs.slice(-4).join('\n')
+    : '';
+
+  return new EmbedBuilder()
+    .setTitle(`🏚️ ${config.name} — ${roomLabel}`)
+    .setColor(isBoss ? 0xe74c3c : 0x8e44ad)
+    .setDescription(
+      `❤️ **Toi** \`${playerBar}\` ${playerHp}/${playerMaxHp}\n\n` +
+      `${isBoss ? '👑' : '👹'} **${monster.name}** \`${mobBar}\` ${monster.hp}/${monster.maxHp}` +
+      bossLine +
+      logLines
+    )
+    .setFooter({ text: `${config.name} — ${roomLabel}` });
+}
+
+function buildDungeonRow(state, skills, userId) {
+  const { skillCooldowns, isBoss } = state;
+  const actionRow = new ActionRowBuilder();
+
+  actionRow.addComponents(
+    new ButtonBuilder()
+      .setCustomId(`dng_atk_${userId}`)
+      .setLabel('⚔️ Attaquer')
+      .setStyle(ButtonStyle.Primary)
+  );
+
+  for (const skill of skills.slice(0, 3)) {
+    const cd = skillCooldowns[skill.id] || 0;
+    actionRow.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`dng_sk_${skill.id}_${userId}`)
+        .setLabel(`${skill.emoji || '⚡'} ${skill.name.slice(0, 14)}${cd > 0 ? ` (${cd})` : ''}`)
+        .setStyle(cd > 0 ? ButtonStyle.Secondary : ButtonStyle.Danger)
+        .setDisabled(cd > 0)
+    );
+  }
+
+  const utilRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`dng_flee_${userId}`)
+      .setLabel('🏃 Abandonner')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  return [actionRow, utilRow];
+}
+
+async function generateRoomMonster(zone, hpMult = 1.3, atkMult = 1.2) {
+  const { rows } = await pool.query(
+    'SELECT * FROM monsters WHERE zone_key = $1 ORDER BY RANDOM() LIMIT 1',
+    [zone]
+  );
+  if (!rows.length) return null;
+  const base = rows[0];
+  const rawHp = Math.floor(parseInt(base.hp) * hpMult);
+  return {
+    name:   base.name,
+    emoji:  base.emoji || '👹',
+    hp:     rawHp,
+    maxHp:  rawHp,
+    atk:    Math.floor(parseInt(base.atk) * atkMult),
+    def:    parseInt(base.def),
+    alive:  true,
+    xpReward:  Math.floor(parseInt(base.xp_reward) * 1.5),
+    goldReward: Math.floor((parseInt(base.gold_min) + parseInt(base.gold_max)) / 2 * 1.5),
+  };
+}
+
+function buildBossMonster(config) {
+  return {
+    name:   config.boss.name,
+    emoji:  '👑',
+    hp:     config.boss.hp,
+    maxHp:  config.boss.hp,
+    atk:    config.boss.atk,
+    def:    config.boss.def,
+    alive:  true,
+    xpReward:  Math.floor(config.boss.hp * 0.8),
+    goldReward: Math.floor(config.boss.hp * 0.5),
+    isBossMonster: true,
+  };
+}
+
+async function completeDungeon(msg, state, player, config, zone) {
+  const userId = player.user_id;
+
+  const xpGained   = Math.floor(1000 * config.xp_mult);
+  const goldGained  = Math.floor(500  * config.xp_mult);
+
+  // Récupère l'item exclusif
+  const { rows: itemRows } = await pool.query(
+    'SELECT * FROM items WHERE name = $1',
+    [config.exclusive_item]
+  );
+
+  let lootText = '';
+  if (itemRows.length) {
+    const item = itemRows[0];
+    // Vérifie restriction de classe
+    const restricted = item.class_restriction &&
+      item.class_restriction !== player.class &&
+      item.class_restriction !== player.specialization;
+
+    if (!restricted) {
+      await pool.query(
+        `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [userId, item.id,
+         item.atk_bonus || 0, item.def_bonus || 0, item.hp_bonus || 0,
+         item.effect_1_val || null]
+      );
+      lootText = `\n🌟 **Item exclusif :** ${item.name} *(${item.rarity})*`;
+    } else {
+      lootText = `\n⚠️ **${config.exclusive_item}** réservé à une autre classe.`;
+    }
+  }
+
+  // Sauvegarde XP, gold et HP
+  await pool.query(
+    `UPDATE players SET
+      hp   = GREATEST(1, $1::integer),
+      xp   = GREATEST(0, xp::integer + $2::integer),
+      gold = GREATEST(0, gold::integer + $3::integer)
+     WHERE user_id = $4`,
+    [state.playerHp, xpGained, goldGained, userId]
+  );
+
+  // Cooldown 15 minutes
+  const { rows: dungeonRows } = await pool.query(
+    'SELECT id FROM dungeons WHERE zone_key = $1 LIMIT 1',
+    [zone]
+  );
+  if (dungeonRows.length) {
+    await pool.query(
+      `INSERT INTO dungeon_cooldowns (user_id, dungeon_id, last_completed)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (user_id, dungeon_id) DO UPDATE SET last_completed = NOW()`,
+      [userId, dungeonRows[0].id]
+    );
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle('🏆 Donjon complété !')
+    .setColor(0xf1c40f)
+    .setDescription(
+      `**${config.name}** vaincu !\n\n` +
+      `+${xpGained} XP | +${goldGained} 💰` +
+      lootText +
+      `\n\n⏰ Cooldown : **15 minutes** avant de pouvoir y retourner.`
+    );
+
+  await msg.edit({ embeds: [embed], components: [] }).catch(() => {});
+}
+
+// ─── EXECUTE ──────────────────────────────────────────────────────────────────
+export async function execute(interaction) {
+  await interaction.deferReply({ ephemeral: true });
+  const userId = interaction.user.id;
+  const sub = interaction.options.getSubcommand();
+
+  const player = await fetchPlayer(userId);
+  if (!player) {
+    return interaction.editReply({ content: '❌ Utilise **/start** pour créer un personnage !' });
+  }
+
+  // ── LISTE ──────────────────────────────────────────────────────────────────
+  if (sub === 'liste') {
+    const today = new Date().getDay();
+    let desc = '';
+
+    for (const [zone, cfg] of Object.entries(DUNGEON_CONFIG)) {
+      const zoneEmoji = { forest:'🌲', ruins:'🏚️', mines:'⛏️', castle:'🏰', dragon:'🐉', abyss:'🌑', void:'⬛' }[zone] || '🗺️';
+      desc += `${zoneEmoji} **${cfg.name}** (Niv.${cfg.min_level}+)\n`;
+      desc += `Boss : ${cfg.boss.name} | XP ×${cfg.xp_mult} | 🌟 ${cfg.exclusive_item}\n\n`;
+    }
+
+    desc += '\n✨ **Donjons Spéciaux** (limités dans le temps)\n';
+    for (const sp of SPECIAL_DUNGEONS) {
+      const available = sp.available_days.includes(today);
+      const status = available ? '✅ Disponible' : '❌ Fermé';
+      desc += `**${sp.name}** — ${status} | XP ×${sp.xp_mult}\nBoss : ${sp.boss.name} | 🌟 ${sp.exclusive_item}\n\n`;
+    }
+
+    const embed = new EmbedBuilder()
+      .setTitle('🏚️ Donjons disponibles')
+      .setColor(0x8e44ad)
+      .setDescription(desc)
+      .setFooter({ text: 'Cooldown : 15 minutes entre chaque run.' });
+
+    return interaction.editReply({ embeds: [embed] });
+  }
+
+  // ── SOLO ───────────────────────────────────────────────────────────────────
+  if (sub === 'solo') {
+    const zone = interaction.options.getString('zone');
+    const config = DUNGEON_CONFIG[zone];
+    if (!config) {
+      return interaction.editReply({ content: '❌ Zone invalide !' });
+    }
+
+    // Vérifie niveau minimum
+    if (parseInt(player.level) < config.min_level) {
+      return interaction.editReply({
+        content: `❌ Tu dois être au moins niveau **${config.min_level}** pour ce donjon.`
+      });
+    }
+
+    // Vérifie si en combat
+    if (activeCombatUsers.has(userId)) {
+      return interaction.editReply({ content: '❌ Tu es déjà en combat !' });
+    }
+    if (activePvpUsers.has(userId)) {
+      return interaction.editReply({ content: '❌ Tu es en duel PVP !' });
+    }
+
+    // Vérifie cooldown
+    const { rows: cooldownRows } = await pool.query(
+      `SELECT dc.last_completed FROM dungeon_cooldowns dc
+       JOIN dungeons d ON d.id = dc.dungeon_id
+       WHERE dc.user_id = $1 AND d.zone_key = $2`,
+      [userId, zone]
+    );
+    if (cooldownRows.length) {
+      const last = new Date(cooldownRows[0].last_completed);
+      const diff = Date.now() - last.getTime();
+      const cooldownMs = 15 * 60 * 1000;
+      if (diff < cooldownMs) {
+        const remaining = Math.ceil((cooldownMs - diff) / 60000);
+        return interaction.editReply({
+          content: `⏰ Cooldown ! Tu peux retourner dans ce donjon dans **${remaining} minute(s)**.`
+        });
+      }
+    }
+
+    // Calcule les stats avec équipement
+    const { weapon, armor, accessory } = await fetchEquipped(player);
+    const stats = computeStats(player, weapon, armor, accessory);
+    const skills = getPlayerSkills(
+      player.class,
+      parseInt(player.level),
+      player.skill_specs || {},
+      player.specialization || null
+    );
+
+    activeCombatUsers.add(userId);
+
+    // État du donjon
+    const state = {
+      room:        1,
+      totalRooms:  config.rooms,
+      isBoss:      false,
+      playerHp:    Math.min(parseInt(player.hp), stats.maxHp),
+      playerMaxHp: stats.maxHp,
+      stats,
+      monster:     null,
+      skillCooldowns: {},
+      logs:        [],
+      combatOver:  false,
+      processing:  false,
+      burnTurns:   0,   // boss effect tracking
+      skipTurn:    false,
+    };
+
+    // Génère le premier monstre
+    state.monster = await generateRoomMonster(zone);
+    if (!state.monster) {
+      activeCombatUsers.delete(userId);
+      return interaction.editReply({ content: '❌ Impossible de générer un monstre pour cette zone.' });
+    }
+
+    // Message initial (public pour pouvoir créer un collector sur la Message)
+    await interaction.editReply({ content: `🏚️ Tu entres dans **${config.name}**…` });
+    const msg = await interaction.channel.send({
+      embeds: [buildDungeonEmbed(state, config)],
+      components: buildDungeonRow(state, skills, userId),
+    });
+
+    const collector = msg.createMessageComponentCollector({
+      componentType: ComponentType.Button,
+      filter: btn => btn.user.id === userId,
+      time: 20 * 60 * 1000, // 20 minutes max
+    });
+
+    collector.on('collect', async btn => {
+      await btn.deferUpdate().catch(() => {});
+      if (state.combatOver || state.processing) return;
+      state.processing = true;
+
+      try {
+        // ── Abandon
+        if (btn.customId === `dng_flee_${userId}`) {
+          state.combatOver = true;
+          collector.stop('fled');
+          activeCombatUsers.delete(userId);
+          await msg.edit({
+            content: `🏃 Tu abandonnes **${config.name}** à la salle ${state.room}/${state.totalRooms}.`,
+            embeds: [],
+            components: [],
+          }).catch(() => {});
+          return;
+        }
+
+        // ── Action du joueur (skip si le boss a posé un Séisme)
+        let dmg = 0;
+        const playerSkipped = state.skipTurn;
+        if (playerSkipped) {
+          state.skipTurn = false;
+          state.logs.push(`⏭️ **Séisme** — ton tour est sauté !`);
+        }
+        if (!playerSkipped) {
+          if (btn.customId.startsWith('dng_sk_')) {
+          const withoutPrefix = btn.customId.slice('dng_sk_'.length);
+          const userSuffix = `_${userId}`;
+          const skillId = withoutPrefix.slice(0, -userSuffix.length);
+          const skill = skills.find(s => s.id === skillId);
+          const cd = state.skillCooldowns[skillId] || 0;
+          if (!skill || cd > 0) {
+            // skill en CD ou invalide → attaque normale
+            dmg = Math.max(1, Math.floor(calcDamage(stats.atk, state.monster.def) * (0.85 + Math.random() * 0.3)));
+            state.logs.push(`⚔️ Tu attaques **${state.monster.name}** → **${dmg}** dégâts.`);
+          } else {
+            const pow = skillPower(skillId, parseInt(player.level));
+            const mult = pow.mult || pow.atkMult || pow.critMult || 1.5;
+            dmg = Math.max(1, Math.floor(calcDamage(stats.atk, state.monster.def) * mult));
+            state.skillCooldowns[skillId] = skill.cooldownTurns || 3;
+            state.logs.push(`⚡ Tu utilises **${skill.name}** → **${dmg}** dégâts !`);
+          }
+          } else {
+            // Attaque basique
+            dmg = Math.max(1, Math.floor(calcDamage(stats.atk, state.monster.def) * (0.85 + Math.random() * 0.3)));
+            state.logs.push(`⚔️ Tu attaques **${state.monster.name}** → **${dmg}** dégâts.`);
+          }
+
+          state.monster.hp = Math.max(0, state.monster.hp - dmg);
+
+          // Décrémente cooldowns
+          for (const sid of Object.keys(state.skillCooldowns)) {
+            if (state.skillCooldowns[sid] > 0) state.skillCooldowns[sid]--;
+          }
+
+          // Monstre vaincu ?
+          if (state.monster.hp <= 0) {
+            state.logs.push(`💀 **${state.monster.name}** est vaincu !`);
+
+            if (state.isBoss) {
+              // Victoire donjon !
+              state.combatOver = true;
+              collector.stop('victory');
+              await completeDungeon(msg, state, player, config, zone);
+              activeCombatUsers.delete(userId);
+              return;
+            }
+
+            // Salle suivante
+            state.room++;
+            await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [state.playerHp, userId]);
+
+            if (state.room > state.totalRooms) {
+              // Boss !
+              state.isBoss = true;
+              state.monster = buildBossMonster(config);
+              state.logs = [`👑 Le boss **${config.boss.name}** apparaît !`];
+            } else {
+              state.monster = await generateRoomMonster(zone);
+              state.logs = [`✅ Salle ${state.room - 1} libérée ! Salle ${state.room}/${state.totalRooms}…`];
+              if (!state.monster) {
+                state.combatOver = true;
+                collector.stop('error');
+                activeCombatUsers.delete(userId);
+                return;
+              }
+            }
+
+            await msg.edit({
+              embeds: [buildDungeonEmbed(state, config)],
+              components: buildDungeonRow(state, skills, userId),
+            }).catch(() => {});
+            return;
+          }
+        } // end if (!playerSkipped)
+
+        // ── Tour du monstre
+        let mobDmg = 0;
+
+        // Effet brûlure active (boss skill)
+        if (state.burnTurns > 0) {
+          const burnDmg = Math.floor(state.playerMaxHp * 0.05);
+          state.playerHp = Math.max(0, state.playerHp - burnDmg);
+          state.burnTurns--;
+          state.logs.push(`🔥 Brûlure — **${burnDmg}** dégâts !`);
+        }
+
+        if (state.isBoss) {
+          // Boss skills spéciaux selon la zone
+          const bossSkillRoll = Math.random();
+          if (zone === 'dragon' && bossSkillRoll < 0.3) {
+            // Souffle : 50% HP actuels
+            mobDmg = Math.floor(state.playerHp * 0.5);
+            state.logs.push(`🔥 **${state.monster.name}** utilise **Souffle** → **${mobDmg}** dégâts !`);
+          } else if (zone === 'abyss' && bossSkillRoll < 0.3) {
+            // Apocalypse : 70% HP actuels
+            mobDmg = Math.floor(state.playerHp * 0.7);
+            state.logs.push(`☠️ **${state.monster.name}** utilise **Apocalypse** → **${mobDmg}** dégâts !`);
+          } else if (zone === 'void' && bossSkillRoll < 0.2) {
+            // Annihilation : instakill 20%
+            if (Math.random() < 0.20) {
+              state.playerHp = 0;
+              state.logs.push(`💀 **${state.monster.name}** utilise **Annihilation** — instakill !`);
+            } else {
+              mobDmg = Math.max(1, Math.floor(calcDamage(state.monster.atk, stats.def) * 0.7));
+              state.logs.push(`⬛ **${state.monster.name}** attaque → **${mobDmg}** dégâts.`);
+            }
+          } else if (zone === 'castle' && bossSkillRoll < 0.25) {
+            // Flammes : brûlure 5 tours
+            state.burnTurns = 5;
+            mobDmg = Math.max(1, Math.floor(calcDamage(state.monster.atk, stats.def) * 0.6));
+            state.logs.push(`🔥 **${state.monster.name}** utilise **Flammes** — brûlure 5 tours ! **${mobDmg}** dégâts.`);
+          } else if (zone === 'mines' && bossSkillRoll < 0.25) {
+            // Séisme : skip ton prochain tour
+            state.skipTurn = true;
+            mobDmg = Math.max(1, Math.floor(calcDamage(state.monster.atk, stats.def) * 0.6));
+            state.logs.push(`💢 **${state.monster.name}** utilise **Séisme** — ton prochain tour est sauté ! **${mobDmg}** dégâts.`);
+          } else if (zone === 'ruins' && bossSkillRoll < 0.25) {
+            // Nova Arcanique : 3× dégâts
+            mobDmg = Math.max(1, Math.floor(calcDamage(state.monster.atk, stats.def) * 3.0));
+            state.logs.push(`🔮 **${state.monster.name}** utilise **Nova Arcanique** → **${mobDmg}** dégâts !`);
+          } else {
+            mobDmg = Math.max(1, Math.floor(calcDamage(state.monster.atk, stats.def) * (0.65 + Math.random() * 0.35)));
+            state.logs.push(`👑 **${state.monster.name}** attaque → **${mobDmg}** dégâts.`);
+          }
+        } else {
+          mobDmg = Math.max(1, Math.floor(calcDamage(state.monster.atk, stats.def) * (0.85 + Math.random() * 0.3)));
+          state.logs.push(`👹 **${state.monster.name}** attaque → **${mobDmg}** dégâts.`);
+        }
+
+        state.playerHp = Math.max(0, state.playerHp - mobDmg);
+
+        // Mort du joueur ?
+        if (state.playerHp <= 0) {
+          state.playerHp = 0;
+          state.combatOver = true;
+          collector.stop('dead');
+          activeCombatUsers.delete(userId);
+
+          const respawnHp = Math.max(1, Math.floor(stats.maxHp * 0.15));
+          await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [respawnHp, userId]);
+
+          const deadEmbed = new EmbedBuilder()
+            .setTitle('💀 Tu es mort !')
+            .setColor(0x2c3e50)
+            .setDescription(
+              `Tu tombes face à **${state.monster.name}** à la salle **${state.room}/${state.totalRooms}**.\n` +
+              `Tu respawn à ${respawnHp} HP. Soigne-toi avant de repartir !`
+            );
+          await msg.edit({ embeds: [deadEmbed], components: [] }).catch(() => {});
+          return;
+        }
+
+        // Continue le combat
+        await msg.edit({
+          embeds: [buildDungeonEmbed(state, config)],
+          components: buildDungeonRow(state, skills, userId),
+        }).catch(() => {});
+
+      } finally {
+        state.processing = false;
+      }
+    });
+
+    collector.on('end', async (_, reason) => {
+      if (reason === 'time' && !state.combatOver) {
+        state.combatOver = true;
+        activeCombatUsers.delete(userId);
+        await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [state.playerHp, userId]);
+        await msg.edit({
+          content: `⏰ Temps écoulé — tu abandonnes **${config.name}**.`,
+          embeds: [],
+          components: [],
+        }).catch(() => {});
+      }
+    });
+  }
+}

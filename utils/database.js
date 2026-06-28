@@ -183,6 +183,42 @@ export async function initDatabase() {
         created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
+      -- ─── GROUPES ──────────────────────────────────────────────────────────────
+      CREATE TABLE IF NOT EXISTS groups (
+        id          SERIAL PRIMARY KEY,
+        leader_id   TEXT,
+        invite_code VARCHAR(8) UNIQUE,
+        status      VARCHAR(20) DEFAULT 'idle',
+        created_at  TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS group_members (
+        id         SERIAL PRIMARY KEY,
+        group_id   INTEGER REFERENCES groups(id) ON DELETE CASCADE,
+        user_id    TEXT UNIQUE,
+        username   VARCHAR(100),
+        joined_at  TIMESTAMP DEFAULT NOW()
+      );
+
+      -- ─── DONJONS ──────────────────────────────────────────────────────────────
+      CREATE TABLE IF NOT EXISTS dungeons (
+        id         SERIAL PRIMARY KEY,
+        name       VARCHAR(100),
+        zone_key   VARCHAR(20),
+        boss_name  VARCHAR(100),
+        boss_hp    INTEGER,
+        boss_atk   INTEGER,
+        boss_def   INTEGER,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS dungeon_cooldowns (
+        user_id    TEXT,
+        dungeon_id INTEGER REFERENCES dungeons(id),
+        last_completed TIMESTAMP,
+        PRIMARY KEY(user_id, dungeon_id)
+      );
+
       CREATE TABLE IF NOT EXISTS npc_adventurers (
         id                SERIAL PRIMARY KEY,
         npc_id            VARCHAR(20) UNIQUE NOT NULL,
@@ -232,6 +268,7 @@ export async function initDatabase() {
       ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_level    INTEGER     DEFAULT 1;
       ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_xp       INTEGER     DEFAULT 0;
       ALTER TABLE items    ADD COLUMN IF NOT EXISTS zone_key         TEXT        DEFAULT NULL;
+      ALTER TABLE items    ADD COLUMN IF NOT EXISTS class_restriction VARCHAR(50) DEFAULT NULL;
     `);
 
     // Migrer zone_min → zone_key si zone_key est vide
@@ -384,6 +421,40 @@ export async function initDatabase() {
         ('Cuirasse Inébranlable',      'armor', 'epic',      40, 'crit_reduction', 40, 'dragon'),
         ('Armure Légendaire du Titan', 'armor', 'legendary', 60, 'crit_reduction', 50, 'void')
         ON CONFLICT DO NOTHING
+      `);
+    }
+
+    // ─── ITEMS EXCLUSIFS DONJONS (idempotent) ────────────────────────────────
+    const { rows: dungeonItemCheck } = await client.query(
+      "SELECT COUNT(*) FROM items WHERE name = 'Couronne du Roi Gobelin'"
+    );
+    if (parseInt(dungeonItemCheck[0].count) === 0) {
+      await client.query(`
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_key) VALUES
+        ('Couronne du Roi Gobelin',  'armor',     'legendary',   0,  30,  50, 'crit_reduction', 25, 'forest'),
+        ('Grimoire de l''Archimage', 'weapon',    'legendary',  60,   0,   0, 'ignore_def',     50, 'ruins'),
+        ('Peau de Golem',            'armor',     'legendary',   0,  80, 100, 'thorns',         30, 'mines'),
+        ('Cendres du Seigneur',      'accessory', 'legendary',  50,  30,   0, 'absorb',         40, 'castle'),
+        ('Écaille du Dragon Ancien', 'armor',     'legendary',   0, 100, 150, 'regen',          30, 'dragon'),
+        ('Trident Démoniaque',       'weapon',    'legendary',  90,   0,   0, 'lifesteal',      35, 'abyss'),
+        ('Fragment d''Éternité',     'accessory', 'legendary',  80,  80,  80, 'absorb',         50, 'void'),
+        ('Anneau du Temps',          'accessory', 'legendary',  70,   0,   0, 'ignore_def',     60, 'special'),
+        ('Lame des Légendes',        'weapon',    'legendary', 120,   0,   0, 'ignore_def',     75, 'special')
+      `);
+    }
+
+    // ─── SEED DONJONS (idempotent) ────────────────────────────────────────────
+    const { rows: dungeonCount } = await client.query("SELECT COUNT(*) FROM dungeons");
+    if (parseInt(dungeonCount[0].count) === 0) {
+      await client.query(`
+        INSERT INTO dungeons (name, zone_key, boss_name, boss_hp, boss_atk, boss_def) VALUES
+        ('Caverne Oubliée',        'forest', 'Roi Gobelin',          500,   25,  10),
+        ('Crypte Maudite',         'ruins',  'Archimage Déchu',      800,   40,  15),
+        ('Profondeurs Infernales', 'mines',  'Golem de Pierre',      1200,  55,  30),
+        ('Trône des Condamnés',    'castle', 'Seigneur des Cendres', 2000,  80,  40),
+        ('Antre du Dragon Ancien', 'dragon', 'Dragon Ancien',        4000,  120, 60),
+        ('Abîme Sans Fond',        'abyss',  'Seigneur Démon',       8000,  180, 80),
+        ('Cœur du Néant',          'void',   'Entité du Vide',       15000, 300, 150)
       `);
     }
 

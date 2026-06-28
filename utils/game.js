@@ -584,19 +584,20 @@ export function getStatBonus(weapon, armor, effectKey, accessory = null) {
 }
 
 export function computeStats(player, weapon, armor, accessory = null) {
+  const n = (v) => parseInt(v, 10) || 0;
   return {
-    atk: player.atk
-      + (weapon?.atk_bonus || 0)    + (weapon?.rolled_atk || 0)
-      + (armor?.atk_bonus || 0)     + (armor?.rolled_atk || 0)
-      + (accessory?.atk_bonus || 0) + (accessory?.rolled_atk || 0),
-    def: player.def
-      + (weapon?.def_bonus || 0)    + (weapon?.rolled_def || 0)
-      + (armor?.def_bonus || 0)     + (armor?.rolled_def || 0)
-      + (accessory?.def_bonus || 0) + (accessory?.rolled_def || 0),
-    maxHp: player.max_hp
-      + (weapon?.hp_bonus || 0)    + (weapon?.rolled_hp || 0)
-      + (armor?.hp_bonus || 0)     + (armor?.rolled_hp || 0)
-      + (accessory?.hp_bonus || 0) + (accessory?.rolled_hp || 0),
+    atk: n(player.atk)
+      + n(weapon?.atk_bonus)    + n(weapon?.rolled_atk)
+      + n(armor?.atk_bonus)     + n(armor?.rolled_atk)
+      + n(accessory?.atk_bonus) + n(accessory?.rolled_atk),
+    def: n(player.def)
+      + n(weapon?.def_bonus)    + n(weapon?.rolled_def)
+      + n(armor?.def_bonus)     + n(armor?.rolled_def)
+      + n(accessory?.def_bonus) + n(accessory?.rolled_def),
+    maxHp: n(player.max_hp)
+      + n(weapon?.hp_bonus)    + n(weapon?.rolled_hp)
+      + n(armor?.hp_bonus)     + n(armor?.rolled_hp)
+      + n(accessory?.hp_bonus) + n(accessory?.rolled_hp),
   };
 }
 

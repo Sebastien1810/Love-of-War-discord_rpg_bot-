@@ -208,7 +208,17 @@ async function processVictory(
   const netGold = Math.max(0, goldEarned - goldStolen);
   await pool.query(
     `UPDATE players SET xp=$1,xp_next=$2,level=$3,atk=$4,def=$5,max_hp=$6,hp=GREATEST(1,LEAST($7,$6)),gold=gold+$8,monsters_killed=monsters_killed+1,attacks_used=attacks_used+1 WHERE user_id=$9`,
-    [xp, xp_next, level, atk, def, max_hp, hpAfter, netGold, userId],
+    [
+      parseInt(xp, 10)      || 0,
+      parseInt(xp_next, 10) || 1,
+      parseInt(level, 10)   || 1,
+      parseInt(atk, 10)     || 1,
+      parseInt(def, 10)     || 1,
+      parseInt(max_hp, 10)  || 1,
+      parseInt(hpAfter, 10) || 1,
+      parseInt(netGold, 10) || 0,
+      userId,
+    ],
   );
 
   // Vérifier palier spé
@@ -2055,7 +2065,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     const respHp = Math.max(1, Math.floor(state.maxHp * 0.15));
     await pool.query(
       "UPDATE players SET hp=$1,attacks_used=attacks_used+1,gold=GREATEST(0,gold-$3) WHERE user_id=$2",
-      [respHp, userId, state.goldStolen || 0],
+      [Math.round(respHp), userId, Math.round(state.goldStolen || 0)],
     );
     const iDefeatEmbed = new EmbedBuilder()
       .setTitle(`💀 Défaite — ${base.emoji} ${base.name}`)

@@ -788,37 +788,43 @@ export async function execute(interaction) {
     } catch {
       return; // interaction expirée, ignorer ce clic
     }
-    const { phase } = state;
+    try {
+      const { phase } = state;
 
-    if (phase === "zone" && btn.customId.startsWith("zone_")) {
-      state.zoneKey = btn.customId.replace("zone_", "");
-      state.phase = "mode";
-      const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
-      await safeEdit(mainMsg, { embeds: [mEmbed], components: [row] });
-    } else if (
-      phase === "mode" &&
-      (btn.customId === "mode_auto" || btn.customId === "mode_interactive")
-    ) {
-      await startCombat(
-        state,
-        mainMsg,
-        player,
-        btn.customId === "mode_auto" ? "auto" : "interactive",
-      );
-    } else if (phase === "combat_interactive") {
-      await handleCombatTurn(btn, state, mainMsg, player);
-    } else if (phase === "replay") {
-      player = await getPlayer(userId);
-      if (btn.customId === "replay_change") {
-        state.phase = "zone";
-        const { embed: zEmbed, rows: zRows } = zoneMenuEmbed(player);
-        await safeEdit(mainMsg, { embeds: [zEmbed], components: zRows });
-      } else if (btn.customId.startsWith("replay_")) {
-        state.zoneKey = btn.customId.replace("replay_", "");
+      if (phase === "zone" && btn.customId.startsWith("zone_")) {
+        state.zoneKey = btn.customId.replace("zone_", "");
         state.phase = "mode";
         const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
         await safeEdit(mainMsg, { embeds: [mEmbed], components: [row] });
+      } else if (
+        phase === "mode" &&
+        (btn.customId === "mode_auto" || btn.customId === "mode_interactive")
+      ) {
+        await startCombat(
+          state,
+          mainMsg,
+          player,
+          btn.customId === "mode_auto" ? "auto" : "interactive",
+        );
+      } else if (phase === "combat_interactive") {
+        await handleCombatTurn(btn, state, mainMsg, player);
+      } else if (phase === "replay") {
+        player = await getPlayer(userId);
+        if (btn.customId === "replay_change") {
+          state.phase = "zone";
+          const { embed: zEmbed, rows: zRows } = zoneMenuEmbed(player);
+          await safeEdit(mainMsg, { embeds: [zEmbed], components: zRows });
+        } else if (btn.customId.startsWith("replay_")) {
+          state.zoneKey = btn.customId.replace("replay_", "");
+          state.phase = "mode";
+          const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
+          await safeEdit(mainMsg, { embeds: [mEmbed], components: [row] });
+        }
       }
+    } catch (err) {
+      console.error('[Combat] Erreur dans le handler collector:', err);
+      activePveUsers.delete(userId);
+      collector.stop('error');
     }
   });
 
@@ -1074,7 +1080,7 @@ async function runAutoFight(
     eleBurnTurns = 0,
     eleBurnDmg = 20,
     brdMissTurns = 0,
-    brdSelfDmgTurns = 0;
+    brdSelfDmgTurns = 0,
     wolfExtraTurns = 0,
     wolfExtraCount = 0,
     wolfFuryTurns = 0,

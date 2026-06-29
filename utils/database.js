@@ -275,6 +275,30 @@ export async function initDatabase() {
       ALTER TABLE items    ADD COLUMN IF NOT EXISTS class_restriction VARCHAR(50) DEFAULT NULL;
     `);
 
+    // ─── MIGRATION MÉTIERS — assigne profession aux joueurs existants ─────────
+    await client.query(`
+      UPDATE players SET
+        profession = CASE
+          WHEN specialization = 'paladin'      THEN 'Forgeron Sacré'
+          WHEN specialization = 'berserker'    THEN 'Forgeron de Sang'
+          WHEN specialization = 'dk'           THEN 'Forgeron des Ténèbres'
+          WHEN specialization = 'necro'        THEN 'Nécro-Enchanteur'
+          WHEN specialization = 'elementalist' THEN 'Enchanteur Élémentaire'
+          WHEN specialization = 'bard'         THEN 'Enchanteur Harmonique'
+          WHEN specialization = 'assassin'     THEN 'Artificier des Ombres'
+          WHEN specialization = 'ranger'       THEN 'Artificier Naturel'
+          WHEN specialization = 'bounty'       THEN 'Artificier de Chasse'
+          WHEN specialization = 'forgeur'      THEN 'Ingénieur de Combat'
+          WHEN class = 'warrior'               THEN 'Forgeron de Guerre'
+          WHEN class = 'mage'                  THEN 'Enchanteur'
+          WHEN class = 'archer'                THEN 'Artificier'
+          ELSE profession
+        END,
+        craft_level = COALESCE(NULLIF(craft_level, 0), 1),
+        craft_xp    = COALESCE(craft_xp, 0)
+      WHERE profession IS NULL OR craft_level IS NULL OR craft_level = 0
+    `);
+
     // ─── TABLES MÉTIERS ───────────────────────────────────────────────────────
     await client.query(`
       CREATE TABLE IF NOT EXISTS materials (

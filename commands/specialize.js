@@ -129,7 +129,11 @@ async function showBranchSelect(interaction, player, cls) {
 
     const newProfession = PROFESSIONS[branchKey]?.name || player.profession;
     await pool.query(
-      "UPDATE players SET specialization=$1, spec_chosen=true, profession=$2 WHERE user_id=$3",
+      `UPDATE players SET
+         specialization=$1, spec_chosen=true, profession=$2,
+         craft_level=GREATEST(1, COALESCE(craft_level, 1)),
+         craft_xp=COALESCE(craft_xp, 0)
+       WHERE user_id=$3`,
       [branchKey, newProfession, player.user_id],
     );
 

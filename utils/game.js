@@ -1026,6 +1026,7 @@ export const PROFESSIONS = {
   assassin:    { name: 'Artificier des Ombres',     emoji: '🗡️', color: 0x1a252f },
   ranger:      { name: 'Artificier Naturel',        emoji: '🌿', color: 0x229954 },
   bounty:      { name: 'Artificier de Chasse',      emoji: '💰', color: 0xd4ac0d },
+  forgeur:     { name: 'Ingénieur de Combat',       emoji: '🔧', color: 0xe67e22 },
 };
 
 export const MONSTER_MATERIALS = {

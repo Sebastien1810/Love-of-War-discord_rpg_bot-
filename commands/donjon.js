@@ -10,6 +10,7 @@ import { pool } from '../utils/database.js';
 import {
   computeStats,
   getPlayerSkills,
+  getPlayerSkillsWithChoices,
   DUNGEON_CONFIG,
   SPECIAL_DUNGEONS,
   hpBar,
@@ -401,7 +402,7 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
 
     const currentId = aliveMids[currentMemberIndex % aliveMids.length];
     const p = playerDataMap[currentId];
-    const skills = getPlayerSkills(p.class, parseInt(p.level), p.skill_specs || {}, p.specialization || null);
+    const skills = getPlayerSkillsWithChoices(p);
 
     const { display } = await buildGroupDisplay(monster, isBoss);
     const row = buildGroupRow(currentId, skills);
@@ -419,7 +420,7 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
       const p2 = playerDataMap[currentId];
       const { weapon, armor, accessory } = await fetchEquipped(p2);
       const stats = computeStats(p2, weapon, armor, accessory);
-      const skills2 = getPlayerSkills(p2.class, parseInt(p2.level), p2.skill_specs || {}, p2.specialization || null);
+      const skills2 = getPlayerSkillsWithChoices(p2);
 
       let dmg = Math.max(1, Math.floor(calcDamage(stats.atk, monster.def) * (0.85 + Math.random() * 0.3)));
 
@@ -610,12 +611,7 @@ export async function execute(interaction) {
     // Calcule les stats avec équipement
     const { weapon, armor, accessory } = await fetchEquipped(player);
     const stats = computeStats(player, weapon, armor, accessory);
-    const skills = getPlayerSkills(
-      player.class,
-      parseInt(player.level),
-      player.skill_specs || {},
-      player.specialization || null
-    );
+    const skills = getPlayerSkillsWithChoices(player);
 
     activeCombatUsers.add(userId);
 

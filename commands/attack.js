@@ -736,10 +736,26 @@ function computeSkillDamage(
   if (skillId === "nec_2") return 0;
   if (skillId === "nec_3") return 0;
   if (skillId === "nec_4") return 0;
+  if (skillId === "nec_dmg1") return 0;
+  if (skillId === "nec_poison1") return 0;
   if (skillId === "nec_5") return 0;
   if (skillId === "nec_6") return 0;
   if (skillId === "nec_7") return 0;
+  if (skillId === "nec_poison2") return 0;
+  if (skillId === "nec_dmg2") return 0;
   if (skillId === "nec_ult") return 0;
+  if (skillId === "nec_choice_18a") return 0;
+  if (skillId === "nec_choice_21a") return 0;
+
+  // ── FORGEUR DE COMBAT ─────────────────────────────────────────────────────────
+  if (skillId === "for_1") return 0;
+  if (skillId === "for_2") return 0;
+  if (skillId === "for_3") return 0;
+  if (skillId === "for_4") return 0;
+  if (skillId === "for_5") return 0;
+  if (skillId === "for_ult") return 0;
+  if (skillId === "for_choice_21a") return 0;
+  if (skillId === "for_choice_24a") return 0;
 
   // ── ÉLÉMENTALISTE ────────────────────────────────────────────────────────────
   if (skillId === "ele_1") return calcDamage(atk, mDef, { ignoreDef });
@@ -1145,6 +1161,57 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
       state.forTurrets = [];
       desc += `💥 PROTOCOLE ULTIME — ${count} tourelles explosent → ${dmg} AoE ! `;
     } else desc += `💥 Aucune tourelle active ! `;
+  }
+
+  // ── CHOIX ACTIFS NÉCROMANCIEN ──────────────────────────────────────────────
+  if (skillId === "nec_choice_18a" && Array.isArray(state.necUndeads)) {
+    const cost = Math.floor((state.maxHp || 100) * 0.15);
+    state.pHp = Math.max(1, (state.pHp || 0) - cost);
+    const MAX_UNDEAD = state.necMaxUndead || 3;
+    const atk = state.baseAtk || 10;
+    let summoned = 0;
+    for (let i = 0; i < 2; i++) {
+      if (state.necUndeads.length < MAX_UNDEAD) {
+        const sMult = state.necEliteSummons ? 1.8 : 1;
+        state.necUndeads.push({ role: 'skeleton', atk: Math.floor(atk * 0.20 * sMult), hp: 50, maxHp: 50 });
+        summoned++;
+      }
+    }
+    desc += `😈 Pacte Démoniaque — -${cost} HP → ${summoned} squelette(s) invoqué(s) ! `;
+  }
+  if (skillId === "nec_choice_21a" && Array.isArray(state.necUndeads)) {
+    const tgt = state.monsters?.[state.targetIndex];
+    let totalDmg = 0;
+    for (const u of state.necUndeads) totalDmg += u.atk || 0;
+    if (tgt && tgt.alive && totalDmg > 0) {
+      tgt.hp = Math.max(0, tgt.hp - totalDmg);
+      if (tgt.hp <= 0) tgt.alive = false;
+      state.mHp = tgt.hp;
+    }
+    desc += `🎯 Commandement Brutal — armée concentrée : ${totalDmg} dmg ! `;
+  }
+
+  // ── CHOIX ACTIFS FORGEUR ───────────────────────────────────────────────────
+  if (skillId === "for_choice_21a" && Array.isArray(state.forTurrets)) {
+    const tgt = state.monsters?.[state.targetIndex];
+    let totalTurretDmg = 0;
+    for (const t of state.forTurrets) totalTurretDmg += t.atk || 0;
+    if (tgt && tgt.alive && totalTurretDmg > 0) {
+      tgt.hp = Math.max(0, tgt.hp - totalTurretDmg);
+      if (tgt.hp <= 0) tgt.alive = false;
+      state.mHp = tgt.hp;
+    }
+    desc += `🎯 Salve Coordonnée — ${state.forTurrets.length} tourelles → ${totalTurretDmg} dmg ! `;
+  }
+  if (skillId === "for_choice_24a" && Array.isArray(state.forTurrets)) {
+    const MAX_TURRETS = state.forMaxTurrets || 5;
+    if (state.forTurrets.length < MAX_TURRETS) {
+      const tgt = state.monsters?.[state.targetIndex];
+      const golemAtk = tgt ? Math.floor(tgt.atk * 0.50) : Math.floor((state.baseAtk || 10) * 1.5);
+      const golemHp  = tgt ? Math.floor((tgt.maxHp || 100) * 0.50) : 300;
+      state.forTurrets.push({ role: 'colossus', atk: golemAtk, hp: golemHp, maxHp: golemHp });
+      desc += `🏰 Golem Colossal déployé (ATK:${golemAtk} HP:${golemHp}) ! `;
+    } else desc += `🏰 Emplacements pleins — Golem Colossal annulé ! `;
   }
 
   return desc;
@@ -2602,10 +2669,15 @@ async function handleCombatTurn(btn, state, msg, player) {
       mHp,
       monsterMaxHp,
     );
-    // Skills AoE traités dans applySkillSideEffects — pdmg=0
-    if (skId === 'nec_4' || skId === 'nec_dmg1' || skId === 'nec_dmg2' || skId === 'for_ult') { pdmg = 0; }
-    // nec_6 : Commandement des Morts — invocations ont déjà attaqué, pdmg=0
-    if (skId === 'nec_6') { pdmg = 0; }
+    // Skills utilitaires/AoE traités dans applySkillSideEffects — pdmg=0
+    const ZERO_DMG_SKILLS = new Set([
+      'nec_1','nec_2','nec_3','nec_4','nec_5','nec_6','nec_7','nec_ult',
+      'nec_dmg1','nec_dmg2','nec_poison1','nec_poison2',
+      'nec_choice_18a','nec_choice_21a',
+      'for_1','for_2','for_3','for_4','for_5','for_ult',
+      'for_choice_21a','for_choice_24a',
+    ]);
+    if (ZERO_DMG_SKILLS.has(skId)) { pdmg = 0; }
     // rng_5 : instinct de chasse — loup frappe en critique ce tour
     if (skId === 'rng_5' && state.wolfActive) {
       const totalWolves = 1 + (state.wolfExtraTurns > 0 ? (state.wolfExtraCount || 0) : 0);

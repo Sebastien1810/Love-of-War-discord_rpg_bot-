@@ -1250,11 +1250,12 @@ export async function execute(interaction) {
       json_agg(json_build_object('user_id', gm.user_id, 'username', gm.username)) as members
      FROM groups g
      JOIN group_members gm ON g.id = gm.group_id
-     WHERE gm.user_id = $1
+     WHERE g.id = (SELECT group_id FROM group_members WHERE user_id = $1)
      GROUP BY g.id`,
     [userId]
   );
   if (grpRows.length > 0) {
+    console.log('[GROUP] membres récupérés pour le combat:', grpRows[0].members.map(m => m.username));
     return await launchGroupCombat(interaction, grpRows[0], grpRows[0].members);
   }
 

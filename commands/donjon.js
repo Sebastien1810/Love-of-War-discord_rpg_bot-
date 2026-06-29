@@ -601,10 +601,11 @@ export async function execute(interaction) {
       `SELECT g.id, g.leader_id, g.invite_code, g.status,
         json_agg(json_build_object('user_id', gm.user_id, 'username', gm.username)) as members
        FROM groups g JOIN group_members gm ON g.id = gm.group_id
-       WHERE gm.user_id = $1 GROUP BY g.id`,
+       WHERE g.id = (SELECT group_id FROM group_members WHERE user_id = $1) GROUP BY g.id`,
       [userId]
     );
     if (grpRows.length > 0) {
+      console.log('[GROUP] membres récupérés pour le donjon:', grpRows[0].members.map(m => m.username));
       return await runGroupDungeon(interaction, config, zone, grpRows[0], grpRows[0].members);
     }
 

@@ -38,6 +38,8 @@ import {
   rollMobCount,
   pickNpcAlly,
   MONSTER_MATERIALS,
+  rollItemRarityWithVariant,
+  getNamedBossLoot,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 
@@ -95,44 +97,40 @@ async function getEquipped(player) {
   return { weapon, armor, accessory };
 }
 
-async function rollLoot(zoneKey, userId) {
-  const zone = ZONES[zoneKey];
-  const legendaryChance = {
-    forest: 0,
-    ruins: 0,
-    mines: 0.01,
-    castle: 0.03,
-    dragon: 0.06,
-    abyss: 0.1,
-    void: 0.2,
-  };
+export async function rollLootForVictory(zoneKey, isNamed, variantKey, userId, dropMult = 1.0, forced = false) {
   let rarity;
-  if (Math.random() < (legendaryChance[zoneKey] || 0)) {
-    rarity = "legendary";
+  if (isNamed) {
+    rarity = getNamedBossLoot(zoneKey);
+  } else if (forced) {
+    rarity = rollItemRarityWithVariant(zoneKey, variantKey, 999);
   } else {
-    const pool_rarities = zone.lootRarities.filter((r) => r !== "legendary");
-    rarity = pool_rarities[Math.floor(Math.random() * pool_rarities.length)];
+    rarity = rollItemRarityWithVariant(zoneKey, variantKey, dropMult);
   }
-  const { rows } = await pool.query(
-    "SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1",
-    [rarity],
-  );
+  if (!rarity) return null;
+  const { rows } = await pool.query('SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1', [rarity]);
   if (!rows.length) return null;
   const item = rows[0];
   const rolled = rollItemStats(item);
   const { rows: invRows } = await pool.query(
-    `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [
-      userId,
-      item.id,
-      rolled.rolled_atk,
-      rolled.rolled_def,
-      rolled.rolled_hp,
-      rolled.rolled_effect_val,
-    ],
+    `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [userId, item.id, rolled.rolled_atk, rolled.rolled_def, rolled.rolled_hp, rolled.rolled_effect_val],
   );
-  return { ...item, ...rolled, inv_id: invRows[0].id };
+  return { ...item, ...rolled, inv_id: invRows[0].id, isNamedBossLoot: !!isNamed };
+}
+
+const _BOSS_RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
+export async function rollDungeonBossLoot(zone, userId) {
+  let rarity = rollItemRarityWithVariant(zone, null, 999);
+  if (!rarity || _BOSS_RARITY_ORDER.indexOf(rarity) < _BOSS_RARITY_ORDER.indexOf('epic')) rarity = 'epic';
+  const { rows } = await pool.query('SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1', [rarity]);
+  if (!rows.length) return null;
+  const item = rows[0];
+  const rolled = rollItemStats(item);
+  const { rows: invRows } = await pool.query(
+    `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [userId, item.id, rolled.rolled_atk, rolled.rolled_def, rolled.rolled_hp, rolled.rolled_effect_val],
+  );
+  return { ...item, ...rolled, inv_id: invRows[0].id, rarity };
 }
 
 async function processVictory(
@@ -158,12 +156,10 @@ async function processVictory(
   const penalty = xpPenaltyMult(player.level, monster.min_level || 1);
   const xpEarned = Math.floor(monster.xp_reward * variant.xpMult * penalty * xpMult * 0.5);
   let lootItem = null;
-  const lootRoll = variant.lootGuaranteed ? 1 : Math.random();
-  if (lootRoll < monster.loot_chance + variant.lootBonus)
-    lootItem = await rollLoot(zoneKey, userId);
+  lootItem = await rollLootForVictory(zoneKey, isNamed, variant.key, userId, 1.0, variant.lootGuaranteed || false);
   // Chasseur de Primes extra loot
   for (let i = 0; i < extraLoot; i++) {
-    await rollLoot(zoneKey, userId);
+    await rollLootForVictory(zoneKey, false, variant.key, userId, 1.0, false);
   }
 
   // Fragments bonus variantes élites
@@ -376,18 +372,18 @@ async function processVictoryMulti(state, player, userId) {
   const { weapon, armor, accessory } = state;
   let totalXp = 0, totalGold = 0;
   const lootItems = [];
-  for (const mob of state.monsters) {
+  const MULTI_MULTS = [1.0, 0.6, 0.3];
+  for (let mobIdx = 0; mobIdx < state.monsters.length; mobIdx++) {
+    const mob = state.monsters[mobIdx];
     const goldMult = state.bntGoldBonus || 1;
     const xpMult   = state.bntXpBonus   || 1;
     const penalty  = xpPenaltyMult(player.level, mob.baseRef?.min_level || 1);
     totalXp  += Math.floor((mob.xpReward || 0) * penalty * xpMult * 0.5);
     const gold = Math.floor(Math.random() * ((mob.goldMax || 20) - (mob.goldMin || 5) + 1)) + (mob.goldMin || 5);
     totalGold += Math.floor(gold * goldMult);
-    const lootRoll = mob.lootGuaranteed ? 1 : Math.random();
-    if (lootRoll < (mob.lootChance || 0.1) + (mob.lootBonus || 0)) {
-      const item = await rollLoot(mob.zoneKey, userId);
-      if (item) lootItems.push(item);
-    }
+    const dropMult = MULTI_MULTS[Math.min(mobIdx, MULTI_MULTS.length - 1)];
+    const item = await rollLootForVictory(mob.zoneKey, mob.isNamed, mob.variantRef?.key, userId, dropMult, mob.lootGuaranteed || false);
+    if (item) lootItems.push(item);
     if ((mob.fragsBonus || 0) > 0) {
       await pool.query(`INSERT INTO fragments (user_id,amount) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET amount=fragments.amount+$2`, [userId, mob.fragsBonus]);
     }
@@ -395,7 +391,7 @@ async function processVictoryMulti(state, player, userId) {
       pool.query("UPDATE monsters SET monster_xp=monster_xp+1,monster_level=monster_level+1 WHERE id=$1", [mob.baseRef.id]).catch(() => {});
     }
   }
-  for (let i = 0; i < (state.bntExtraLoot || 0); i++) await rollLoot(state.zoneKey, userId);
+  for (let i = 0; i < (state.bntExtraLoot || 0); i++) await rollLootForVictory(state.zoneKey, false, null, userId, 1.0, false);
 
   let { level, xp, xp_next, atk, def, max_hp } = player;
   xp += totalXp;
@@ -423,7 +419,7 @@ async function processVictoryMulti(state, player, userId) {
 async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey) {
   const lootLines = (outcome.lootItems || []).map(item => {
     const r2 = RARITY[item.rarity]; const fx2 = formatItemEffects(item);
-    return `${r2.emoji} **${item.name}** (${r2.label})${fx2 ? '\n' + fx2 : ''}`;
+    return `${item.isNamedBossLoot ? '🌟 ' : ''}${r2.emoji} **${item.name}** (${r2.label})${fx2 ? '\n' + fx2 : ''}`;
   });
   const title = state.monsters.length > 1
     ? `🏆 Victoire — ${state.monsters.length} monstres vaincus !`
@@ -1829,7 +1825,7 @@ async function runAutoFight(
       );
     if (outcome.lootItem)
       embed.addFields({
-        name: "🎁 Butin",
+        name: isNamed ? "🌟 Butin de boss !" : "🎁 Butin",
         value: `${r.emoji} **${outcome.lootItem.name}** (${r.label})${fx ? "\n" + fx : ""}`,
       });
     if (outcome.fragsBonus > 0)

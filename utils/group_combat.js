@@ -7,7 +7,7 @@ import {
 } from 'discord.js';
 import { pool } from './database.js';
 import { activePvpUsers } from './pvp.js';
-import { activeCombatUsers } from '../commands/attack.js';
+import { activeCombatUsers, rollLootForVictory } from '../commands/attack.js';
 import {
   computeStats,
   getPlayerSkills,
@@ -16,6 +16,7 @@ import {
   skillPower,
   calcDamage,
   MONSTER_MATERIALS,
+  RARITY,
 } from './game.js';
 
 // ─── STATE GLOBAL ─────────────────────────────────────────────────────────────
@@ -227,6 +228,24 @@ async function endGroupCombat(state, group, client) {
     }
     const matEntries = Object.entries(droppedMaterials);
 
+    // Item drops (80% du taux normal, anti-flood multi-mobs)
+    const GRP_MULTS = [1.0, 0.6, 0.3];
+    const GROUP_DROP_MULT = 0.8;
+    const aliveMids = state.members.filter(m => m.alive && !m.spectating).map(m => m.user_id);
+    const itemLines = [];
+    if (aliveMids.length) {
+      for (let mobIdx = 0; mobIdx < state.monsters.length; mobIdx++) {
+        const mob = state.monsters[mobIdx];
+        const dropMult = GRP_MULTS[Math.min(mobIdx, GRP_MULTS.length - 1)] * GROUP_DROP_MULT;
+        const recipientId = aliveMids[Math.floor(Math.random() * aliveMids.length)];
+        const item = await rollLootForVictory(state.zoneKey, mob.isNamed, mob.variantRef?.key, recipientId, dropMult, mob.lootGuaranteed || false);
+        if (item) {
+          const recip = state.members.find(m => m.user_id === recipientId);
+          itemLines.push(`🎁 ${RARITY[item.rarity].emoji} **${item.name}** → **${recip?.username || recipientId}**`);
+        }
+      }
+    }
+
     let rewardLines = '';
     for (const m of state.members) {
       await pool.query(
@@ -255,9 +274,13 @@ async function endGroupCombat(state, group, client) {
     if (matEntries.length) {
       matLine = '\n🧪 **Matériaux** : ' + matEntries.map(([n, q]) => `${n} ×${q}`).join(' | ');
     }
+    let itemLine = '';
+    if (itemLines.length) {
+      itemLine = '\n' + itemLines.join('\n');
+    }
 
     await state.combatMsg.edit({
-      content: `🏆 **Victoire !** Le groupe a vaincu tous les ennemis !\n\n**Récompenses**\n${rewardLines}${matLine}`,
+      content: `🏆 **Victoire !** Le groupe a vaincu tous les ennemis !\n\n**Récompenses**\n${rewardLines}${matLine}${itemLine}`,
       components: [],
     }).catch(() => {});
 

@@ -355,6 +355,51 @@ export const LEGENDARY_DROP_CHANCE = {
   forest: 0, ruins: 0, mines: 0.01, castle: 0.03, dragon: 0.06, abyss: 0.1, void: 0.2,
 };
 
+// ─── ZONE DROP RATES ─────────────────────────────────────────────────────────
+export const ZONE_DROP_RATES = {
+  forest: { drop_chance: 0.40, weights: { common: 85, rare: 15, epic: 0,  legendary: 0  } },
+  ruins:  { drop_chance: 0.38, weights: { common: 75, rare: 25, epic: 0,  legendary: 0  } },
+  mines:  { drop_chance: 0.35, weights: { common: 65, rare: 28, epic: 7,  legendary: 0  } },
+  castle: { drop_chance: 0.32, weights: { common: 55, rare: 38, epic: 7,  legendary: 0  } },
+  dragon: { drop_chance: 0.30, weights: { common: 40, rare: 40, epic: 16, legendary: 4  } },
+  abyss:  { drop_chance: 0.28, weights: { common: 25, rare: 40, epic: 28, legendary: 7  } },
+  void:   { drop_chance: 0.25, weights: { common: 10, rare: 33, epic: 43, legendary: 14 } },
+};
+
+const _RARITY_ORDER     = ['common', 'rare', 'epic', 'legendary'];
+const _ELITE_DROP_KEYS  = new Set(['corrupted', 'mystic', 'frantic', 'precious']);
+
+export function rollItemRarity(zone, dropMult = 1.0) {
+  const cfg = ZONE_DROP_RATES[zone];
+  if (!cfg || Math.random() >= cfg.drop_chance * dropMult) return null;
+  const w = cfg.weights;
+  const total = w.common + w.rare + w.epic + w.legendary;
+  let roll = Math.random() * total;
+  for (const r of _RARITY_ORDER) { roll -= w[r]; if (roll <= 0) return r; }
+  return 'common';
+}
+
+export function rollItemRarityWithVariant(zone, variantKey = null, dropMult = 1.0) {
+  const rarity = rollItemRarity(zone, dropMult);
+  if (!rarity) return null;
+  if (variantKey && _ELITE_DROP_KEYS.has(variantKey)) {
+    const idx = _RARITY_ORDER.indexOf(rarity);
+    if (idx < _RARITY_ORDER.length - 1) return _RARITY_ORDER[idx + 1];
+  }
+  return rarity;
+}
+
+export function getNamedBossLoot(zone) {
+  const cfg = ZONE_DROP_RATES[zone];
+  if (!cfg) return 'rare';
+  const eligible = _RARITY_ORDER.slice(1).filter(r => cfg.weights[r] > 0);
+  if (!eligible.length) return 'rare';
+  const total = eligible.reduce((s, r) => s + cfg.weights[r], 0);
+  let roll = Math.random() * total;
+  for (const r of eligible) { roll -= cfg.weights[r]; if (roll <= 0) return r; }
+  return 'rare';
+}
+
 // ─── VARIANTES ────────────────────────────────────────────────────────────────
 export const VARIANTS = [
   { key: "normal",   label: null,       hpMult: 1.0, atkMult: 1.0, defMult: 1.0, lootBonus: 0,    xpMult: 1.0, chance: 0.55 },

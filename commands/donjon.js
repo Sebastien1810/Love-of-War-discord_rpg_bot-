@@ -15,8 +15,9 @@ import {
   hpBar,
   skillPower,
   calcDamage,
+  RARITY,
 } from '../utils/game.js';
-import { activeCombatUsers } from './attack.js';
+import { activeCombatUsers, rollLootForVictory, rollDungeonBossLoot } from './attack.js';
 import { activePvpUsers } from '../utils/pvp.js';
 
 export const data = new SlashCommandBuilder()
@@ -194,6 +195,13 @@ async function completeDungeon(msg, state, player, config, zone) {
     }
   }
 
+  // Item de boss garanti — minimum Épique
+  const bossItem = await rollDungeonBossLoot(zone, userId);
+  if (bossItem) {
+    const r = RARITY[bossItem.rarity];
+    lootText += `\n${r?.emoji || '🟣'} **Butin de boss :** ${bossItem.name} *(${r?.label || bossItem.rarity})*`;
+  }
+
   // Sauvegarde XP, gold et HP
   await pool.query(
     `UPDATE players SET
@@ -362,6 +370,7 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
           );
         }
       }
+      rewardText += '\n🏆 **Loot de boss (min. Épique)** distribué à chaque membre vivant !';
       rewardText += '\n⏰ Cooldown : 15 minutes avant de pouvoir y retourner.';
       await msg.edit({ content: rewardText, components: [] }).catch(() => {});
     } else {
@@ -467,8 +476,16 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
         for (const [uid, ms] of Object.entries(memberStates)) {
           await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [ms.hp, uid]);
         }
-        if (isBoss) { await cleanup(true); }
-        else {
+        if (isBoss) {
+          // Boss drop garanti minimum épique pour chaque membre vivant
+          const aliveMidsForDrop = getAliveMids();
+          for (const mid of aliveMidsForDrop) {
+            await rollDungeonBossLoot(zone, mid);
+          }
+          await cleanup(true);
+        } else {
+          // Item drop de salle (50% du taux normal) pour le joueur actif
+          await rollLootForVictory(zone, false, null, currentId, 0.5, false);
           currentRoom++;
           if (currentRoom > config.rooms) await runRoom(true);
           else await runRoom(false);
@@ -707,6 +724,13 @@ export async function execute(interaction) {
               await completeDungeon(msg, state, player, config, zone);
               activeCombatUsers.delete(userId);
               return;
+            }
+
+            // Item drop de salle (50% du taux normal)
+            const roomItem = await rollLootForVictory(zone, false, null, userId, 0.5, false);
+            if (roomItem) {
+              const rData = RARITY[roomItem.rarity];
+              state.logs.push(`🎁 ${rData?.emoji || '⚪'} **${roomItem.name}** (${rData?.label || roomItem.rarity}) droppé !`);
             }
 
             // Salle suivante

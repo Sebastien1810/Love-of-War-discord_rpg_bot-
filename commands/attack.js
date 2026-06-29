@@ -8,6 +8,10 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ComponentType,
+  ContainerBuilder,
+  TextDisplayBuilder,
+  SeparatorBuilder,
+  MessageFlags,
 } from "discord.js";
 import { pool, rollItemStats } from "../utils/database.js";
 import { activePvpUsers } from "../utils/pvp.js";
@@ -28,6 +32,8 @@ import {
   computeStats,
   getAvailableSkills,
   getPlayerSkills,
+  getPlayerSkillsWithChoices,
+  SPEC_SKILL_CHOICES,
   skillPower,
   getStatBonus,
   xpForNextLevel,
@@ -131,6 +137,114 @@ export async function rollDungeonBossLoot(zone, userId) {
     [userId, item.id, rolled.rolled_atk, rolled.rolled_def, rolled.rolled_hp, rolled.rolled_effect_val],
   );
   return { ...item, ...rolled, inv_id: invRows[0].id, rarity };
+}
+
+// ─── PASSIVE SKILL CHOICES ────────────────────────────────────────────────────
+function applyPassiveSkillChoices(player, state) {
+  const choices = player.skill_choices || {};
+  const spec = player.specialization;
+  if (!spec) return;
+  for (const [lvlStr, choiceId] of Object.entries(choices)) {
+    if (!choiceId || choiceId === 'true') continue;
+    const lvl = parseInt(lvlStr, 10);
+    const levelChoices = SPEC_SKILL_CHOICES[spec]?.[lvl];
+    if (!levelChoices) continue;
+    const chosen = String(choiceId).endsWith('a') ? levelChoices.a : levelChoices.b;
+    if (!chosen) continue;
+    switch (chosen.effect) {
+      // Nécromancien passifs
+      case 'expand_slots':    state.necMaxUndead = 5; break;
+      case 'elite_summons':   state.necEliteSummons = true; break;
+      case 'auto_summon':     state.necAutoSummon = true; break;
+      case 'life_link':       state.necLifeLink = true; break;
+      case 'death_aura':      state.necDeathAura = true; break;
+      case 'skeleton_warrior':state.necSkeletonWarrior = true; break;
+      case 'skeleton_archer_fast': state.necArcherFast = true; break;
+      case 'buff_existing':
+        for (const u of state.necUndeads) u.atk = Math.floor(u.atk * 1.4);
+        break;
+      // Forgeur passifs
+      case 'armor_plating':   state.forArmorPlating = true; break;
+      case 'double_shot':     state.forDoubleShot = true; break;
+      case 'iron_army':       state.forMaxTurrets = 5; for (const t of state.forTurrets) t.atkMult = (t.atkMult||1)*1.2; break;
+      case 'spider_burn':     state.forMiasmeActive = true; break;
+    }
+  }
+}
+
+// ─── CHOIX DE SORT APRÈS LEVEL-UP ────────────────────────────────────────────
+async function checkSkillChoiceUnlock(player, newLevel, channel) {
+  const spec = player.specialization;
+  if (!spec || !SPEC_SKILL_CHOICES[spec]) return;
+  const levelChoices = SPEC_SKILL_CHOICES[spec][newLevel];
+  if (!levelChoices) return;
+  const skillChoices = player.skill_choices || {};
+  if (skillChoices[newLevel]) return; // déjà choisi
+  const { a, b } = levelChoices;
+
+  const container = new ContainerBuilder()
+    .setAccentColor(0x9b59b6)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `🌟 **Niveau ${newLevel} atteint !**\n\n` +
+        `Tu dois choisir un nouveau sort — ce choix est **définitif**.\n\n` +
+        `**Option A — ${a.name}**\n${a.desc}\n\n` +
+        `**Option B — ${b.name}**\n${b.desc}`
+      )
+    )
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`skill_choice_${newLevel}_a_${player.user_id}`)
+          .setLabel(`🅰️ ${a.name}`)
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId(`skill_choice_${newLevel}_b_${player.user_id}`)
+          .setLabel(`🅱️ ${b.name}`)
+          .setStyle(ButtonStyle.Primary),
+      )
+    );
+
+  let choiceMsg;
+  try {
+    choiceMsg = await channel.send({ flags: MessageFlags.IsComponentsV2, components: [container] });
+  } catch { return; }
+
+  const collector = choiceMsg.createMessageComponentCollector({
+    filter: i => i.user.id === player.user_id,
+    time: 300000,
+    max: 1,
+  });
+
+  collector.on('collect', async i => {
+    await i.deferUpdate().catch(() => {});
+    const chosen = i.customId.includes('_a_') ? 'a' : 'b';
+    const chosenSkill = chosen === 'a' ? a : b;
+    const updatedChoices = { ...(player.skill_choices || {}), [newLevel]: chosenSkill.id };
+    await pool.query('UPDATE players SET skill_choices=$1 WHERE user_id=$2', [JSON.stringify(updatedChoices), player.user_id]).catch(() => {});
+    await choiceMsg.edit({
+      flags: MessageFlags.IsComponentsV2,
+      components: [new ContainerBuilder().setAccentColor(0x2ecc71)
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+          `✅ **${chosenSkill.name}** choisi ! Disponible dès le prochain combat.`
+        ))],
+    }).catch(() => {});
+  });
+
+  collector.on('end', async (_, reason) => {
+    if (reason === 'time') {
+      const updatedChoices = { ...(player.skill_choices || {}), [newLevel]: a.id };
+      await pool.query('UPDATE players SET skill_choices=$1 WHERE user_id=$2', [JSON.stringify(updatedChoices), player.user_id]).catch(() => {});
+      await choiceMsg.edit({
+        flags: MessageFlags.IsComponentsV2,
+        components: [new ContainerBuilder().setAccentColor(0x95a5a6)
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+            `⏰ Temps écoulé — **${a.name}** choisi par défaut.`
+          ))],
+      }).catch(() => {});
+    }
+  });
 }
 
 async function processVictory(
@@ -439,7 +553,8 @@ async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatL
   if (outcome.specUnlocked) e.addFields({ name: '⚡', value: `Utilisez \`/specialize\` — palier **${outcome.specUnlocked}** !` });
   const sp = getMonsterSprite(state.monsters[0]?.baseName);
   if (sp) e.setThumbnail(`attachment://${sp.filename}`);
-  return safeEdit(msg, { embeds: [e], components: [replayRow(zoneKey)], ...(sp ? { files: [sp.file] } : {}) });
+  await safeEdit(msg, { embeds: [e], components: [replayRow(zoneKey)], ...(sp ? { files: [sp.file] } : {}) });
+  if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
 }
 
 function zoneMenuEmbed(fp) {
@@ -806,29 +921,51 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
 
   // ── NÉCROMANCIEN (nouveau système invocations) ────────────────────────────────
   if (skillId.startsWith("nec_") && Array.isArray(state.necUndeads)) {
-    const MAX_UNDEAD = 3;
+    const MAX_UNDEAD = state.necMaxUndead || 3;
     const atk = state.baseAtk || 10;
 
     if (skillId === "nec_1") {
       if (state.necUndeads.length < MAX_UNDEAD) {
-        state.necUndeads.push({ role: 'skeleton',    atk: Math.floor(atk * (pow.atkPct || 0.20)), hp: 50, maxHp: 50, shieldReady: true });
-        desc += `🦴 Squelette Tank invoqué ! (${state.necUndeads.length}/${MAX_UNDEAD}) `;
+        const sMult = state.necEliteSummons ? 1.8 : 1;
+        const sHp = state.necEliteSummons ? 100 : 50;
+        state.necUndeads.push({ role: state.necSkeletonWarrior ? 'skeleton_warrior' : 'skeleton', atk: Math.floor(atk * (pow.atkPct || 0.20) * sMult), hp: sHp, maxHp: sHp, shieldReady: true, shieldCount: state.necSkeletonWarrior ? 2 : 1 });
+        desc += `🦴 Squelette${state.necSkeletonWarrior ? ' Guerrier' : ''} invoqué ! (${state.necUndeads.length}/${MAX_UNDEAD}) `;
       } else desc += `🦴 Armée pleine (${MAX_UNDEAD}/${MAX_UNDEAD}) ! `;
+    }
+    if (skillId === "nec_dmg1") {
+      // 40% ATK × nb invocations actives
+      const invocs = state.necUndeads.length;
+      if (invocs > 0) {
+        const dmg = Math.floor(atk * (pow.invocMult || 0.40) * invocs * (1 + (state.necDeathBonus || 0) * 0.08));
+        for (const mob of (state.monsters?.filter(m => m.alive) || []).slice(0, 1)) {
+          mob.hp = Math.max(0, mob.hp - dmg);
+        }
+        state.mHp = state.monsters?.[state.targetIndex]?.hp ?? state.mHp;
+        desc += `🖤 Toucher Nécrotique — ${invocs} invocations → ${dmg} dégâts ! `;
+      } else desc += `🖤 Aucune invocation active ! `;
     }
     if (skillId === "nec_2") {
       if (state.necUndeads.length < MAX_UNDEAD) {
-        state.necUndeads.push({ role: 'dead_archer', atk: Math.floor(atk * (pow.atkPct || 0.25)), hp: 35, maxHp: 35, ignoreDefPct: 0.30 });
-        desc += `🏹 Archer Mort invoqué ! (${state.necUndeads.length}/${MAX_UNDEAD}) `;
+        const aMult = state.necEliteSummons ? 1.8 : 1; const aHp = state.necEliteSummons ? 70 : 35;
+        const rFast = state.necArcherFast;
+        state.necUndeads.push({ role: rFast ? 'dead_archer_fast' : 'dead_archer', atk: Math.floor(atk * (pow.atkPct || 0.25) * aMult), hp: rFast ? 1 : aHp, maxHp: rFast ? 1 : aHp, ignoreDefPct: 0.30, attackTwice: rFast });
+        desc += `🏹 Archer${rFast ? ' Rapide' : ''} Mort invoqué ! (${state.necUndeads.length}/${MAX_UNDEAD}) `;
       } else desc += `🏹 Armée pleine ! `;
+    }
+    if (skillId === "nec_poison1") {
+      // Miasme des Morts — invocations empoisonnent le mob chaque tour
+      state.necMiasmeActive = true;
+      state.necMiasmeDmg = (pow.dmgPerInvoc || 2) * state.necUndeads.length;
+      desc += `☣️ Miasme des Morts — ${state.necMiasmeDmg} dmg/tour ! `;
     }
     if (skillId === "nec_3") {
       if (state.necUndeads.length < MAX_UNDEAD) {
-        state.necUndeads.push({ role: 'black_knight', atk: Math.floor(atk * (pow.atkPct || 0.35)), hp: 80, maxHp: 80, absorbPct: 0.20 });
+        const kMult = state.necEliteSummons ? 1.8 : 1; const kHp = state.necEliteSummons ? 160 : 80;
+        state.necUndeads.push({ role: 'black_knight', atk: Math.floor(atk * (pow.atkPct || 0.35) * kMult), hp: kHp, maxHp: kHp, absorbPct: 0.20 });
         desc += `⚫ Chevalier Noir invoqué ! (${state.necUndeads.length}/${MAX_UNDEAD}) `;
       } else desc += `⚫ Armée pleine ! `;
     }
     if (skillId === "nec_4") {
-      // Pacte de Sang : sacrifie toutes les invocations, AoE 150% chacune — dégâts calculés ici
       const sacrificeCount = state.necUndeads.length;
       if (sacrificeCount > 0) {
         const aliveMobs = state.monsters?.filter(m => m.alive) || [];
@@ -840,16 +977,37 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
             mob.hp = Math.max(0, mob.hp - aoeEach);
             if (mob.hp <= 0 && mob.alive) {
               mob.alive = false;
-              if (!mob.soulAbsorbed) {
-                mob.soulAbsorbed = true;
-                state.necSouls = Math.min(10, (state.necSouls || 0) + 1);
-              }
+              state.necDeathBonus = (state.necDeathBonus || 0) + 1;
             }
           }
         }
         state.necUndeads = [];
+        state.necMiasmeActive = false;
         desc += `💉 Pacte de Sang — ${sacrificeCount} sacrifices → ${totalAoe} AoE ! `;
       } else desc += `💉 Aucune invocation à sacrifier ! `;
+    }
+    if (skillId === "nec_poison2") {
+      // Corruption d'Âme — +20% dégâts reçus par le monstre pendant 4 tours
+      const tgt = state.monsters?.[state.targetIndex];
+      if (tgt) {
+        tgt.cursed = true;
+        tgt.curseTurns = pow.curseTurns || 4;
+        tgt.curseDmgMult = pow.curseDmgMult || 1.20;
+      }
+      desc += `🌑 Corruption d'Âme — dégâts +20% (4 tours) ! `;
+    }
+    if (skillId === "nec_dmg2") {
+      // Nova Funèbre — explose les âmes (necDeathBonus), reset compteur
+      const souls = state.necDeathBonus || 0;
+      if (souls > 0) {
+        const novaAtk = Math.floor(atk * (pow.soulMult || 0.5) * souls);
+        for (const mob of (state.monsters?.filter(m => m.alive) || [])) {
+          mob.hp = Math.max(0, mob.hp - novaAtk);
+        }
+        state.mHp = state.monsters?.[state.targetIndex]?.hp ?? state.mHp;
+        state.necDeathBonus = 0;
+        desc += `💫 Nova Funèbre — ${souls} âmes → ${novaAtk} AoE ! Compteur reset. `;
+      } else desc += `💫 Nova Funèbre — aucune âme (Lien des Morts à 0) ! `;
     }
     if (skillId === "nec_5") {
       if (state.necUndeads.length < MAX_UNDEAD) {
@@ -948,6 +1106,46 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === "bnt_6") desc += `💎 Traque de Prime ! x3 gold si < 5 tours ! `;
   if (skillId === "bnt_7") desc += `📈 Expertise ! `;
   if (skillId === "bnt_ult") { if (pdmg >= state.mHp) desc += `🌟 LÉGENDE VIVANTE INSTAKILL ! `; else desc += `🌟 LÉGENDE VIVANTE x5 ! `; }
+
+  // ── FORGEUR DE COMBAT ─────────────────────────────────────────────────────────
+  if (skillId === "for_1") {
+    if (state.forTurrets.length < (state.forMaxTurrets || 5)) {
+      const turretAtk = Math.floor((state.baseAtk || 10) * (pow.turretAtkPct || 0.25));
+      state.forTurrets.push({ atk: turretAtk, atkMult: 1 });
+      desc += `🔧 Tourelle déployée ! (${state.forTurrets.length}/${state.forMaxTurrets || 5}) ATK:${turretAtk} `;
+    } else desc += `🔧 Max tourelles atteint ! `;
+  }
+  if (skillId === "for_2") {
+    state.forArmorActive = true;
+    state.forArmorAbsorbPct = pow.absorbPct || 40;
+    desc += `🛡️ Bouclier Mécanique — prochain coup absorbé à ${pow.absorbPct || 40}% ! `;
+  }
+  if (skillId === "for_3") {
+    state.forBombTicks.push({ turns: pow.turnsToExplode || 2, dmg: Math.floor((state.baseAtk || 10) * (pow.dmgMult || 2.0)) });
+    desc += `💣 Bombe posée — explose dans ${pow.turnsToExplode || 2} tours ! `;
+  }
+  if (skillId === "for_4") {
+    const h = Math.floor(state.maxHp * (pow.healPct || 0.20));
+    state.pHp = Math.min(state.pHp + h, state.maxHp);
+    desc += `🔩 Réparation +${h} HP ! `;
+  }
+  if (skillId === "for_5") {
+    // Surcharge — toutes les tourelles attaquent 2× ce tour (via flag)
+    state.forSalveThisTurn = true;
+    desc += `⚡ Surcharge — tourelles attaquent 2× ce tour ! `;
+  }
+  if (skillId === "for_ult") {
+    const count = state.forTurrets.length;
+    if (count > 0) {
+      const dmg = Math.floor((state.baseAtk || 10) * (pow.dmgPerTurret || 1.5) * count);
+      for (const mob of (state.monsters?.filter(m => m.alive) || [])) {
+        mob.hp = Math.max(0, mob.hp - dmg);
+      }
+      state.mHp = state.monsters?.[state.targetIndex]?.hp ?? state.mHp;
+      state.forTurrets = [];
+      desc += `💥 PROTOCOLE ULTIME — ${count} tourelles explosent → ${dmg} AoE ! `;
+    } else desc += `💥 Aucune tourelle active ! `;
+  }
 
   return desc;
 }
@@ -1241,7 +1439,7 @@ async function startCombat(state, msg, player, mode) {
   const traitInfo = TRAITS[base.trait];
   const cls = CLASSES[player.class];
   const skillSpecs = player.skill_specs || {};
-  const availSkills = getPlayerSkills(player.class, player.level, skillSpecs, player.specialization);
+  const availSkills = getPlayerSkillsWithChoices(player);
 
   console.log(`[COMBAT] monstre=${base.name} cls=${cls ? player.class : 'UNDEFINED!'} availSkills=${availSkills.length} maxHp=${maxHp} baseAtk=${baseAtk}`);
 
@@ -1358,14 +1556,33 @@ async function startCombat(state, msg, player, mode) {
       dkConvertPct: 0,
       dkAtkMult: 1,
       dkAtkTurns: 0,
-      // Nécromancien — nouveau système
+      // Nécromancien — nouveau système (Lien des Morts)
       necUndeads: [],
-      necSouls: 0,
+      necDeathBonus: 0,        // +8% ATK nécro par invocation morte
       necUltUsed: false,
+      necMiasmeActive: false,  // Miasme des Morts actif
+      necMiasmeDmg: 0,
+      necLifeLink: false,      // Lien de Vie — invocations soignent le joueur
+      necAutoSummon: false,    // Légion Croissante — invoc auto au kill
+      necDeathAura: false,     // Aura de Mort — mob ATK -3% par invoc/tour
+      necMaxUndead: 3,         // max invocations (étendu par Armée Infinie)
+      necEliteSummons: false,  // Invocation d'Élite — +80% ATK +100% HP
+      necSkeletonWarrior: false,// Squelette Guerrier — absorbe 2 coups + riposte
+      necArcherFast: false,    // Archer Squelette Rapide — attaque 2×, 1 HP
       // Ancien système désactivé en interactif (auto mode utilise ses propres vars locales)
       necSkeletons: undefined,
       necSkelAtk: undefined,
       necSkelAbsorb: undefined,
+      // Forgeur de Combat
+      forTurrets: [],
+      forDebrisBonus: 0,
+      forMaxTurrets: 5,
+      forBombTicks: [],
+      forMiasmeActive: false,
+      forArmorPlating: false,
+      forDoubleShot: false,
+      forSalveThisTurn: false,
+      forSalveReady: false,
       eleFreeze: 0,
       eleBurnTurns: 0,
       eleBurnDmg: 0,
@@ -1401,6 +1618,7 @@ async function startCombat(state, msg, player, mode) {
       processing: false,
       combatOver: false,
     });
+    applyPassiveSkillChoices(player, state);
     if (generatedMobs.length > 1) {
       state.combatLog.push(`⚠️ ${generatedMobs.length} ennemis apparaissent !`);
     }
@@ -1545,6 +1763,13 @@ async function runAutoFight(
       log.push(`Tour ${t} 💀 Armée (${necSkeletons}) — **${sDmg}** dmg`);
       if (mHp <= 0) { won = true; break; }
     }
+    // Forgeur : tourelles attaquent chaque tour
+    if (player.specialization === 'forgeur' && (state.forTurrets?.length || 0) > 0) {
+      const forDmg = Math.floor(atk * 0.25) * state.forTurrets.length;
+      mHp = Math.max(0, mHp - forDmg);
+      log.push(`Tour ${t} 🔧 Tourelles (${state.forTurrets.length}) — **${forDmg}** dmg`);
+      if (mHp <= 0) { won = true; break; }
+    }
     // Rôdeur : loup attaque chaque tour
     if (wolfActive) {
       const totalWolves = 1 + (wolfExtraTurns > 0 ? (wolfExtraCount || 0) : 0);
@@ -1591,9 +1816,20 @@ async function runAutoFight(
       if (sk.id === "a5") monsterSkipTurns = 1;
       // Nécromancien
       if (sk.id === "nec_1") necSkeletons = Math.min(necSkeletons + 1, 3);
-      if (sk.id === "nec_2") { pHp -= Math.floor(maxHp * (pow.selfDmgPct || 10) / 100); necSkeletons = Math.min(necSkeletons + (pow.count || 2), 3); }
+      if (sk.id === "nec_2" || sk.id === "nec_3") necSkeletons = Math.min(necSkeletons + 1, 3);
+      if (sk.id === "nec_dmg1") pdmg = Math.floor(atk * 0.40 * necSkeletons);
+      if (sk.id === "nec_poison1") { /* miasme appliqué comme DoT — skip en auto */ }
+      if (sk.id === "nec_poison2") { /* corruption d'âme — skip en auto */ }
+      if (sk.id === "nec_dmg2") { pdmg = Math.floor(atk * 0.5 * necSkeletons); necSkeletons = 0; }
       if (sk.id === "nec_6") necSkelAtk = necSkelAtk * 1.3;
       if (sk.id === "nec_7") necSkeletons = 0;
+      // Forgeur
+      const forTurretsAuto = state.forTurrets?.length ?? 0;
+      if (sk.id === "for_1") state.forTurrets = [...(state.forTurrets||[]), { atk: Math.floor(atk * 0.25), atkMult: 1 }];
+      if (sk.id === "for_3") { pdmg += Math.floor(atk * 2.0); }
+      if (sk.id === "for_4") { pHp = Math.min(pHp + Math.floor(maxHp * 0.20), maxHp); pdmg = 0; }
+      if (sk.id === "for_5") { pdmg += Math.floor(atk * 0.25 * forTurretsAuto); }
+      if (sk.id === "for_ult") { pdmg = Math.floor(atk * 1.5 * forTurretsAuto); state.forTurrets = []; }
       // Rôdeur
       if (sk.id === "rng_1") { wolfActive = true; wolfAtk = pow.wolfAtk || 0.25; }
       if (sk.id === "rng_4") { wolfExtraTurns = pow.turns || 3; wolfExtraCount = pow.extraWolves || 2; }
@@ -2130,32 +2366,87 @@ async function handleCombatTurn(btn, state, msg, player) {
   let pdmg = 0,
     turnDesc = "";
 
-  // ── Nécromancien — invocations (nouveau système interactif) ─────────────────
+  // ── Nécromancien — invocations (Lien des Morts) ──────────────────────────────
   if (Array.isArray(state.necUndeads) && state.necUndeads.length > 0) {
-    const necAtkBonus = 1 + (state.necSouls || 0) * 0.05; // +5% ATK par âme
+    const necAtkBonus = 1 + (state.necDeathBonus || 0) * 0.08; // +8% ATK necro par mort
     const tgtMob = state.monsters?.[state.targetIndex] || null;
-    let deadUndeads = [];
-    for (const u of state.necUndeads) {
-      const effectiveDef = tgtMob ? Math.floor(tgtMob.def * (1 - (u.ignoreDefPct || 0))) : Math.floor(mDef * (1 - (u.ignoreDefPct || 0)));
-      const udmg = Math.max(1, Math.floor(u.atk * necAtkBonus) - effectiveDef);
-      // Liche : debuff ATK/DEF du mob cible
-      if (u.role === 'minor_lich' && tgtMob) {
-        const debP = u.debuffPct || 0.15;
-        tgtMob.atk = Math.max(1, Math.floor(tgtMob.atk * (1 - debP)));
-        tgtMob.def = Math.max(0, Math.floor(tgtMob.def * (1 - debP)));
-        mAtk = tgtMob.atk; mDef = tgtMob.def;
-      }
-      if (tgtMob && tgtMob.alive) {
-        tgtMob.hp = Math.max(0, tgtMob.hp - udmg);
+    // Aura de Mort : mob perd 3% ATK par invocation active
+    if (state.necDeathAura && tgtMob && tgtMob.alive) {
+      const auraMult = Math.max(0.01, 1 - state.necUndeads.length * 0.03);
+      tgtMob.atk = Math.max(1, Math.floor(tgtMob.atk * auraMult));
+      mAtk = tgtMob.atk;
+    }
+    // Miasme des Morts — dégâts poison par tour
+    if (state.necMiasmeActive && tgtMob && tgtMob.alive) {
+      const miasme = state.necMiasmeDmg || 0;
+      if (miasme > 0) {
+        tgtMob.hp = Math.max(0, tgtMob.hp - miasme);
         mHp = tgtMob.hp;
-        if (tgtMob.hp <= 0) checkMobDeath(tgtMob, state, combatLog, true);
-      } else { mHp = Math.max(0, mHp - udmg); }
-      combatLog.push(`💀 **${u.role === 'skeleton' ? 'Squelette' : u.role === 'dead_archer' ? 'Archer' : u.role === 'black_knight' ? 'Chevalier Noir' : u.role === 'minor_lich' ? 'Liche' : 'Seigneur'}** — **${udmg}** dmg`);
-      // Mort des invocations si HP ≤ 0
+        combatLog.push(`☣️ Miasme — **${miasme}** dmg`);
+      }
+    }
+    let deadUndeads = [];
+    const uniqueRoles = new Set();
+    for (const u of state.necUndeads) {
+      const isDouble = (u.attackTwice && !uniqueRoles.has(u.role));
+      uniqueRoles.add(u.role);
+      const times = isDouble ? 2 : 1;
+      for (let t = 0; t < times; t++) {
+        const effectiveDef = tgtMob ? Math.floor(tgtMob.def * (1 - (u.ignoreDefPct || 0))) : Math.floor(mDef * (1 - (u.ignoreDefPct || 0)));
+        const uAtkMod = necAtkBonus * (u.atkMult || 1);
+        const udmg = Math.max(1, Math.floor(u.atk * uAtkMod) - effectiveDef);
+        if (u.role === 'minor_lich' && tgtMob) {
+          const debP = u.debuffPct || 0.15;
+          tgtMob.atk = Math.max(1, Math.floor(tgtMob.atk * (1 - debP)));
+          tgtMob.def = Math.max(0, Math.floor(tgtMob.def * (1 - debP)));
+          mAtk = tgtMob.atk; mDef = tgtMob.def;
+          combatLog.push(`💀 **Liche Mineure** curse — ATK↓ DEF↓`);
+        }
+        // Status effects par type d'invocation
+        if (tgtMob && tgtMob.alive) {
+          if (u.role === 'skeleton' || u.role === 'skeleton_warrior') {
+            tgtMob.defDebuffStacks = (tgtMob.defDebuffStacks || 0) + 1;
+            tgtMob.def = Math.max(0, Math.floor(tgtMob.def * 0.95));
+            mDef = tgtMob.def;
+          }
+          if (u.role === 'dead_archer' || u.role === 'dead_archer_fast') {
+            tgtMob.bleedDmg = 10; tgtMob.bleedTurns = Math.min((tgtMob.bleedTurns||0)+2, 6);
+          }
+          if (u.role === 'black_knight' && Math.random() < 0.20) {
+            tgtMob.skipNextTurn = true;
+          }
+          if (u.role === 'minor_lich') {
+            tgtMob.silenced = true; tgtMob.silenceTurns = Math.min((tgtMob.silenceTurns||0)+2, 4);
+          }
+          if (u.role === 'lord_of_dead' && Math.random() < 0.25) {
+            tgtMob.dominated = true;
+          }
+          tgtMob.hp = Math.max(0, tgtMob.hp - udmg);
+          mHp = tgtMob.hp;
+          if (tgtMob.hp <= 0) checkMobDeath(tgtMob, state, combatLog, true);
+        } else { mHp = Math.max(0, mHp - udmg); }
+        const roleName = { skeleton:'Squelette', skeleton_warrior:'Squelette Guerrier', dead_archer:'Archer Mort', dead_archer_fast:'Archer Rapide', black_knight:'Chevalier Noir', minor_lich:'Liche', lord_of_dead:'Seigneur des Morts' }[u.role] || u.role;
+        combatLog.push(`💀 **${roleName}** — **${udmg}** dmg`);
+        // Lien de Vie — soin
+        if (state.necLifeLink) { pHp = Math.min(pHp + Math.floor(maxHp * 0.05), maxHp); }
+      }
       if (u.hp !== undefined && u.hp <= 0) deadUndeads.push(u);
     }
-    if (deadUndeads.length) state.necUndeads = state.necUndeads.filter(u => !deadUndeads.includes(u));
-    // Sync mHp depuis la cible actuelle après retarget éventuel
+    // Lien des Morts — +8% ATK necro ET +12% ATK aux invocations restantes par mort
+    if (deadUndeads.length) {
+      state.necDeathBonus = (state.necDeathBonus || 0) + deadUndeads.length;
+      for (const alive of state.necUndeads.filter(u => !deadUndeads.includes(u))) {
+        alive.atkMult = (alive.atkMult || 1) + 0.12 * deadUndeads.length;
+      }
+      state.necUndeads = state.necUndeads.filter(u => !deadUndeads.includes(u));
+      combatLog.push(`🌟 Lien des Morts — ${deadUndeads.length} mort(s) → +${deadUndeads.length * 8}% ATK nécro !`);
+      // Auto-invocation si passif Légion Croissante
+      if (state.necAutoSummon && state.necUndeads.length < (state.necMaxUndead || 3)) {
+        const baseAtkN = state.baseAtk || 10;
+        state.necUndeads.push({ role: 'skeleton', atk: Math.floor(baseAtkN * 0.20), hp: 50, maxHp: 50, shieldReady: true, shieldCount: 1 });
+        combatLog.push(`🦴 Légion Croissante — squelette auto-invoqué !`);
+      }
+    }
     const necTgt = state.monsters?.[state.targetIndex];
     if (necTgt) { mHp = necTgt.hp; mAtk = necTgt.atk; mDef = necTgt.def; monsterMaxHp = necTgt.maxHp; }
     if (state.combatOver) {
@@ -2178,6 +2469,47 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (state.wolfFuryTurns > 0) state.wolfFuryTurns--;
     state.wolfCritThisTurn = false; state.wolfTripleThisTurn = false;
     combatLog.push(`Tour ${state.turn} 🐺 Loup x${totalWolves} — **${wolfDmg}** dmg`);
+  }
+  // ── Forgeur de Combat — tourelles et bombes ───────────────────────────────
+  if (player.specialization === 'forgeur') {
+    const tgtFor = state.monsters?.[state.targetIndex];
+    const attackTimes = state.forSalveThisTurn ? 2 : 1;
+    state.forSalveThisTurn = false;
+    for (const turret of state.forTurrets) {
+      for (let at = 0; at < attackTimes; at++) {
+        const tAtk = Math.max(1, Math.floor(turret.atk * (turret.atkMult || 1)) - Math.floor(mDef * 0.3));
+        if (tgtFor && tgtFor.alive) {
+          tgtFor.hp = Math.max(0, tgtFor.hp - tAtk);
+          mHp = tgtFor.hp;
+          if (state.forMiasmeActive) { tgtFor.bleedDmg = (tgtFor.bleedDmg||0)+3; tgtFor.bleedTurns = Math.min((tgtFor.bleedTurns||0)+2, 8); }
+          if (tgtFor.hp <= 0) checkMobDeath(tgtFor, state, combatLog, true);
+        } else mHp = Math.max(0, mHp - tAtk);
+        if (state.forDoubleShot && Math.random() < 0.30) {
+          const bonus = Math.max(1, Math.floor(turret.atk * (turret.atkMult || 1)) - Math.floor(mDef * 0.3));
+          if (tgtFor && tgtFor.alive) { tgtFor.hp = Math.max(0, tgtFor.hp - bonus); mHp = tgtFor.hp; }
+          else mHp = Math.max(0, mHp - bonus);
+        }
+      }
+    }
+    if (state.forTurrets.length > 0) combatLog.push(`Tour ${state.turn} 🔧 Tourelles ×${state.forTurrets.length}${attackTimes>1?' (×2)':''} — attaque`);
+    // Bombes à retardement
+    for (const bomb of state.forBombTicks) bomb.turns--;
+    const explodingBombs = state.forBombTicks.filter(b => b.turns <= 0);
+    for (const bomb of explodingBombs) {
+      for (const mob of (state.monsters?.filter(m => m.alive) || [])) {
+        mob.hp = Math.max(0, mob.hp - bomb.dmg);
+        if (mob.hp <= 0) checkMobDeath(mob, state, combatLog, true);
+      }
+      mHp = state.monsters?.[state.targetIndex]?.hp ?? mHp;
+      combatLog.push(`💣 BOOM — **${bomb.dmg}** AoE !`);
+    }
+    state.forBombTicks = state.forBombTicks.filter(b => b.turns > 0);
+    if (state.combatOver) {
+      state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
+      const outcome = await processVictoryMulti(state, player, userId);
+      state.processing = false;
+      return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
+    }
   }
   // ── Barde discorde — monstre se blesse ───────────────────────────────────
   if (state.brdSelfDmgTurns > 0) {
@@ -2270,8 +2602,8 @@ async function handleCombatTurn(btn, state, msg, player) {
       mHp,
       monsterMaxHp,
     );
-    // nec_4 (nouveau) : Pacte de Sang déjà traité dans applySkillSideEffects — pdmg=0
-    if (skId === 'nec_4') { pdmg = 0; }
+    // Skills AoE traités dans applySkillSideEffects — pdmg=0
+    if (skId === 'nec_4' || skId === 'nec_dmg1' || skId === 'nec_dmg2' || skId === 'for_ult') { pdmg = 0; }
     // nec_6 : Commandement des Morts — invocations ont déjà attaqué, pdmg=0
     if (skId === 'nec_6') { pdmg = 0; }
     // rng_5 : instinct de chasse — loup frappe en critique ce tour
@@ -2356,7 +2688,21 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (state.monsters?.[state.targetIndex]?.alive) state.monsters[state.targetIndex].hp = mHp;
     state.burnTurns--;
   }
-  const pdmgEff = Math.floor(pdmg * (1 - effectResist));
+  // ── Status effects sur le mob cible (saignement, malédiction) ────────────────
+  const statusTgt = state.monsters?.[state.targetIndex];
+  if (statusTgt && statusTgt.alive) {
+    if (statusTgt.bleedTurns > 0) {
+      statusTgt.hp = Math.max(0, statusTgt.hp - (statusTgt.bleedDmg || 10));
+      mHp = statusTgt.hp;
+      statusTgt.bleedTurns--;
+      combatLog.push(`Tour ${state.turn} 🩸 Saignement — **${statusTgt.bleedDmg || 10}** dmg`);
+    }
+    if (statusTgt.cursed && (statusTgt.curseTurns || 0) > 0) {
+      statusTgt.curseTurns--;
+      if (statusTgt.curseTurns <= 0) { statusTgt.cursed = false; statusTgt.curseDmgMult = 1; }
+    }
+  }
+  const pdmgEff = Math.floor(pdmg * (1 - effectResist) * ((statusTgt?.cursed && statusTgt?.curseDmgMult) ? statusTgt.curseDmgMult : 1));
   // Trait counter : le monstre riposte si les dégâts > 30
   if ((base.trait === 'counter' || extraTraits?.includes('counter')) && pdmgEff > 30 && mHp > 0) {
     const counterDmg = Math.max(1, Math.floor(calcDamage(mAtk, pDef) * 0.6));
@@ -2445,6 +2791,21 @@ async function handleCombatTurn(btn, state, msg, player) {
     // Itération sur tous les mobs vivants (multi-mob)
     const attackingMobs = state.monsters ? state.monsters.filter(m => m.alive) : [{ atk: mAtk, def: mDef, hp: mHp, maxHp: monsterMaxHp, trait: base.trait, skillName: base.skill_name, skillDmgMult: base.skill_dmg_mult, skillCooldown: base.skill_cooldown, currentSkillCd: monsterSkillCd, emoji: base.emoji||'👹', name: base.name, isProxy: true }];
     for (const mob of attackingMobs) {
+      // Terror (Chevalier Noir) — 20% chance skip
+      if (!mob.isProxy && mob.skipNextTurn) { mob.skipNextTurn = false; mAtkLabel += `${mob.emoji} ⚡[Terreur — raté] | `; continue; }
+      // Domination (Seigneur des Morts) — attaque un allié aléatoire
+      if (!mob.isProxy && mob.dominated && state.monsters) {
+        mob.dominated = false;
+        const allies = state.monsters.filter(m => m.alive && m !== mob);
+        if (allies.length > 0) {
+          const victim = allies[Math.floor(Math.random() * allies.length)];
+          const selfHit = Math.max(1, Math.floor(mob.atk * 0.5));
+          victim.hp = Math.max(0, victim.hp - selfHit);
+          if (victim.hp <= 0) checkMobDeath(victim, state, combatLog, player.specialization === 'necro');
+          mAtkLabel += `${mob.emoji} 😵[Dominé — frappe ${victim.name} ${selfHit}] | `;
+          continue;
+        }
+      }
       let mobAtk = mob.isProxy ? ((base.trait === "enrage" || extraTraits?.includes("enrage")) && mHp/monsterMaxHp < 0.5 ? Math.floor(mAtk*2) : mAtk) : ((mob.trait === "enrage") && mob.hp/mob.maxHp < 0.5 ? Math.floor(mob.atk*2) : mob.atk);
       let mobMdmg = 0, mobLabel = "";
       // Skill du mob
@@ -2491,13 +2852,30 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (state.brdMissTurns > 0) { if (Math.random() < 0.5) { mobMdmg=0; mobLabel+=' [Raté]'; } state.brdMissTurns--; }
       if (immuneTurns > 0) { mobMdmg = 0; state.immuneTurns--; mobLabel += ' [Immunité]'; }
 
-      // Nécro tank absorbe un coup
-      const tankSkel = state.necUndeads?.find(u => u.role === 'skeleton' && u.shieldReady);
+      // Nécro tank (squelette / squelette guerrier) absorbe un coup
+      const tankSkel = state.necUndeads?.find(u => (u.role === 'skeleton' || u.role === 'skeleton_warrior') && u.shieldReady);
       if (tankSkel && mobMdmg > 0) {
-        tankSkel.shieldReady = false;
+        tankSkel.shieldCount = (tankSkel.shieldCount || 1) - 1;
+        if (tankSkel.shieldCount <= 0) tankSkel.shieldReady = false;
         tankSkel.hp = Math.max(0, tankSkel.hp - mobMdmg);
-        combatLog.push(`🦴 **Squelette** absorbe le coup (${mobMdmg} dmg)${tankSkel.hp <= 0 ? ' — détruit' : ''}`);
-        if (tankSkel.hp <= 0) state.necUndeads = state.necUndeads.filter(u => u !== tankSkel);
+        combatLog.push(`🦴 **${tankSkel.role === 'skeleton_warrior' ? 'Squelette Guerrier' : 'Squelette'}** absorbe le coup (${mobMdmg} dmg)${tankSkel.hp <= 0 ? ' — détruit' : ''}`);
+        if (tankSkel.hp <= 0) {
+          // Squelette Guerrier riposte
+          if (tankSkel.role === 'skeleton_warrior') {
+            const riposte = Math.floor((state.baseAtk||10) * 0.30);
+            if (state.monsters?.[state.targetIndex]?.alive) {
+              state.monsters[state.targetIndex].hp = Math.max(0, state.monsters[state.targetIndex].hp - riposte);
+              mHp = state.monsters[state.targetIndex].hp;
+            }
+            combatLog.push(`🦴 **Squelette Guerrier** riposte — **${riposte}** dmg !`);
+          }
+          const wasAlive = state.necUndeads.includes(tankSkel);
+          state.necUndeads = state.necUndeads.filter(u => u !== tankSkel);
+          if (wasAlive) {
+            state.necDeathBonus = (state.necDeathBonus || 0) + 1;
+            for (const a of state.necUndeads) a.atkMult = (a.atkMult || 1) + 0.12;
+          }
+        }
         mobMdmg = 0;
       }
       // Nécro chevalier noir absorbe 20%
@@ -2505,7 +2883,26 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (knight && mobMdmg > 0) {
         const abs = Math.floor(mobMdmg * (knight.absorbPct || 0.20));
         knight.hp = Math.max(0, knight.hp - abs); mobMdmg -= abs;
-        if (knight.hp <= 0) state.necUndeads = state.necUndeads.filter(u => u !== knight);
+        if (knight.hp <= 0) {
+          const wasAlive2 = state.necUndeads.includes(knight);
+          state.necUndeads = state.necUndeads.filter(u => u !== knight);
+          if (wasAlive2) {
+            state.necDeathBonus = (state.necDeathBonus || 0) + 1;
+            for (const a of state.necUndeads) a.atkMult = (a.atkMult || 1) + 0.12;
+          }
+        }
+      }
+      // Forgeur — Blindage Renforcé : les tourelles absorbent 15% des dégâts
+      if (state.forArmorPlating && state.forTurrets.length > 0 && mobMdmg > 0) {
+        const armorAbs = Math.floor(mobMdmg * 0.15);
+        mobMdmg = Math.max(0, mobMdmg - armorAbs);
+        mobLabel += ` [Blindage -${armorAbs}]`;
+      }
+      // Forgeur — Bouclier Mécanique
+      if (state.forArmorActive && mobMdmg > 0) {
+        mobMdmg = Math.floor(mobMdmg * (1 - (state.forArmorAbsorbPct || 40) / 100));
+        state.forArmorActive = false;
+        mobLabel += ' [Bouclier Mécanique]';
       }
 
       if (thorns > 0 && mob.isProxy) mHp = Math.max(0, mHp - Math.floor((mobMdmg * thorns)/100));
@@ -2646,9 +3043,10 @@ async function showVictory(
   }
   const victorySprite = getMonsterSprite(base.name);
   if (victorySprite) e.setThumbnail(`attachment://${victorySprite.filename}`);
-  return safeEdit(msg, {
+  await safeEdit(msg, {
     embeds: [e],
     components: [replayRow(zoneKey)],
     ...(victorySprite ? { files: [victorySprite.file] } : {}),
   });
+  if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
 }

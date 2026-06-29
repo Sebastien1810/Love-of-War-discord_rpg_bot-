@@ -258,6 +258,7 @@ export async function initDatabase() {
     // ─── COLONNES MANQUANTES (ajout idempotent) ────────────────────────────────
     await client.query(`
       ALTER TABLE players ADD COLUMN IF NOT EXISTS skill_specs       JSONB       DEFAULT '{}';
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS skill_choices     JSONB       DEFAULT '{}';
       ALTER TABLE players ADD COLUMN IF NOT EXISTS specialization    VARCHAR     DEFAULT NULL;
       ALTER TABLE players ADD COLUMN IF NOT EXISTS spec_chosen       BOOLEAN     DEFAULT false;
       ALTER TABLE players ADD COLUMN IF NOT EXISTS last_daily        TIMESTAMPTZ DEFAULT NULL;

@@ -103,6 +103,30 @@ async function showBranchSelect(interaction, player, cls) {
     const branchKey = sel.values[0];
     const branch = branches[branchKey];
 
+    // Forgeur — branche secrète : on enregistre l'intérêt et on redirige vers /forge
+    if (branchKey === 'forgeur') {
+      const existingChoices = player.skill_choices || {};
+      const updatedChoices = { ...existingChoices, forgeur_interest: 'true' };
+      await pool.query(
+        "UPDATE players SET skill_choices=$1 WHERE user_id=$2",
+        [JSON.stringify(updatedChoices), player.user_id],
+      );
+      const redirectEmbed = new EmbedBuilder()
+        .setTitle(`🔧 La forge vous appelle…`)
+        .setColor(0xe67e22)
+        .setDescription(
+          [
+            `**${player.username}**, vous avez manifesté un intérêt pour l'art du Forgeur de Combat.`,
+            "",
+            "Rendez-vous chez **Gareth le Forgeron** avec `/forge` pour en apprendre davantage.",
+            "",
+            "_Il aura quelque chose de spécial à vous proposer…_",
+          ].join("\n"),
+        );
+      await msg.edit({ embeds: [redirectEmbed], components: [] });
+      return;
+    }
+
     const newProfession = PROFESSIONS[branchKey]?.name || player.profession;
     await pool.query(
       "UPDATE players SET specialization=$1, spec_chosen=true, profession=$2 WHERE user_id=$3",

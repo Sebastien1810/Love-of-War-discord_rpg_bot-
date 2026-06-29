@@ -92,8 +92,23 @@ export const SPEC_BRANCHES = {
       color: 0xf39c12,
       desc: "Le combat est un business. Maximise gold, XP et loot sur chaque cible.",
     },
+    forgeur: {
+      name: "Forgeur de Combat",
+      emoji: "🔧",
+      color: 0xe67e22,
+      desc: "Ingénieur de guerre. Déploie des tourelles, pose des bombes, collecte les débris.",
+    },
   },
 };
+// Forgeur accessible depuis toutes les classes (branche secrète via /specialize → /forge)
+for (const cls of ['warrior', 'mage']) {
+  SPEC_BRANCHES[cls].forgeur = {
+    name: "Forgeur de Combat",
+    emoji: "🔧",
+    color: 0xe67e22,
+    desc: "Ingénieur de guerre. Déploie des tourelles, pose des bombes, collecte les débris.",
+  };
+}
 
 // ─── COMPÉTENCES DE SPÉCIALISATION ────────────────────────────────────────────
 export const SPEC_SKILLS = {
@@ -132,14 +147,18 @@ export const SPEC_SKILLS = {
   ],
   // ── MAGE : NÉCROMANCIEN ───────────────────────────────────────────────────
   necro: [
-    { id: "nec_1",   name: "Invoquer Squelette",          emoji: "🦴", unlockLevel: 10,  cooldownTurns: 3,  desc: "Invoque un Squelette Tank (20% ATK). Il absorbe le prochain coup à ta place." },
-    { id: "nec_2",   name: "Invoquer Archer Mort",         emoji: "🏹", unlockLevel: 15,  cooldownTurns: 3,  desc: "Invoque un Archer Mort (25% ATK). Attaque chaque tour en ignorant 30% DEF ennemie." },
-    { id: "nec_3",   name: "Invoquer Chevalier Noir",      emoji: "⚫", unlockLevel: 20,  cooldownTurns: 4,  desc: "Invoque un Chevalier Noir (35% ATK). Attaque ET absorbe 20% des dégâts reçus." },
-    { id: "nec_4",   name: "Pacte de Sang",                emoji: "💉", unlockLevel: 25,  cooldownTurns: 5,  desc: "Sacrifie toutes les invocations. Chaque invocation inflige 150% ATK à tous les ennemis." },
-    { id: "nec_5",   name: "Invoquer Liche Mineure",       emoji: "💀", unlockLevel: 35,  cooldownTurns: 4,  desc: "Invoque une Liche Mineure (30% ATK). Réduit ATK et DEF du mob de 15% par tour." },
-    { id: "nec_6",   name: "Commandement des Morts",       emoji: "⚔️", unlockLevel: 50,  cooldownTurns: 4,  desc: "Toutes les invocations attaquent simultanément et gagnent +30% ATK permanent." },
-    { id: "nec_7",   name: "Invoquer Seigneur des Morts",  emoji: "👑", unlockLevel: 80,  cooldownTurns: 6,  desc: "Invoque le Seigneur des Morts (60% stats du mob actuel). L'invocation la plus puissante." },
-    { id: "nec_ult", name: "Roi des Morts",                emoji: "☠️", unlockLevel: 100, cooldownTurns: 99, desc: "ULTIME — Invoque 1 de chaque créature. Si déjà invoquées, remplace par versions +50%. 1×/combat." },
+    { id: "nec_1",      name: "Invoquer Squelette",          emoji: "🦴", unlockLevel: 10,  cooldownTurns: 3,  desc: "Invoque un Squelette Tank (20% ATK). Absorbe le prochain coup à ta place." },
+    { id: "nec_dmg1",   name: "Toucher Nécrotique",          emoji: "🖤", unlockLevel: 12,  cooldownTurns: 3,  desc: "40% ATK × invocations actives. Dévastateur avec une grande armée." },
+    { id: "nec_2",      name: "Invoquer Archer Mort",        emoji: "🏹", unlockLevel: 15,  cooldownTurns: 3,  desc: "Invoque un Archer Mort (25% ATK). Attaque chaque tour en ignorant 30% DEF ennemie." },
+    { id: "nec_poison1",name: "Miasme des Morts",            emoji: "☣️", unlockLevel: 18,  cooldownTurns: 4,  desc: "Invocations empoisonnent le monstre à chaque attaque (2 dmg × invocs/tour)." },
+    { id: "nec_3",      name: "Invoquer Chevalier Noir",     emoji: "⚫", unlockLevel: 20,  cooldownTurns: 4,  desc: "Invoque un Chevalier Noir (35% ATK). Attaque ET absorbe 20% des dégâts reçus." },
+    { id: "nec_4",      name: "Pacte de Sang",               emoji: "💉", unlockLevel: 25,  cooldownTurns: 5,  desc: "Sacrifie toutes les invocations. Chaque invocation inflige 150% ATK AoE." },
+    { id: "nec_poison2",name: "Corruption d'Âme",            emoji: "🌑", unlockLevel: 28,  cooldownTurns: 5,  desc: "Maudit — tous les dégâts reçus par le monstre +20% pendant 4 tours." },
+    { id: "nec_dmg2",   name: "Nova Funèbre",                emoji: "💫", unlockLevel: 30,  cooldownTurns: 5,  desc: "AoE — Explose les âmes du passif (Lien des Morts) → dégâts massifs, reset compteur." },
+    { id: "nec_5",      name: "Invoquer Liche Mineure",      emoji: "💀", unlockLevel: 35,  cooldownTurns: 4,  desc: "Invoque une Liche Mineure (30% ATK). Réduit ATK et DEF du mob de 15% par tour." },
+    { id: "nec_6",      name: "Commandement des Morts",      emoji: "⚔️", unlockLevel: 50,  cooldownTurns: 4,  desc: "Toutes les invocations attaquent simultanément et gagnent +30% ATK permanent." },
+    { id: "nec_7",      name: "Invoquer Seigneur des Morts", emoji: "👑", unlockLevel: 80,  cooldownTurns: 6,  desc: "Invoque le Seigneur des Morts (60% stats du mob actuel). L'invocation la plus puissante." },
+    { id: "nec_ult",    name: "Roi des Morts",               emoji: "☠️", unlockLevel: 100, cooldownTurns: 99, desc: "ULTIME — Invoque 1 de chaque créature. Si déjà invoquées, remplace par versions +50%. 1×/combat." },
   ],
   // ── MAGE : ÉLÉMENTALISTE ──────────────────────────────────────────────────
   elementalist: [
@@ -195,6 +214,15 @@ export const SPEC_SKILLS = {
     { id: "bnt_6", name: "Traque de Prime",        emoji: "💎", unlockLevel: 50, cooldownTurns: 5,  desc: "3× gold si le monstre est tué en moins de 5 tours." },
     { id: "bnt_7", name: "Expertise",              emoji: "📈", unlockLevel: 80, cooldownTurns: 4,  desc: "+10% dégâts par monstre tué aujourd'hui (max +100%)." },
     { id: "bnt_ult", name: "Légende Vivante",      emoji: "🌟", unlockLevel: 100, cooldownTurns: 99, desc: "5× gold/XP/loot + 25% chance d'instakill. 1×/combat." },
+  ],
+  // ── FORGEUR DE COMBAT ─────────────────────────────────────────────────────
+  forgeur: [
+    { id: "for_1",   name: "Tourelle Offensive",      emoji: "🔧", unlockLevel: 1,   cooldownTurns: 3,  desc: "Déploie une tourelle (25% ATK/tour). Max 5 actives." },
+    { id: "for_2",   name: "Bouclier Mécanique",      emoji: "🛡️", unlockLevel: 8,   cooldownTurns: 4,  desc: "Absorbe 40% du prochain coup reçu." },
+    { id: "for_3",   name: "Bombe à Retardement",     emoji: "💣", unlockLevel: 15,  cooldownTurns: 5,  desc: "Explose après 2 tours — 200% ATK AoE sur tous les ennemis." },
+    { id: "for_4",   name: "Réparation d'Urgence",    emoji: "🔩", unlockLevel: 20,  cooldownTurns: 4,  desc: "Soin 20% HP max." },
+    { id: "for_5",   name: "Surcharge",               emoji: "⚡", unlockLevel: 35,  cooldownTurns: 5,  desc: "Toutes les tourelles attaquent 2× ce tour." },
+    { id: "for_ult", name: "Protocole Ultime",        emoji: "💥", unlockLevel: 100, cooldownTurns: 99, desc: "Toutes les tourelles explosent — dégâts × nombre de tourelles. AoE dévastateur. 1×/combat." },
   ],
 };
 
@@ -295,18 +323,13 @@ export function getPendingSpecs(playerClass, level, skillSpecs) {
 }
 
 export function getPlayerSkills(playerClass, level, skillSpecs = {}, specialization = null) {
-  // Compétences de base selon le niveau
   const base = (SKILLS[playerClass] || []).filter((s) => s.unlockLevel <= level);
-
-  // Compétences spec de branche (niv 10+)
   const specSkills = [];
   if (specialization && SPEC_SKILLS[specialization]) {
     for (const sk of SPEC_SKILLS[specialization]) {
       if (sk.unlockLevel <= level) specSkills.push(sk);
     }
   }
-
-  // Compétences SPEC_TREE (niv 20+)
   const extra = [];
   const tree = SPEC_TREE[playerClass] || {};
   for (const tier of SPEC_TIERS) {
@@ -314,9 +337,94 @@ export function getPlayerSkills(playerClass, level, skillSpecs = {}, specializat
     const node = tree[tier];
     if (node?.type === "unlock") extra.push(node.skill);
   }
-
   return [...base, ...specSkills, ...extra];
 }
+
+export function getPlayerSkillsWithChoices(player) {
+  const skillSpecs = player.skill_specs || {};
+  const base = getPlayerSkills(player.class, player.level, skillSpecs, player.specialization);
+  const skillChoices = player.skill_choices || {};
+  const spec = player.specialization;
+  if (!spec || !SPEC_SKILL_CHOICES[spec]) return base;
+  const chosenSkills = [];
+  for (const [lvlStr, choiceId] of Object.entries(skillChoices)) {
+    if (!choiceId || choiceId === 'true') continue;
+    const lvl = parseInt(lvlStr, 10);
+    const levelChoices = SPEC_SKILL_CHOICES[spec]?.[lvl];
+    if (!levelChoices || lvl > player.level) continue;
+    const chosen = String(choiceId).endsWith('a') ? levelChoices.a : levelChoices.b;
+    if (chosen && !chosen.isPassive && chosen.cooldownTurns) chosenSkills.push(chosen);
+  }
+  return [...base, ...chosenSkills];
+}
+
+// ─── CHOIX DE SORTS PAR PALIER (Nécromancien + Forgeur) ──────────────────────
+export const SPEC_SKILL_CHOICES = {
+  necro: {
+    12: {
+      a: { id: 'nec_choice_12a', name: 'Squelette Guerrier',      emoji: '🦴', unlockLevel: 12, cooldownTurns: 3, isPassive: true,
+           desc: 'Tank amélioré — absorbe 2 coups + riposte 30% ATK quand détruit.', effect: 'skeleton_warrior' },
+      b: { id: 'nec_choice_12b', name: 'Archer Squelette Rapide',  emoji: '🏹', unlockLevel: 12, cooldownTurns: 3, isPassive: true,
+           desc: 'DPS pur — attaque 2× par tour mais meurt en 1 coup.', effect: 'skeleton_archer_fast' },
+    },
+    15: {
+      a: { id: 'nec_choice_15a', name: 'Légion Croissante',        emoji: '💀', unlockLevel: 15, cooldownTurns: 0, isPassive: true,
+           desc: 'Chaque mob tué invoque automatiquement un squelette basique (20% ATK).', effect: 'auto_summon' },
+      b: { id: 'nec_choice_15b', name: 'Invocation Renforcée',     emoji: '⬆️', unlockLevel: 15, cooldownTurns: 0, isPassive: true,
+           desc: 'Tes invocations existantes gagnent +40% ATK permanent.', effect: 'buff_existing' },
+    },
+    18: {
+      a: { id: 'nec_choice_18a', name: 'Pacte Démoniaque',         emoji: '😈', unlockLevel: 18, cooldownTurns: 6,
+           desc: 'Sacrifie 15% HP → invoque 2 squelettes instantanément.', effect: 'blood_pact' },
+      b: { id: 'nec_choice_18b', name: 'Lien de Vie',              emoji: '💚', unlockLevel: 18, cooldownTurns: 0, isPassive: true,
+           desc: 'Tes invocations te soignent de 5% HP max à chaque attaque.', effect: 'life_link' },
+    },
+    21: {
+      a: { id: 'nec_choice_21a', name: 'Commandement Brutal',      emoji: '🎯', unlockLevel: 21, cooldownTurns: 4,
+           desc: 'Toutes les invocations attaquent la même cible simultanément ce tour.', effect: 'focus_fire' },
+      b: { id: 'nec_choice_21b', name: 'Aura de Mort',             emoji: '🌑', unlockLevel: 21, cooldownTurns: 0, isPassive: true,
+           desc: 'Passive — le monstre perd 3% ATK par invocation active chaque tour.', effect: 'death_aura' },
+    },
+    24: {
+      a: { id: 'nec_choice_24a', name: 'Armée Infinie',            emoji: '♾️', unlockLevel: 24, cooldownTurns: 0, isPassive: true,
+           desc: 'Le slot max d\'invocations passe à 5.', effect: 'expand_slots' },
+      b: { id: 'nec_choice_24b', name: 'Invocation d\'Élite',      emoji: '⭐', unlockLevel: 24, cooldownTurns: 0, isPassive: true,
+           desc: 'Slot max reste 3 mais chaque invocation a +80% ATK et +100% HP.', effect: 'elite_summons' },
+    },
+  },
+  forgeur: {
+    12: {
+      a: { id: 'for_choice_12a', name: 'Tourelle Lourde',          emoji: '⚙️', unlockLevel: 12, cooldownTurns: 0, isPassive: true,
+           desc: 'Remplace une tourelle par une version +80% ATK (compte pour 2 slots).', effect: 'heavy_turret' },
+      b: { id: 'for_choice_12b', name: 'Essaim Mécanique',         emoji: '🔩', unlockLevel: 12, cooldownTurns: 0, isPassive: true,
+           desc: 'Invoque 2 petites tourelles (15% ATK chacune) au lieu d\'une.', effect: 'swarm' },
+    },
+    15: {
+      a: { id: 'for_choice_15a', name: 'Golem de Fer',             emoji: '🪨', unlockLevel: 15, cooldownTurns: 0, isPassive: true,
+           desc: 'Tank mécanique qui absorbe les coups à ta place.', effect: 'iron_golem' },
+      b: { id: 'for_choice_15b', name: 'Araignée Mécanique',       emoji: '🕷️', unlockLevel: 15, cooldownTurns: 0, isPassive: true,
+           desc: 'Applique huile enflammée (brûlure 3 tours) à chaque attaque de tourelle.', effect: 'spider_burn' },
+    },
+    18: {
+      a: { id: 'for_choice_18a', name: 'Récupération de Pièces',   emoji: '♻️', unlockLevel: 18, cooldownTurns: 0, isPassive: true,
+           desc: 'Passive — chaque tourelle détruite redonne 1 slot disponible immédiatement.', effect: 'salvage' },
+      b: { id: 'for_choice_18b', name: 'Blindage Renforcé',        emoji: '🛡️', unlockLevel: 18, cooldownTurns: 0, isPassive: true,
+           desc: 'Toutes les tourelles absorbent 15% des dégâts que tu reçois.', effect: 'armor_plating' },
+    },
+    21: {
+      a: { id: 'for_choice_21a', name: 'Salve Coordonnée',         emoji: '🎯', unlockLevel: 21, cooldownTurns: 4,
+           desc: 'Toutes les tourelles ciblent le même mob simultanément ce tour.', effect: 'coordinated_fire' },
+      b: { id: 'for_choice_21b', name: 'Canons Multiples',         emoji: '🔫', unlockLevel: 21, cooldownTurns: 0, isPassive: true,
+           desc: 'Chaque tourelle a 30% de chance d\'attaquer 2× par tour.', effect: 'double_shot' },
+    },
+    24: {
+      a: { id: 'for_choice_24a', name: 'Forteresse Mobile',        emoji: '🏰', unlockLevel: 24, cooldownTurns: 99,
+           desc: 'Invoque un Golem Colossal (50% stats du monstre actuel) — 1×/combat.', effect: 'colossus' },
+      b: { id: 'for_choice_24b', name: 'Armée de Fer',             emoji: '⚙️', unlockLevel: 24, cooldownTurns: 0, isPassive: true,
+           desc: 'Slot max passe à 5 + toutes les tourelles gagnent +20% ATK permanent.', effect: 'iron_army' },
+    },
+  },
+};
 
 // ─── ZONES ────────────────────────────────────────────────────────────────────
 export const ZONES = {
@@ -571,14 +679,25 @@ export function skillPower(skillId, level) {
     dk_7: { hits: 5, lifestealPct: 25 },
     dk_ult: { threshold: 0.45, drainPct: 0.75 },
     // ── NÉCROMANCIEN ───────────────────────────────────────────────────────
-    nec_1: { summonType: 'skeleton',     atkPct: 0.20 },
-    nec_2: { summonType: 'dead_archer',  atkPct: 0.25 },
-    nec_3: { summonType: 'black_knight', atkPct: 0.35 },
-    nec_4: { sacrificeMult: 1.5 },
-    nec_5: { summonType: 'minor_lich',   atkPct: 0.30, debuffPct: 0.15 },
-    nec_6: { atkBuffPct: 0.30 },
-    nec_7: { mobAtkPct: 0.60, mobHpPct: 0.60 },
-    nec_ult: { ultMult: 1.5 },
+    nec_1:      { summonType: 'skeleton',     atkPct: 0.20 },
+    nec_dmg1:   { invocMult: 0.40 },
+    nec_2:      { summonType: 'dead_archer',  atkPct: 0.25 },
+    nec_poison1:{ dmgPerInvoc: 2 },
+    nec_3:      { summonType: 'black_knight', atkPct: 0.35 },
+    nec_4:      { sacrificeMult: 1.5 },
+    nec_poison2:{ curseDmgMult: 1.20, curseTurns: 4 },
+    nec_dmg2:   { soulMult: 0.5 },
+    nec_5:      { summonType: 'minor_lich',   atkPct: 0.30, debuffPct: 0.15 },
+    nec_6:      { atkBuffPct: 0.30 },
+    nec_7:      { mobAtkPct: 0.60, mobHpPct: 0.60 },
+    nec_ult:    { ultMult: 1.5 },
+    // ── FORGEUR DE COMBAT ──────────────────────────────────────────────────
+    for_1:   { turretAtkPct: 0.25 },
+    for_2:   { absorbPct: 40 },
+    for_3:   { dmgMult: 2.0, turnsToExplode: 2 },
+    for_4:   { healPct: 0.20 },
+    for_5:   {},
+    for_ult: { dmgPerTurret: 1.5 },
     // ── ÉLÉMENTALISTE ──────────────────────────────────────────────────────
     ele_1: { mult: 1.0 },
     ele_2: { minHits: 2, maxHits: 4, atkMult: 0.6 },

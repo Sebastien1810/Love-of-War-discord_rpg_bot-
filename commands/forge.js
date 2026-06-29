@@ -103,6 +103,66 @@ export async function execute(interaction) {
   let frags = fRows[0]?.amount || 0;
 
   const { files, thumbnailUrl } = getSpriteAttachment(SPRITES.npcs.gareth, 'gareth.png');
+
+  // ── Forgeur de Combat — dialogue spécial ────────────────────────────────────
+  const forInteret = player.skill_choices?.forgeur_interest === 'true' || player.skill_choices?.forgeur_interest === true;
+  if (forInteret && !player.specialization && player.level >= 10) {
+    const forgeurText = [
+      `⚒️ **La Forge de Gareth**`,
+      ``,
+      `**Gareth :** *"...Attends. Je t'ai observé la dernière fois que t'es venu. Y'a quelque chose de différent dans ta façon de te battre. T'as pas juste de la force brute. T'as... de l'ingéniosité."*`,
+      ``,
+      `*Il pose son marteau lentement et te regarde droit dans les yeux.*`,
+      ``,
+      `**Gareth :** *"J'ai mis 30 ans à mettre au point ce style. L'art du Forgeur de Combat. Tourelles, bombes, pièges mécaniques. Tu veux vraiment apprendre ça ?"*`,
+      ``,
+      `⚠️ **Ce choix est permanent.** Tu deviendras un **Forgeur de Combat** — une spécialisation secrète disponible pour toutes les classes.`,
+    ].join('\n');
+    const forgeurC = new ContainerBuilder()
+      .setAccentColor(0xe67e22)
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(forgeurText))
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addActionRowComponents(new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`forge_become_forgeur_${userId}`).setLabel("⚙️ Apprendre l'art du Forgeur").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`forge_leave_${userId}`).setLabel('❌ Peut-être une autre fois').setStyle(ButtonStyle.Danger),
+      ));
+    const forgeurMsg = await interaction.editReply({
+      flags: MessageFlags.IsComponentsV2,
+      files,
+      components: [forgeurC],
+    });
+    const forgeurCollector = forgeurMsg.createMessageComponentCollector({
+      filter: i => i.user.id === userId,
+      time: 120000,
+      max: 1,
+    });
+    forgeurCollector.on('collect', async i => {
+      await i.deferUpdate();
+      if (i.customId === `forge_become_forgeur_${userId}`) {
+        await pool.query(
+          "UPDATE players SET specialization='forgeur', spec_chosen=true, profession='Ingénieur de Combat' WHERE user_id=$1",
+          [userId],
+        );
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [new ContainerBuilder().setAccentColor(0x2ecc71)
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+              `✅ **Tu es maintenant un Forgeur de Combat !**\n\n**Gareth :** *"Bien. L'entraînement commence maintenant. Commence par poser ta première tourelle au combat — tu verras."*\n\nUtilise \`/attack\` pour découvrir tes nouvelles compétences.`
+            ))],
+        });
+      } else {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainer(0x95a5a6, `**Gareth :** *"Quand t'auras pris ta décision, reviens me voir."*`)],
+        });
+      }
+    });
+    forgeurCollector.on('end', (_, reason) => {
+      if (reason === 'time') interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainer(0x95a5a6, '*(menu expiré)*')] }).catch(() => {});
+    });
+    return;
+  }
+
   const dialogue = getGarethDialogue(player);
   const msg = await interaction.editReply({
     flags: MessageFlags.IsComponentsV2,

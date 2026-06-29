@@ -52,8 +52,10 @@ function buildEldricContainer(player, dialogue, userId, thumbnailUrl = null) {
   } else {
     c.addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
   }
-  return c
-    .addSeparatorComponents(new SeparatorBuilder())
+  const canReset = player.specialization && (player.skill_choices && Object.keys(player.skill_choices).filter(k => k !== 'forgeur_interest').length > 0);
+  const today = new Date().getDay(); // 0=Sun 1=Mon 2=Tue 3=Wed 4=Thu 5=Fri 6=Sat
+  const isResetDay = today === 4 || today === 5;
+  c.addSeparatorComponents(new SeparatorBuilder())
     .addActionRowComponents(new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`bib_bestiaire_${userId}`).setLabel('📖 Bestiaire').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId(`bib_spec_${userId}`).setLabel('⚡ Spécialisations').setStyle(ButtonStyle.Primary),
@@ -61,6 +63,12 @@ function buildEldricContainer(player, dialogue, userId, thumbnailUrl = null) {
       new ButtonBuilder().setCustomId(`bib_tips_${userId}`).setLabel('💬 Conseils').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
     ));
+  if (canReset && isResetDay) {
+    c.addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`eldric_reset_skills_${userId}`).setLabel('🔄 Réinitialiser sorts (10k or)').setStyle(ButtonStyle.Danger),
+    ));
+  }
+  return c;
 }
 
 function buildBestiaryContainer(player, zone, userId) {
@@ -176,6 +184,7 @@ export async function execute(interaction) {
           assassin: "L'Assassin peut esquiver une attaque et infliger des dégâts mortels au moment opportun.",
           rodeur: "Le Rôdeur invoque un loup loyal. Ses attaques s'accumulent tour après tour.",
           bounty: "Le Chasseur de Primes multiplie les récompenses. L'or et le loot sont ta spécialité.",
+          forgeur: "Le Forgeur de Combat déploie tourelles et bombes. L'ingéniosité mécanisée au service de la guerre.",
         };
         line = `Tu maîtrises la voie **${player.specialization}**. ${specDescs[player.specialization] || "Une voie puissante."}`;
       } else {
@@ -195,6 +204,53 @@ export async function execute(interaction) {
       if (zone && BESTIARY[zone]) {
         await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [buildBestiaryContainer(player, zone, userId)] });
       }
+      return;
+    }
+
+    if (id === 'eldric_reset_skills') {
+      const today2 = new Date().getDay();
+      if (today2 !== 4 && today2 !== 5) {
+        await interaction.editReply({ ...F, components: [BE("La réinitialisation n'est possible que le **jeudi** ou le **vendredi**.")] });
+        return;
+      }
+      if ((player.gold || 0) < 10000) {
+        await interaction.editReply({ ...F, components: [BE("Tu n'as pas assez d'or. Il faut **10 000 or** pour réinitialiser tes choix de sorts.")] });
+        return;
+      }
+      const confirmC = new ContainerBuilder().setAccentColor(0xe74c3c)
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+          `⚠️ **Réinitialisation des sorts**\n\n` +
+          `**Eldric :** *"C'est possible... mais ça te coûtera 10 000 pièces d'or. Et tu devras tout rechoisir. Es-tu sûr(e) ?"*\n\n` +
+          `💰 Or actuel : **${player.gold.toLocaleString()}** | Coût : **10 000**`,
+        ))
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addActionRowComponents(new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`eldric_confirm_reset_${userId}`).setLabel('✅ Confirmer').setStyle(ButtonStyle.Danger),
+          new ButtonBuilder().setCustomId(`eldric_cancel_reset_${userId}`).setLabel('❌ Annuler').setStyle(ButtonStyle.Secondary),
+        ));
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [confirmC] });
+      return;
+    }
+
+    if (id === 'eldric_confirm_reset') {
+      const { rows: freshGold } = await pool.query('SELECT gold FROM players WHERE user_id=$1', [userId]);
+      if ((freshGold[0]?.gold || 0) < 10000) {
+        await interaction.editReply({ ...F, components: [BE("Tu n'as plus assez d'or. Opération annulée.")] });
+        return;
+      }
+      // Preserve forgeur_interest flag if present
+      const forInt = player.skill_choices?.forgeur_interest;
+      const newChoices = forInt ? JSON.stringify({ forgeur_interest: forInt }) : '{}';
+      await pool.query(
+        "UPDATE players SET skill_choices=$1, gold=GREATEST(0, gold-10000) WHERE user_id=$2",
+        [newChoices, userId],
+      );
+      await interaction.editReply({ ...F, components: [BE("**Sorts réinitialisés.** Tes choix de palier ont été effacés. Ils se débloquent à nouveau en combattant.")] });
+      return;
+    }
+
+    if (id === 'eldric_cancel_reset') {
+      await interaction.editReply({ ...F, components: [BE(getEldricDialogue(player))] });
       return;
     }
   });

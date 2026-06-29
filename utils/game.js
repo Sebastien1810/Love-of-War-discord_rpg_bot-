@@ -1124,6 +1124,12 @@ export const RECIPES = {
     { level: 10, name: 'Arbalète du Bounty',        materials: { 'Acier Maudit': 2, 'Corne de Démon': 2 } },
     { level: 20, name: 'Canon du Chasseur',         materials: { 'Fragment du Vide': 2, 'Corne de Démon': 3 } },
   ],
+  'Ingénieur de Combat': [
+    { level: 1,  name: 'Pistolet à Vapeur',         materials: { 'Acier Maudit': 2, 'Croc de Gobelin': 3 } },
+    { level: 5,  name: 'Bouclier Motorisé',         materials: { 'Acier Maudit': 3, 'Peau de Troll': 2 } },
+    { level: 10, name: 'Canon de Tourelle',         materials: { 'Corne de Démon': 2, 'Cristal d\'Âme': 1 } },
+    { level: 20, name: 'Exoarmure de Combat',       materials: { 'Fragment du Vide': 2, 'Corne de Démon': 3 } },
+  ],
 };
 
 // ─── PNJ ALLIÉ ────────────────────────────────────────────────────────────────

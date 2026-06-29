@@ -597,6 +597,20 @@ export async function initDatabase() {
       `);
     }
 
+    // ─── SEED ITEMS CRAFT FORGEUR (idempotent) ────────────────────────────────
+    const { rows: forgeurItemCheck } = await client.query(
+      "SELECT 1 FROM items WHERE name = 'Pistolet à Vapeur'"
+    );
+    if (!forgeurItemCheck.length) {
+      await client.query(`
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_key) VALUES
+        ('Pistolet à Vapeur',      'weapon','common',     15, 0,  0,  NULL,           NULL,'forest'),
+        ('Bouclier Motorisé',      'armor', 'rare',        0,24, 30,  NULL,           NULL,'ruins'),
+        ('Canon de Tourelle',      'weapon','epic',       46, 0,  0,  'crit_bonus',   18, 'mines'),
+        ('Exoarmure de Combat',    'armor', 'legendary',   0,60, 80,  'regen',        15, 'void');
+      `);
+    }
+
     // ─── MIGRATION STATS MONSTRES ×1.15 ATK / ×1.10 DEF / ×1.20 HP ─────────
     await client.query(`
       ALTER TABLE monsters ADD COLUMN IF NOT EXISTS rebalanced BOOLEAN DEFAULT false

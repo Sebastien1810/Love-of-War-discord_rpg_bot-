@@ -171,11 +171,11 @@ async function fabriquer(interaction, player, itemName) {
     if (baseItem) {
       const rolled = rollItemStats(baseItem);
       await pool.query(
-        `INSERT INTO inventory (user_id, item_id, equipped, atk_bonus, def_bonus, hp_bonus)
-         VALUES ($1, $2, false, $3, $4, $5)`,
-        [player.user_id, baseItem.id, rolled.atk_bonus, rolled.def_bonus, rolled.hp_bonus]
+        `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [player.user_id, baseItem.id, rolled.rolled_atk, rolled.rolled_def, rolled.rolled_hp, rolled.rolled_effect_val]
       );
-      addedItem = `${baseItem.name} (+${rolled.atk_bonus} ATK / +${rolled.def_bonus} DEF / +${rolled.hp_bonus} HP)`;
+      addedItem = `${baseItem.name} (+${rolled.rolled_atk} ATK / +${rolled.rolled_def} DEF / +${rolled.rolled_hp} HP)`;
     }
 
     // +20 XP craft, vérifier level up

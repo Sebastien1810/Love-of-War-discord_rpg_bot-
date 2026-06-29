@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AttachmentBuilder } from 'discord.js';
+import { pool } from './database.js';
 
 // ─── CLASSES ─────────────────────────────────────────────────────────────────
 export const CLASSES = {
@@ -1190,4 +1191,22 @@ export function pickNpcAlly(playerClass) {
     },
   };
   return allies[playerClass] || allies.warrior;
+}
+
+// ─── TUTORIEL NOUVEAUX JOUEURS ────────────────────────────────────────────────
+export async function sendTutorialTip(userId, flag, channel, message) {
+  try {
+    const { rows } = await pool.query(
+      'SELECT level, tutorial_flags FROM players WHERE user_id=$1', [userId]
+    );
+    if (!rows[0]) return;
+    if (parseInt(rows[0].level) >= 10) return;
+    const flags = rows[0].tutorial_flags || {};
+    if (flags[flag]) return;
+    await pool.query(
+      "UPDATE players SET tutorial_flags = tutorial_flags || $1::jsonb WHERE user_id=$2",
+      [JSON.stringify({ [flag]: true }), userId]
+    );
+    await channel.send(`💡 **Astuce** | ${message}`).catch(() => {});
+  } catch {}
 }

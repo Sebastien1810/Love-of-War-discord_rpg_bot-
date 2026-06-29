@@ -7,7 +7,7 @@ import {
   ComponentType,
 } from "discord.js";
 import { pool } from "../utils/database.js";
-import { RARITY, EFFECTS, PROFESSIONS, getProfessionXpRequired } from "../utils/game.js";
+import { RARITY, EFFECTS, PROFESSIONS, getProfessionXpRequired, sendTutorialTip } from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
   .setName("inventory")
@@ -69,6 +69,14 @@ export async function execute(interaction) {
 
   if (!items.length)
     return interaction.editReply("🎒 Inventaire vide. Partez à l'aventure !");
+
+  // Tutorial tip — premier accès à l'inventaire avec items non équipés
+  const hasUnequipped = items.some(it =>
+    it.inv_id !== player.equipped_weapon &&
+    it.inv_id !== player.equipped_armor &&
+    it.inv_id !== player.equipped_accessory
+  );
+  if (hasUnequipped) await sendTutorialTip(userId, 'first_inventory_open', interaction.channel, "Clique sur un item dans ton inventaire pour l'équiper ! Les items équipés améliorent tes stats en combat.").catch(() => {});
 
   const weapons = items.filter((i) => i.type === "weapon");
   const armors = items.filter((i) => i.type === "armor");

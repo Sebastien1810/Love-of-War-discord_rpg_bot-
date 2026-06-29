@@ -4,7 +4,7 @@ import {
   ThumbnailBuilder, SeparatorBuilder,
 } from 'discord.js';
 import { pool, rollItemStats } from '../utils/database.js';
-import { RARITY, SPRITES, getSpriteAttachment } from '../utils/game.js';
+import { RARITY, SPRITES, getSpriteAttachment, sendTutorialTip } from '../utils/game.js';
 
 // ─── GARETH ───────────────────────────────────────────────────────────────────
 function getGarethDialogue(player) {
@@ -103,6 +103,9 @@ export async function execute(interaction) {
   let frags = fRows[0]?.amount || 0;
 
   const { files, thumbnailUrl } = getSpriteAttachment(SPRITES.npcs.gareth, 'gareth.png');
+
+  // Tutorial tip — première visite de la forge
+  await sendTutorialTip(userId, 'first_forge_visit', interaction.channel, "Gareth peut améliorer tes items en échange de fragments. Démantèle les items inutiles avec **/dismantle** pour obtenir des fragments !").catch(() => {});
 
   // ── Forgeur de Combat — dialogue spécial ────────────────────────────────────
   const forInteret = player.skill_choices?.forgeur_interest === 'true' || player.skill_choices?.forgeur_interest === true;

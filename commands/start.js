@@ -79,6 +79,16 @@ export async function execute(interaction) {
         );
 
       await interaction.editReply({ embeds: [successEmbed], components: [] });
+      // Message de bienvenue public dans le channel
+      interaction.channel?.send(
+        `⚔️ **Bienvenue dans Love of War, ${username} !**\n` +
+        `Tu joues en tant que **${cls.name}**. Voici comment commencer :\n\n` +
+        `\`/attack\` — Pars au combat\n` +
+        `\`/ville\` — Visite la ville et ses habitants\n` +
+        `\`/profile\` — Consulte ton profil\n` +
+        `\`/inventory\` — Gère ton équipement\n\n` +
+        `Les tips apparaîtront au fil de tes aventures. Bonne chance !`
+      ).catch(() => {});
       collector.stop();
     }
   });

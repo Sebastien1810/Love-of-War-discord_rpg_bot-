@@ -10,7 +10,7 @@ import { activePvpUsers } from './pvp.js';
 import { activeCombatUsers, rollLootForVictory } from '../commands/attack.js';
 import {
   computeStats,
-  getPlayerSkills,
+  getPlayerSkillsWithChoices,
   rollMobCount,
   hpBar,
   skillPower,
@@ -22,18 +22,10 @@ import {
 // ─── STATE GLOBAL ─────────────────────────────────────────────────────────────
 export const activeGroupCombats = new Map();
 
-// ─── HELPERS ──────────────────────────────────────────────────────────────────
-function zoneFromLevel(avgLevel) {
-  if (avgLevel >= 30) return 'void';
-  if (avgLevel >= 20) return 'abyss';
-  if (avgLevel >= 15) return 'dragon';
-  if (avgLevel >= 10) return 'castle';
-  if (avgLevel >= 7)  return 'mines';
-  if (avgLevel >= 4)  return 'ruins';
-  return 'forest';
-}
+const ZONE_MIN_LEVEL = { forest: 1, ruins: 4, mines: 7, castle: 10, dragon: 15, abyss: 20, void: 30 };
 
-async function fetchEquipped(player) {
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+async function fetchEquipped(member) {
   async function fetchItem(invId) {
     if (!invId) return null;
     const { rows } = await pool.query(
@@ -44,23 +36,30 @@ async function fetchEquipped(player) {
     return rows[0] || null;
   }
   const [weapon, armor, accessory] = await Promise.all([
-    fetchItem(player.equipped_weapon),
-    fetchItem(player.equipped_armor),
-    fetchItem(player.equipped_accessory),
+    fetchItem(member.equipped_weapon),
+    fetchItem(member.equipped_armor),
+    fetchItem(member.equipped_accessory),
   ]);
   return { weapon, armor, accessory };
 }
 
-function computePlayerDmg(stats, monster, skillId, skills, cooldowns) {
-  const base = calcDamage(stats.atk, monster.def);
-  if (!skillId || (cooldowns[skillId] || 0) > 0) return base;
+function parseSkillId(customId, userId) {
+  // gc_sk_nec_dmg1_123456789 → split → ['gc','sk','nec','dmg1','123...']
+  const parts = customId.split('_');
+  // userId = parts[parts.length - 1]
+  // skillId = parts.slice(2, -1).join('_')
+  return parts.slice(2, -1).join('_');
+}
 
-  const skill = skills.find(s => s.id === skillId);
-  if (!skill) return base;
-
-  const pow = skillPower(skillId, 1);
-  const mult = pow.mult || pow.atkMult || pow.critMult || 1.5;
-  return Math.max(1, Math.floor(base * mult));
+function getNextAliveIndex(state) {
+  const total = state.members.length;
+  let next = (state.currentTurnIndex + 1) % total;
+  let attempts = 0;
+  while ((state.members[next].spectating || !state.members[next].alive) && attempts < total) {
+    next = (next + 1) % total;
+    attempts++;
+  }
+  return next;
 }
 
 // ─── DISPLAY ──────────────────────────────────────────────────────────────────
@@ -71,12 +70,11 @@ function buildGroupCombatDisplay(state) {
 
   for (const m of state.members) {
     const isTurn = m.user_id === currentMember?.user_id && !m.spectating;
-    const bar = hpBar(m.hp, m.maxHp, 8);
-    const turnMark = isTurn ? ' **◄**' : '';
     if (m.spectating || !m.alive) {
       display += `~~**${m.username}**~~ 💀 KO\n`;
     } else {
-      display += `**${m.username}** ❤️ \`${bar}\` ${m.hp}/${m.maxHp}${turnMark}\n`;
+      const bar = hpBar(m.hp, m.maxHp, 8);
+      display += `**${m.username}** ❤️ \`${bar}\` ${m.hp}/${m.maxHp}${isTurn ? ' **◄**' : ''}\n`;
     }
   }
 
@@ -129,7 +127,7 @@ function buildGroupCombatButtons(state, skills, currentUserId) {
     actionRow.addComponents(
       new ButtonBuilder()
         .setCustomId(`gc_sk_${skill.id}_${currentUserId}`)
-        .setLabel(`${skill.emoji || '⚡'} ${skill.name.slice(0, 15)}${cd > 0 ? ` (${cd})` : ''}`)
+        .setLabel(`${skill.emoji || '⚡'} ${skill.name.slice(0, 12)}${cd > 0 ? ` (${cd})` : ''}`)
         .setStyle(cd > 0 ? ButtonStyle.Secondary : ButtonStyle.Danger)
         .setDisabled(cd > 0)
     );
@@ -139,18 +137,22 @@ function buildGroupCombatButtons(state, skills, currentUserId) {
   return rows;
 }
 
-// ─── TURN HELPERS ─────────────────────────────────────────────────────────────
-function getNextAlivePlayerIndex(state) {
-  const total = state.members.length;
-  let next = (state.currentTurnIndex + 1) % total;
-  let attempts = 0;
-  while ((state.members[next].spectating || !state.members[next].alive) && attempts < total) {
-    next = (next + 1) % total;
-    attempts++;
+// ─── UPDATE MESSAGE ───────────────────────────────────────────────────────────
+async function updateGroupMessage(state) {
+  if (!state.combatMsg) return;
+  const currentMember = state.members[state.currentTurnIndex];
+  const skills = getPlayerSkillsWithChoices(currentMember);
+  try {
+    await state.combatMsg.edit({
+      content: buildGroupCombatDisplay(state),
+      components: buildGroupCombatButtons(state, skills, currentMember.user_id),
+    });
+  } catch (e) {
+    console.error('[GROUP] edit message error:', e.message);
   }
-  return next;
 }
 
+// ─── MONSTRES TOUR ────────────────────────────────────────────────────────────
 async function processMonstersTurn(state, client) {
   const alivePlayers = state.members.filter(m => m.alive && !m.spectating);
   if (!alivePlayers.length) {
@@ -170,9 +172,10 @@ async function processMonstersTurn(state, client) {
       target.alive = false;
       target.spectating = true;
       state.logs.push(`💀 **${target.username}** est KO ! Il spectate le combat.`);
-      await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [
-        Math.max(1, Math.floor(target.maxHp * 0.15)), target.user_id,
-      ]);
+      await pool.query(
+        'UPDATE players SET hp = $1 WHERE user_id = $2',
+        [Math.max(1, Math.floor(target.maxHp * 0.15)), target.user_id]
+      );
       if (client) {
         try {
           const user = await client.users.fetch(target.user_id);
@@ -188,23 +191,7 @@ async function processMonstersTurn(state, client) {
   }
 }
 
-async function updateGroupMessage(state) {
-  if (!state.combatMsg) return;
-  const currentMember = state.members[state.currentTurnIndex];
-  const skills = getPlayerSkills(
-    currentMember.class, currentMember.level, currentMember.skill_specs || {}, currentMember.specialization
-  );
-  try {
-    await state.combatMsg.edit({
-      content: buildGroupCombatDisplay(state),
-      components: buildGroupCombatButtons(state, skills, currentMember.user_id),
-    });
-  } catch (e) {
-    console.error('[GROUP] edit message error:', e.message);
-  }
-}
-
-// ─── END COMBAT ───────────────────────────────────────────────────────────────
+// ─── FIN DE COMBAT ────────────────────────────────────────────────────────────
 async function endGroupCombat(state, group, client) {
   for (const m of state.members) activeCombatUsers.delete(m.user_id);
   await pool.query('UPDATE groups SET status = $1 WHERE id = $2', ['idle', group.id]);
@@ -218,7 +205,7 @@ async function endGroupCombat(state, group, client) {
     const shareXp   = Math.max(1, Math.floor(totalXp  * 0.6));
     const shareGold = Math.max(1, Math.floor(totalGold * 0.6));
 
-    // Drops matériaux
+    // Drops matériaux partagés
     const droppedMaterials = {};
     for (const mob of state.monsters) {
       const matName = MONSTER_MATERIALS[mob.name];
@@ -228,7 +215,7 @@ async function endGroupCombat(state, group, client) {
     }
     const matEntries = Object.entries(droppedMaterials);
 
-    // Item drops (80% du taux normal, anti-flood multi-mobs)
+    // Item drops individuels (80% du taux normal)
     const GRP_MULTS = [1.0, 0.6, 0.3];
     const GROUP_DROP_MULT = 0.8;
     const aliveMids = state.members.filter(m => m.alive && !m.spectating).map(m => m.user_id);
@@ -238,10 +225,13 @@ async function endGroupCombat(state, group, client) {
         const mob = state.monsters[mobIdx];
         const dropMult = GRP_MULTS[Math.min(mobIdx, GRP_MULTS.length - 1)] * GROUP_DROP_MULT;
         const recipientId = aliveMids[Math.floor(Math.random() * aliveMids.length)];
-        const item = await rollLootForVictory(state.zoneKey, mob.isNamed, mob.variantRef?.key, recipientId, dropMult, mob.lootGuaranteed || false);
+        const item = await rollLootForVictory(
+          state.zoneKey, mob.isNamed, mob.variantKey || null,
+          recipientId, dropMult, mob.lootGuaranteed || false
+        );
         if (item) {
           const recip = state.members.find(m => m.user_id === recipientId);
-          itemLines.push(`🎁 ${RARITY[item.rarity].emoji} **${item.name}** → **${recip?.username || recipientId}**`);
+          itemLines.push(`🎁 ${RARITY[item.rarity]?.emoji || ''} **${item.name}** → **${recip?.username || recipientId}**`);
         }
       }
     }
@@ -270,14 +260,10 @@ async function endGroupCombat(state, group, client) {
       rewardLines += `**${m.username}** : +${shareXp} XP | +${shareGold} 💰\n`;
     }
 
-    let matLine = '';
-    if (matEntries.length) {
-      matLine = '\n🧪 **Matériaux** : ' + matEntries.map(([n, q]) => `${n} ×${q}`).join(' | ');
-    }
-    let itemLine = '';
-    if (itemLines.length) {
-      itemLine = '\n' + itemLines.join('\n');
-    }
+    let matLine = matEntries.length
+      ? '\n🧪 **Matériaux** : ' + matEntries.map(([n, q]) => `${n} ×${q}`).join(' | ')
+      : '';
+    let itemLine = itemLines.length ? '\n' + itemLines.join('\n') : '';
 
     await state.combatMsg.edit({
       content: `🏆 **Victoire !** Le groupe a vaincu tous les ennemis !\n\n**Récompenses**\n${rewardLines}${matLine}${itemLine}`,
@@ -299,7 +285,7 @@ async function endGroupCombat(state, group, client) {
   }
 }
 
-// ─── PROCESS PLAYER TURN ─────────────────────────────────────────────────────
+// ─── TOUR JOUEUR ─────────────────────────────────────────────────────────────
 async function processGroupTurn(state, customId, group, client) {
   if (state.processing) return;
   state.processing = true;
@@ -308,14 +294,13 @@ async function processGroupTurn(state, customId, group, client) {
   try {
     const currentMember = state.members[state.currentTurnIndex];
 
-    // Parse l'action
+    // Parse skillId depuis le customId
     let skillId = null;
     if (customId.startsWith('gc_sk_')) {
-      const withoutPrefix = customId.slice('gc_sk_'.length);
-      const userSuffix = `_${currentMember.user_id}`;
-      skillId = withoutPrefix.slice(0, -userSuffix.length);
+      skillId = parseSkillId(customId, currentMember.user_id);
     }
 
+    // Vérif cible
     const target = state.monsters[state.targetIndex] || state.monsters.find(m => m.alive);
     if (!target || !target.alive) {
       state.combatOver = true;
@@ -325,12 +310,10 @@ async function processGroupTurn(state, customId, group, client) {
       return;
     }
 
-    // Calcul des dégâts avec équipement réel
+    // Dégâts avec équipement
     const equipped = await fetchEquipped(currentMember);
     const stats = computeStats(currentMember, equipped.weapon, equipped.armor, equipped.accessory);
-    const skills = getPlayerSkills(
-      currentMember.class, currentMember.level, currentMember.skill_specs || {}, currentMember.specialization
-    );
+    const skills = getPlayerSkillsWithChoices(currentMember);
     const memberCooldowns = {};
     for (const key of Object.keys(state.skillCooldowns || {})) {
       if (key.startsWith(`${currentMember.user_id}_`)) {
@@ -340,10 +323,11 @@ async function processGroupTurn(state, customId, group, client) {
 
     let dmg;
     if (skillId && !(memberCooldowns[skillId] > 0)) {
-      dmg = computePlayerDmg(stats, target, skillId, skills, memberCooldowns);
       const skill = skills.find(s => s.id === skillId);
       if (skill) {
-        state.skillCooldowns = state.skillCooldowns || {};
+        const pow = skillPower(skillId, currentMember.level);
+        const mult = pow.mult || pow.atkMult || pow.critMult || 1.5;
+        dmg = Math.max(1, Math.floor(calcDamage(stats.atk, target.def) * mult));
         state.skillCooldowns[`${currentMember.user_id}_${skill.id}`] = skill.cooldownTurns || 3;
         state.logs.push(`⚡ **${currentMember.username}** utilise **${skill.name}** → **${dmg}** dégâts !`);
       } else {
@@ -366,7 +350,7 @@ async function processGroupTurn(state, customId, group, client) {
       if (nextMob) state.targetIndex = nextMob.id;
     }
 
-    // Décrémente les cooldowns du joueur actuel
+    // Décrémente cooldowns du joueur actuel
     if (state.skillCooldowns) {
       for (const key of Object.keys(state.skillCooldowns)) {
         if (key.startsWith(`${currentMember.user_id}_`) && state.skillCooldowns[key] > 0) {
@@ -375,7 +359,7 @@ async function processGroupTurn(state, customId, group, client) {
       }
     }
 
-    // Vérifie victoire
+    // Victoire ?
     if (!state.monsters.some(m => m.alive)) {
       state.combatOver = true;
       state.victory = true;
@@ -386,7 +370,7 @@ async function processGroupTurn(state, customId, group, client) {
     }
 
     // Passe au joueur suivant
-    const nextIndex = getNextAlivePlayerIndex(state);
+    const nextIndex = getNextAliveIndex(state);
     const wasFullRound = nextIndex <= state.currentTurnIndex;
     state.currentTurnIndex = nextIndex;
 
@@ -398,7 +382,6 @@ async function processGroupTurn(state, customId, group, client) {
         await endGroupCombat(state, group, client);
         return;
       }
-      state.turn = state.turn; // déjà incrémenté
     }
 
   } finally {
@@ -436,7 +419,8 @@ function startGroupCollector(state, group, client) {
 
     // Changement de cible
     if (i.customId.startsWith('gc_tgt_')) {
-      const mobId = parseInt(i.customId.split('_')[2]);
+      const parts = i.customId.split('_');
+      const mobId = parseInt(parts[2]);
       const mob = state.monsters.find(m => m.id === mobId && m.alive);
       if (mob) state.targetIndex = mobId;
       await updateGroupMessage(state);
@@ -449,15 +433,14 @@ function startGroupCollector(state, group, client) {
 
   collector.on('end', async (_, reason) => {
     if (reason === 'time' && !state.combatOver) {
-      state.logs.push(`⏰ **${currentMember.username}** n'a pas agi — attaque automatique !`);
-      await processGroupTurn(state, `gc_basic_${currentMember.user_id}`, group, client);
+      const cm = state.members[state.currentTurnIndex];
+      state.logs.push(`⏰ **${cm.username}** n'a pas agi — attaque automatique !`);
+      await processGroupTurn(state, `gc_basic_${cm.user_id}`, group, client);
     }
   });
 }
 
-// ─── ZONE & COMBAT LAUNCH ─────────────────────────────────────────────────────
-const ZONE_MIN_LEVEL = { forest: 1, ruins: 4, mines: 7, castle: 10, dragon: 15, abyss: 20, void: 30 };
-
+// ─── LANCEMENT COMBAT ─────────────────────────────────────────────────────────
 async function startGroupFight(interaction, group, members, playerCache, zone) {
   const groupId = group.id;
 
@@ -488,80 +471,83 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
       atk: parseInt(base.atk),
       def: parseInt(base.def),
       alive: true,
-      xpReward:  Math.floor(parseInt(base.xp_reward) * hpScale),
-      goldReward: Math.floor(((parseInt(base.gold_min) + parseInt(base.gold_max)) / 2) * hpScale),
+      isNamed:      base.is_named || false,
+      lootGuaranteed: false,
+      variantKey:   null,
+      xpReward:     Math.floor(parseInt(base.xp_reward) * hpScale),
+      goldReward:   Math.floor(((parseInt(base.gold_min) + parseInt(base.gold_max)) / 2) * hpScale),
     });
   }
 
+  // Construit le state des membres
   const memberStates = [];
   for (const m of members) {
     const player = playerCache[m.user_id];
     if (!player) continue;
     const { weapon, armor, accessory } = await fetchEquipped(player);
     const stats = computeStats(player, weapon, armor, accessory);
-    const hp = Math.min(parseInt(player.hp), stats.maxHp);
     memberStates.push({
-      user_id:        player.user_id,
-      username:       m.username || player.username,
-      class:          player.class,
-      level:          parseInt(player.level),
-      specialization: player.specialization || null,
-      skill_specs:    player.skill_specs || {},
+      user_id:            player.user_id,
+      username:           m.username || player.username,
+      class:              player.class,
+      level:              parseInt(player.level),
+      specialization:     player.specialization || null,
+      skill_specs:        player.skill_specs || {},
+      skill_choices:      player.skill_choices || {},
       equipped_weapon:    player.equipped_weapon,
       equipped_armor:     player.equipped_armor,
       equipped_accessory: player.equipped_accessory,
-      hp,
-      maxHp: stats.maxHp,
-      atk:   stats.atk,
-      def:   stats.def,
-      alive: true,
-      spectating: false,
+      hp:                 Math.min(parseInt(player.hp), stats.maxHp),
+      maxHp:              stats.maxHp,
+      atk:                stats.atk,
+      def:                stats.def,
+      alive:              true,
+      spectating:         false,
     });
   }
 
   const state = {
     groupId,
     monsters,
-    members: memberStates,
-    targetIndex: 0,
+    members:          memberStates,
+    targetIndex:      0,
     currentTurnIndex: 0,
-    turn: 0,
-    skillCooldowns: {},
-    logs: [],
-    combatOver: false,
-    victory: false,
-    processing: false,
-    combatMsg: null,
+    zoneKey:          zone,
+    turn:             0,
+    skillCooldowns:   {},
+    logs:             [],
+    combatOver:       false,
+    victory:          false,
+    processing:       false,
+    combatMsg:        null,
   };
 
   activeGroupCombats.set(groupId, state);
   for (const m of members) activeCombatUsers.add(m.user_id);
   await pool.query('UPDATE groups SET status = $1 WHERE id = $2', ['in_combat', groupId]);
 
-  // Confirme l'interaction pour éviter "Cette interaction a échoué"
+  // Confirme l'interaction (editReply — 1 seule utilisation)
   const memberMentions = memberStates.map(m => `<@${m.user_id}>`).join(' ');
   await interaction.editReply({
     content: `⚔️ **Combat de groupe lancé !** ${memberMentions}\nZone : **${zone}** — ${monsters.length} monstre(s)`,
     components: [],
   }).catch(() => {});
 
-  // Message de combat PUBLIC via channel.send() — tout le monde peut interagir
+  // Message de combat PUBLIC via channel.send() — tous peuvent interagir
   const firstMember = memberStates[0];
-  const firstSkills = getPlayerSkills(
-    firstMember.class, firstMember.level, firstMember.skill_specs, firstMember.specialization
-  );
+  const firstSkills = getPlayerSkillsWithChoices(firstMember);
   const combatMsg = await interaction.channel.send({
     content: buildGroupCombatDisplay(state),
     components: buildGroupCombatButtons(state, firstSkills, firstMember.user_id),
   });
 
   state.combatMsg = combatMsg;
-
   startGroupCollector(state, group, interaction.client);
 }
 
+// ─── EXPORT PRINCIPAL ─────────────────────────────────────────────────────────
 export async function launchGroupCombat(interaction, group, members) {
-  // Vérifie disponibilité de tous les membres
+  // Vérif disponibilité
   for (const m of members) {
     if (activeCombatUsers.has(m.user_id)) {
       return interaction.editReply({
@@ -575,14 +561,17 @@ export async function launchGroupCombat(interaction, group, members) {
     }
   }
 
+  // Charge les données des joueurs
   const playerCache = {};
   for (const m of members) {
     const { rows: pRows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [m.user_id]);
     if (pRows[0]) playerCache[m.user_id] = pRows[0];
   }
 
+  // Bloque les membres immédiatement
   for (const m of members) activeCombatUsers.add(m.user_id);
 
+  // Sélection de zone via editReply — seul le leader peut choisir
   const zoneRow = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`grp_zone_${interaction.user.id}`)
@@ -603,6 +592,7 @@ export async function launchGroupCombat(interaction, group, members) {
     components: [zoneRow],
   });
 
+  // Collector zone — filter: seul le leader
   const zoneCollector = selMsg.createMessageComponentCollector({
     filter: i => i.user.id === interaction.user.id,
     time: 30000,

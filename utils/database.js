@@ -273,6 +273,7 @@ export async function initDatabase() {
       ALTER TABLE monsters ADD COLUMN IF NOT EXISTS monster_xp       INTEGER     DEFAULT 0;
       ALTER TABLE items    ADD COLUMN IF NOT EXISTS zone_key         TEXT        DEFAULT NULL;
       ALTER TABLE items    ADD COLUMN IF NOT EXISTS class_restriction VARCHAR(50) DEFAULT NULL;
+      ALTER TABLE players  ADD COLUMN IF NOT EXISTS tutorial_flags   JSONB       DEFAULT '{}';
     `);
 
     // ─── MIGRATION MÉTIERS — assigne profession aux joueurs existants ─────────

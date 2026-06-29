@@ -46,6 +46,7 @@ import {
   MONSTER_MATERIALS,
   rollItemRarityWithVariant,
   getNamedBossLoot,
+  sendTutorialTip,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 
@@ -555,6 +556,13 @@ async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatL
   if (sp) e.setThumbnail(`attachment://${sp.filename}`);
   await safeEdit(msg, { embeds: [e], components: [replayRow(zoneKey)], ...(sp ? { files: [sp.file] } : {}) });
   if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
+  // Tutorial tips — victoire multi-mob
+  const _chM = msg.channel;
+  const _uidM = player.user_id;
+  await sendTutorialTip(_uidM, 'first_combat_win', _chM, "Tu as gagné ton premier combat ! Va dans **/inventory** pour gérer ton équipement, et **/ville** pour visiter les marchands.");
+  if ((outcome.lootItems||[]).length) await sendTutorialTip(_uidM, 'first_loot', _chM, "Tu as obtenu un item ! Va dans **/inventory** → équipe-le pour améliorer tes stats.");
+  if (outcome.leveledUp && outcome.newLevel === 5) await sendTutorialTip(_uidM, 'level_5_tip', _chM, "Tu grandis ! À niveau 10, tu pourras choisir une **spécialisation** qui définira ton style de combat. Continue à combattre !");
+  if (outcome.leveledUp && outcome.newLevel === 10) await sendTutorialTip(_uidM, 'reached_level_10', _chM, "Niveau 10 atteint ! Utilise **/specialize** pour choisir ta spécialisation — Paladin, Berserker, Nécromancien et bien d'autres t'attendent !");
 }
 
 function zoneMenuEmbed(fp) {
@@ -2183,6 +2191,7 @@ async function runAutoFight(
     const autoDefeatSprite = getMonsterSprite(base.name);
     if (autoDefeatSprite) autoDefeatEmbed.setThumbnail(`attachment://${autoDefeatSprite.filename}`);
     state.phase = "replay";
+    await sendTutorialTip(userId, 'first_death', msg.channel, "Tu es tombé au combat... Va te soigner chez **/sanctuaire** avant de repartir !").catch(() => {});
     return safeEdit(msg, {
       embeds: [autoDefeatEmbed],
       components: [replayRow(state.zoneKey)],
@@ -3021,6 +3030,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     const iDefeatSprite = getMonsterSprite(base.name);
     if (iDefeatSprite) iDefeatEmbed.setThumbnail(`attachment://${iDefeatSprite.filename}`);
     state.processing = false;
+    await sendTutorialTip(userId, 'first_death', msg.channel, "Tu es tombé au combat... Va te soigner chez **/sanctuaire** avant de repartir !").catch(() => {});
     return safeEdit(msg, { embeds: [iDefeatEmbed], components: [replayRow(zoneKey)], ...(iDefeatSprite ? { files: [iDefeatSprite.file] } : {}) });
   }
 
@@ -3121,4 +3131,12 @@ async function showVictory(
     ...(victorySprite ? { files: [victorySprite.file] } : {}),
   });
   if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
+  // Tutorial tips — victoire interactive (un seul mob)
+  const _chI = msg.channel;
+  const _uidI = player.user_id;
+  await sendTutorialTip(_uidI, 'first_combat_win', _chI, "Tu as gagné ton premier combat ! Va dans **/inventory** pour gérer ton équipement, et **/ville** pour visiter les marchands.");
+  if (outcome.lootItem) await sendTutorialTip(_uidI, 'first_loot', _chI, "Tu as obtenu un item ! Va dans **/inventory** → équipe-le pour améliorer tes stats.");
+  if (outcome.materialDropped) await sendTutorialTip(_uidI, 'first_material', _chI, "Tu as récupéré un matériau de craft ! Utilise **/craft** pour fabriquer des équipements.");
+  if (outcome.leveledUp && outcome.newLevel === 5) await sendTutorialTip(_uidI, 'level_5_tip', _chI, "Tu grandis ! À niveau 10, tu pourras choisir une **spécialisation** qui définira ton style de combat. Continue à combattre !");
+  if (outcome.leveledUp && outcome.newLevel === 10) await sendTutorialTip(_uidI, 'reached_level_10', _chI, "Niveau 10 atteint ! Utilise **/specialize** pour choisir ta spécialisation — Paladin, Berserker, Nécromancien et bien d'autres t'attendent !");
 }

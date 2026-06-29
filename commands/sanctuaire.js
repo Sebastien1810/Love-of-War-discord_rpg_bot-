@@ -4,7 +4,7 @@ import {
   ThumbnailBuilder, SeparatorBuilder,
 } from 'discord.js';
 import { pool } from '../utils/database.js';
-import { SPRITES, getSpriteAttachment } from '../utils/game.js';
+import { SPRITES, getSpriteAttachment, sendTutorialTip } from '../utils/game.js';
 
 function getSeraphinaDialogue(player) {
   if (player.hp < player.max_hp * 0.5) return "Tu es revenu. C'est ce qui compte. Laisse-moi t'examiner... tu as subi plus que tu ne le montres.";
@@ -124,6 +124,7 @@ export async function execute(interaction) {
 
       if (player.gold >= cost && !onCooldown) {
         await pool.query('UPDATE players SET hp=max_hp, gold=gold-$1, last_gold_heal=NOW() WHERE user_id=$2', [cost, userId]);
+        await sendTutorialTip(userId, 'first_heal', i.channel, "Seraphina peut te soigner gratuitement une fois par jour ! Pense à revenir chaque jour.").catch(() => {});
         await interaction.editReply({ ...F, components: [BC({ ...player, hp: player.max_hp, gold: player.gold - cost }, `✨ Soin complet. **+${missingHp}** HP. Coût : **-${cost}** or.`)] });
       } else if (onCooldown) {
         const rem = Math.ceil((HEAL_COOLDOWN_MS - elapsed) / 60000);

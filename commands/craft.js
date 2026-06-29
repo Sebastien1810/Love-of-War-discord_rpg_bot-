@@ -10,6 +10,7 @@ import {
   PROFESSIONS,
   RECIPES,
   getProfessionXpRequired,
+  sendTutorialTip,
 } from '../utils/game.js';
 
 export const data = new SlashCommandBuilder()
@@ -34,6 +35,9 @@ export async function execute(interaction) {
 
   const player = rows[0];
   const sub = interaction.options.getSubcommand();
+
+  // Tutorial tip — premier accès à /craft
+  await sendTutorialTip(userId, 'first_craft_open', interaction.channel, "Tu peux fabriquer des équipements avec tes matériaux ! Chaque métier a ses propres recettes — consulte **/craft recettes** pour voir ce que tu peux créer.").catch(() => {});
 
   if (sub === 'metier') return showMetier(interaction, player);
   if (sub === 'recettes') return showRecettes(interaction, player);

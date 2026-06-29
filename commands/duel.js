@@ -7,7 +7,7 @@ import {
   ComponentType,
 } from 'discord.js';
 import { pool } from '../utils/database.js';
-import { CLASSES, calcDamage, getStatBonus } from '../utils/game.js';
+import { CLASSES, calcDamage, getStatBonus, sendTutorialTip } from '../utils/game.js';
 import {
   activePvpUsers,
   pvpFights,
@@ -266,6 +266,9 @@ export async function execute(interaction) {
   }
 
   activePvpUsers.add(dId);
+
+  // Tutorial tip — premier duel PVP
+  await sendTutorialTip(cId, 'first_pvp', interaction.channel, "Tu viens d'entrer dans l'arène ! Le PVP te permet de gagner des points de rang. Consulte **/arene** pour voir ton classement.").catch(() => {});
 
   // Construction des états de combat
   const [p1State, p2State] = await Promise.all([

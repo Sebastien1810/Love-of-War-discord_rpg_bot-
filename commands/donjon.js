@@ -20,6 +20,7 @@ import {
 } from '../utils/game.js';
 import { activeCombatUsers, rollLootForVictory, rollDungeonBossLoot } from './attack.js';
 import { activePvpUsers } from '../utils/pvp.js';
+import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
 
 export const data = new SlashCommandBuilder()
   .setName('donjon')
@@ -95,35 +96,19 @@ function buildDungeonEmbed(state, config) {
 }
 
 function buildDungeonRow(state, skills, userId) {
-  const { skillCooldowns, isBoss } = state;
-  const actionRow = new ActionRowBuilder();
+  const { skillCooldowns } = state;
+  const rows = buildSkillButtons(skills, skillCooldowns, userId, state.skillPage || 0, 'dng');
 
-  actionRow.addComponents(
-    new ButtonBuilder()
-      .setCustomId(`dng_atk_${userId}`)
-      .setLabel('⚔️ Attaquer')
-      .setStyle(ButtonStyle.Primary)
-  );
-
-  for (const skill of skills.slice(0, 3)) {
-    const cd = skillCooldowns[skill.id] || 0;
-    actionRow.addComponents(
+  rows.push(
+    new ActionRowBuilder().addComponents(
       new ButtonBuilder()
-        .setCustomId(`dng_sk_${skill.id}_${userId}`)
-        .setLabel(`${skill.emoji || '⚡'} ${skill.name.slice(0, 14)}${cd > 0 ? ` (${cd})` : ''}`)
-        .setStyle(cd > 0 ? ButtonStyle.Secondary : ButtonStyle.Danger)
-        .setDisabled(cd > 0)
-    );
-  }
-
-  const utilRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`dng_flee_${userId}`)
-      .setLabel('🏃 Abandonner')
-      .setStyle(ButtonStyle.Secondary)
+        .setCustomId(`dng_flee_${userId}`)
+        .setLabel('🏃 Abandonner')
+        .setStyle(ButtonStyle.Secondary)
+    )
   );
 
-  return [actionRow, utilRow];
+  return rows;
 }
 
 async function generateRoomMonster(zone, hpMult = 1.3, atkMult = 1.2) {
@@ -290,6 +275,7 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
   let currentRoom = 1;
   let currentMemberIndex = 0;
   const skillCooldowns = {}; // `${userId}_${skillId}` → tours restants
+  const skillPages = {}; // `${userId}` → page de sorts actuelle
 
   function getAliveMids() {
     return Object.keys(memberStates).filter(id => memberStates[id].alive);
@@ -314,21 +300,17 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
     return { display, currentId };
   }
 
-  function buildGroupRow(currentId, skills) {
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`gdj_atk_${currentId}`).setLabel('⚔️ Attaquer').setStyle(ButtonStyle.Primary)
-    );
-    for (const skill of skills.slice(0, 3)) {
-      const cd = skillCooldowns[`${currentId}_${skill.id}`] || 0;
-      row.addComponents(
-        new ButtonBuilder()
-          .setCustomId(`gdj_sk_${skill.id}_${currentId}`)
-          .setLabel(`${skill.emoji || '⚡'} ${skill.name.slice(0, 14)}${cd > 0 ? ` (${cd})` : ''}`)
-          .setStyle(cd > 0 ? ButtonStyle.Secondary : ButtonStyle.Danger)
-          .setDisabled(cd > 0)
-      );
+  function memberSkillCooldowns(currentId) {
+    const out = {};
+    for (const key of Object.keys(skillCooldowns)) {
+      if (key.startsWith(`${currentId}_`)) out[key.slice(currentId.length + 1)] = skillCooldowns[key];
     }
-    return row;
+    return out;
+  }
+
+  function buildGroupRow(currentId, skills) {
+    const page = skillPages[currentId] || 0;
+    return buildSkillButtons(skills, memberSkillCooldowns(currentId), currentId, page, 'gdj');
   }
 
   async function cleanup(won) {
@@ -405,18 +387,18 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
     const skills = getPlayerSkillsWithChoices(p);
 
     const { display } = await buildGroupDisplay(monster, isBoss);
-    const row = buildGroupRow(currentId, skills);
-    await msg.edit({ content: display, components: [row] }).catch(() => {});
+    await msg.edit({ content: display, components: buildGroupRow(currentId, skills) }).catch(() => {});
 
     const collector = msg.createMessageComponentCollector({
       filter: i => i.user.id === currentId,
       time: 60000,
-      max: 1,
     });
 
     let turnDone = false;
 
     async function doPlayerAction(customId) {
+      skillPages[currentId] = 0;
+
       const p2 = playerDataMap[currentId];
       const { weapon, armor, accessory } = await fetchEquipped(p2);
       const stats = computeStats(p2, weapon, armor, accessory);
@@ -425,9 +407,7 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
       let dmg = Math.max(1, Math.floor(calcDamage(stats.atk, monster.def) * (0.85 + Math.random() * 0.3)));
 
       if (customId && customId.startsWith('gdj_sk_')) {
-        const withoutPrefix = customId.slice('gdj_sk_'.length);
-        const userSuffix = `_${currentId}`;
-        const skillId = withoutPrefix.slice(0, -userSuffix.length);
+        const skillId = parseSkillIdFromCustomId(customId, 'gdj', currentId);
         const skill = skills2.find(s => s.id === skillId);
         const cd = skillCooldowns[`${currentId}_${skillId}`] || 0;
         if (skill && cd === 0) {
@@ -501,7 +481,18 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
     collector.on('collect', async i => {
       await i.deferUpdate().catch(() => {});
       if (turnDone) return;
+
+      // ── Pagination des sorts — ne consomme PAS de tour
+      const pageDir = getPageDirection(i.customId, 'gdj');
+      if (pageDir) {
+        const cur = skillPages[currentId] || 0;
+        skillPages[currentId] = pageDir === 'next' ? cur + 1 : Math.max(0, cur - 1);
+        await msg.edit({ content: display, components: buildGroupRow(currentId, skills) }).catch(() => {});
+        return;
+      }
+
       turnDone = true;
+      collector.stop();
       await doPlayerAction(i.customId);
     });
 
@@ -626,6 +617,7 @@ export async function execute(interaction) {
       stats,
       monster:     null,
       skillCooldowns: {},
+      skillPage:   0,
       logs:        [],
       combatOver:  false,
       processing:  false,
@@ -655,8 +647,22 @@ export async function execute(interaction) {
 
     collector.on('collect', async btn => {
       await btn.deferUpdate().catch(() => {});
-      if (state.combatOver || state.processing) return;
+      if (state.combatOver) return;
+
+      // ── Pagination des sorts — ne consomme PAS de tour
+      const pageDir = getPageDirection(btn.customId, 'dng');
+      if (pageDir) {
+        state.skillPage = pageDir === 'next' ? (state.skillPage || 0) + 1 : Math.max(0, (state.skillPage || 0) - 1);
+        await msg.edit({
+          embeds: [buildDungeonEmbed(state, config)],
+          components: buildDungeonRow(state, skills, userId),
+        }).catch(() => {});
+        return;
+      }
+
+      if (state.processing) return;
       state.processing = true;
+      state.skillPage = 0;
 
       try {
         // ── Abandon
@@ -681,9 +687,7 @@ export async function execute(interaction) {
         }
         if (!playerSkipped) {
           if (btn.customId.startsWith('dng_sk_')) {
-          const withoutPrefix = btn.customId.slice('dng_sk_'.length);
-          const userSuffix = `_${userId}`;
-          const skillId = withoutPrefix.slice(0, -userSuffix.length);
+          const skillId = parseSkillIdFromCustomId(btn.customId, 'dng', userId);
           const skill = skills.find(s => s.id === skillId);
           const cd = state.skillCooldowns[skillId] || 0;
           if (!skill || cd > 0) {

@@ -18,6 +18,7 @@ import {
   MONSTER_MATERIALS,
   RARITY,
 } from './game.js';
+import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from './skillButtons.js';
 
 // ─── STATE GLOBAL ─────────────────────────────────────────────────────────────
 export const activeGroupCombats = new Map();
@@ -44,11 +45,17 @@ async function fetchEquipped(member) {
 }
 
 function parseSkillId(customId, userId) {
-  // gc_sk_nec_dmg1_123456789 → split → ['gc','sk','nec','dmg1','123...']
-  const parts = customId.split('_');
-  // userId = parts[parts.length - 1]
-  // skillId = parts.slice(2, -1).join('_')
-  return parts.slice(2, -1).join('_');
+  return parseSkillIdFromCustomId(customId, 'gc', userId);
+}
+
+// Sous-objet des cooldowns d'un membre, extrait de state.skillCooldowns
+// (clés globales `${userId}_${skillId}` → clés locales `${skillId}`).
+function memberSkillCooldowns(state, userId) {
+  const out = {};
+  for (const key of Object.keys(state.skillCooldowns || {})) {
+    if (key.startsWith(`${userId}_`)) out[key.slice(userId.length + 1)] = state.skillCooldowns[key];
+  }
+  return out;
 }
 
 function getNextAliveIndex(state) {
@@ -103,7 +110,7 @@ function buildGroupCombatButtons(state, skills, currentUserId) {
   const aliveMobs = state.monsters.filter(m => m.alive);
   if (aliveMobs.length > 1) {
     const targetRow = new ActionRowBuilder();
-    for (const mob of aliveMobs.slice(0, 4)) {
+    for (const mob of aliveMobs.slice(0, 5)) {
       targetRow.addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_tgt_${mob.id}_${currentUserId}`)
@@ -114,26 +121,10 @@ function buildGroupCombatButtons(state, skills, currentUserId) {
     rows.push(targetRow);
   }
 
-  const actionRow = new ActionRowBuilder();
-  actionRow.addComponents(
-    new ButtonBuilder()
-      .setCustomId(`gc_basic_${currentUserId}`)
-      .setLabel('⚔️ Attaquer')
-      .setStyle(ButtonStyle.Primary)
-  );
+  const page = state.skillPages?.[currentUserId] || 0;
+  const cooldowns = memberSkillCooldowns(state, currentUserId);
+  rows.push(...buildSkillButtons(skills || [], cooldowns, currentUserId, page, 'gc'));
 
-  for (const skill of (skills || []).slice(0, 3)) {
-    const cd = state.skillCooldowns?.[`${currentUserId}_${skill.id}`] || 0;
-    actionRow.addComponents(
-      new ButtonBuilder()
-        .setCustomId(`gc_sk_${skill.id}_${currentUserId}`)
-        .setLabel(`${skill.emoji || '⚡'} ${skill.name.slice(0, 12)}${cd > 0 ? ` (${cd})` : ''}`)
-        .setStyle(cd > 0 ? ButtonStyle.Secondary : ButtonStyle.Danger)
-        .setDisabled(cd > 0)
-    );
-  }
-
-  rows.push(actionRow);
   return rows;
 }
 
@@ -314,12 +305,11 @@ async function processGroupTurn(state, customId, group, client) {
     const equipped = await fetchEquipped(currentMember);
     const stats = computeStats(currentMember, equipped.weapon, equipped.armor, equipped.accessory);
     const skills = getPlayerSkillsWithChoices(currentMember);
-    const memberCooldowns = {};
-    for (const key of Object.keys(state.skillCooldowns || {})) {
-      if (key.startsWith(`${currentMember.user_id}_`)) {
-        memberCooldowns[key.slice(currentMember.user_id.length + 1)] = state.skillCooldowns[key];
-      }
-    }
+    const memberCooldowns = memberSkillCooldowns(state, currentMember.user_id);
+
+    // Reset la page de sorts du joueur — il rejouera depuis la page 0 à son prochain tour.
+    state.skillPages = state.skillPages || {};
+    state.skillPages[currentMember.user_id] = 0;
 
     let dmg;
     if (skillId && !(memberCooldowns[skillId] > 0)) {
@@ -416,6 +406,17 @@ function startGroupCollector(state, group, client) {
 
   collector.on('collect', async i => {
     await i.deferUpdate().catch(() => {});
+
+    // Pagination des sorts — ne consomme PAS de tour
+    const pageDir = getPageDirection(i.customId, 'gc');
+    if (pageDir) {
+      state.skillPages = state.skillPages || {};
+      const cur = state.skillPages[currentMember.user_id] || 0;
+      state.skillPages[currentMember.user_id] = pageDir === 'next' ? cur + 1 : Math.max(0, cur - 1);
+      await updateGroupMessage(state);
+      startGroupCollector(state, group, client);
+      return;
+    }
 
     // Changement de cible
     if (i.customId.startsWith('gc_tgt_')) {
@@ -515,6 +516,7 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
     zoneKey:          zone,
     turn:             0,
     skillCooldowns:   {},
+    skillPages:       {},
     logs:             [],
     combatOver:       false,
     victory:          false,

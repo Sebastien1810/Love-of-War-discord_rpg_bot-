@@ -49,6 +49,7 @@ import {
   sendTutorialTip,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
+import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
 
 // ─── ANTI-DOUBLE-COMBAT ────────────────────────────────────────────────────────
 const pendingCombatUsers = new Set(); // sélection zone/mode/replay (peut être annulé)
@@ -1575,6 +1576,8 @@ async function startCombat(state, msg, player, mode) {
 
     Object.assign(state, {
       phase: "combat_interactive",
+      userId,
+      skillPage: 0,
       // Multi-mobs
       monsters: generatedMobs,
       targetIndex: 0,
@@ -2282,26 +2285,26 @@ function buildCombatEmbed(state, spriteFilename = null) {
   return embed;
 }
 
+// Sorts ultimes déjà utilisés → marqués indisponibles (cooldown infini) sans
+// modifier state.skillCooldowns, qui doit rester intact pour la logique de combat.
+function effectiveSkillCooldowns(state) {
+  const { availSkills, skillCooldowns, ultUsed, necUltUsed } = state;
+  const cds = { ...skillCooldowns };
+  if (ultUsed || necUltUsed) {
+    for (const s of availSkills) if (s.id.endsWith("_ult")) cds[s.id] = Infinity;
+  }
+  return cds;
+}
+
 function buildCombatRow(state) {
-  const { availSkills, skillCooldowns, ultUsed, monsters, targetIndex, necUltUsed } = state;
-  const skBtns = availSkills.map((s) =>
-    new ButtonBuilder()
-      .setCustomId(`sk_${s.id}`)
-      .setLabel(`${s.emoji} ${s.name}${skillCooldowns[s.id] > 0 ? ` (${skillCooldowns[s.id]})` : ""}`)
-      .setStyle(s.id.endsWith("_ult") ? ButtonStyle.Success : ButtonStyle.Primary)
-      .setDisabled(
-        skillCooldowns[s.id] > 0
-        || (s.id.endsWith("_ult") && (ultUsed || necUltUsed))
-      ),
+  const { availSkills, monsters, targetIndex, userId } = state;
+  const rows = buildSkillButtons(availSkills, effectiveSkillCooldowns(state), userId, state.skillPage || 0, 'atk');
+
+  rows.push(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`atk_flee_${userId}`).setLabel("🏃 Fuir").setStyle(ButtonStyle.Secondary),
+    ),
   );
-  const allBtns = [
-    new ButtonBuilder().setCustomId("atk").setLabel("⚔️ Attaquer").setStyle(ButtonStyle.Danger),
-    ...skBtns,
-    new ButtonBuilder().setCustomId("flee").setLabel("🏃 Fuir").setStyle(ButtonStyle.Secondary),
-  ];
-  const rows = [];
-  for (let i = 0; i < allBtns.length; i += 5)
-    rows.push(new ActionRowBuilder().addComponents(allBtns.slice(i, i + 5)));
 
   // Boutons de ciblage : seulement si plusieurs mobs vivants
   const aliveMobs = monsters?.filter(m => m.alive) || [];
@@ -2322,6 +2325,14 @@ function buildCombatRow(state) {
 async function handleCombatTurn(btn, state, msg, player) {
   const userId = player.user_id;
 
+  // ── Pagination des sorts — ne consomme PAS de tour ──────────────────────────
+  const pageDir = getPageDirection(btn.customId, 'atk');
+  if (pageDir) {
+    state.skillPage = pageDir === 'next' ? (state.skillPage || 0) + 1 : Math.max(0, (state.skillPage || 0) - 1);
+    const sp = getMonsterSprite(state.monsters?.[state.targetIndex]?.baseName || state.monsterBase?.name);
+    return safeEdit(msg, { embeds: [buildCombatEmbed(state, sp?.filename)], components: buildCombatRow(state), ...(sp ? { files: [sp.file] } : {}) });
+  }
+
   // ── Changement de cible — ne consomme PAS de tour ───────────────────────────
   if (btn.customId.startsWith('target_')) {
     const newId = parseInt(btn.customId.split('_')[1]);
@@ -2333,7 +2344,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       }
     }
     const sp = getMonsterSprite(state.monsters?.[state.targetIndex]?.baseName || state.monsterBase?.name);
-    return safeUpdate(btn, { embeds: [buildCombatEmbed(state, sp?.filename)], components: buildCombatRow(state), ...(sp ? { files: [sp.file] } : {}) });
+    return safeEdit(msg, { embeds: [buildCombatEmbed(state, sp?.filename)], components: buildCombatRow(state), ...(sp ? { files: [sp.file] } : {}) });
   }
 
   // ── Anti double-tour ─────────────────────────────────────────────────────────
@@ -2625,7 +2636,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     }
   }
 
-  if (btn.customId === "flee") {
+  if (btn.customId === `atk_flee_${userId}`) {
     const fc =
       variant.key === "normal" ? 0.7 : variant.key === "ancient" ? 0.1 : 0.3;
     if (Math.random() < fc) {
@@ -2641,11 +2652,12 @@ async function handleCombatTurn(btn, state, msg, player) {
     }
     combatLog.push(`Tour ${state.turn} — 🏃 Fuite échouée !`);
     state.combatLog = combatLog; state.processing = false;
+    state.skillPage = 0;
     return safeEdit(msg, {
       embeds: [buildCombatEmbed(state)],
       components: buildCombatRow(state),
     });
-  } else if (btn.customId === "atk") {
+  } else if (btn.customId === `atk_basic_${userId}`) {
     const isCrit =
       Math.random() <
       critChance(
@@ -2658,8 +2670,8 @@ async function handleCombatTurn(btn, state, msg, player) {
       critMult: 1.8,
     });
     turnDesc = isCrit ? "💥 CRITIQUE — " : "";
-  } else if (btn.customId.startsWith("sk_")) {
-    const skId = btn.customId.replace("sk_", "");
+  } else if (btn.customId.startsWith("atk_sk_")) {
+    const skId = parseSkillIdFromCustomId(btn.customId, 'atk', userId);
     const sk = availSkills.find((s) => s.id === skId);
     if (
       !sk ||
@@ -2795,7 +2807,7 @@ async function handleCombatTurn(btn, state, msg, player) {
 
   // ── AoE skills : applique pdmg aux autres mobs vivants ────────────────────
   const AOE_SKILLS = ['w4', 'a3', 'a6', 'ele_2', 'ele_7', 'a_ult', 'm6'];
-  const skIdUsed = btn.customId.startsWith('sk_') ? btn.customId.replace('sk_', '') : null;
+  const skIdUsed = btn.customId.startsWith('atk_sk_') ? parseSkillIdFromCustomId(btn.customId, 'atk', userId) : null;
   if (state.monsters && skIdUsed && AOE_SKILLS.includes(skIdUsed) && pdmgEff > 0) {
     for (const mob of state.monsters) {
       if (mob.alive && mob.id !== (state.targetIndex ?? 0)) {
@@ -3058,6 +3070,7 @@ async function handleCombatTurn(btn, state, msg, player) {
   }
 
   state.processing = false;
+  state.skillPage = 0;
   const turnSprite = getMonsterSprite(state.monsters?.[state.targetIndex]?.baseName || state.monsterBase?.name);
   await safeEdit(msg, {
     embeds: [buildCombatEmbed(state, turnSprite?.filename)],

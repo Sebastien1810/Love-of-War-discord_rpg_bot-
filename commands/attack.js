@@ -115,7 +115,7 @@ export async function rollLootForVictory(zoneKey, isNamed, variantKey, userId, d
     rarity = rollItemRarityWithVariant(zoneKey, variantKey, dropMult);
   }
   if (!rarity) return null;
-  const { rows } = await pool.query('SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1', [rarity]);
+  const { rows } = await pool.query("SELECT * FROM items WHERE rarity=$1 AND type != 'consumable' ORDER BY RANDOM() LIMIT 1", [rarity]);
   if (!rows.length) return null;
   const item = rows[0];
   const rolled = rollItemStats(item);
@@ -130,7 +130,7 @@ const _BOSS_RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
 export async function rollDungeonBossLoot(zone, userId) {
   let rarity = rollItemRarityWithVariant(zone, null, 999);
   if (!rarity || _BOSS_RARITY_ORDER.indexOf(rarity) < _BOSS_RARITY_ORDER.indexOf('epic')) rarity = 'epic';
-  const { rows } = await pool.query('SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1', [rarity]);
+  const { rows } = await pool.query("SELECT * FROM items WHERE rarity=$1 AND type != 'consumable' ORDER BY RANDOM() LIMIT 1", [rarity]);
   if (!rows.length) return null;
   const item = rows[0];
   const rolled = rollItemStats(item);

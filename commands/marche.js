@@ -45,7 +45,7 @@ async function generateDailyStock(level) {
   const stock = [];
   for (let i = 0; i < rarities.length; i++) {
     const rarity = rarities[i];
-    const { rows: items } = await pool.query('SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1', [rarity]);
+    const { rows: items } = await pool.query("SELECT * FROM items WHERE rarity=$1 AND type != 'consumable' ORDER BY RANDOM() LIMIT 1", [rarity]);
     if (!items[0]) continue;
     const item = items[0];
     const price = getShopPrice(rarity, level);

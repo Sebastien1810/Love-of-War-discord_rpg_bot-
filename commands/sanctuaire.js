@@ -6,6 +6,12 @@ import {
 import { pool } from '../utils/database.js';
 import { SPRITES, getSpriteAttachment, sendTutorialTip } from '../utils/game.js';
 
+const FREE_HEAL_DAILY_LIMIT = 20;
+const POTIONS = {
+  mineure: { name: 'Potion Mineure', cost: 40, healPct: 50 },
+  majeure: { name: 'Potion Majeure', cost: 100, healPct: 100 },
+};
+
 function getSeraphinaDialogue(player) {
   if (player.hp < player.max_hp * 0.5) return "Tu es revenu. C'est ce qui compte. Laisse-moi t'examiner... tu as subi plus que tu ne le montres.";
   if (player.level >= 50) return "Tu as survécu à des choses que je n'ose même pas imaginer. Assieds-toi. Tu mérites un moment de paix.";
@@ -38,14 +44,59 @@ function buildSeraphinaContainer(player, dialogue, userId, thumbnailUrl = null) 
   return c
     .addSeparatorComponents(new SeparatorBuilder())
     .addActionRowComponents(new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`sera_heal_${userId}`).setLabel('💊 Se soigner').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`sera_heal_${userId}`).setLabel('💊 Se soigner gratuitement').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(`sera_rest_${userId}`).setLabel('😴 Se reposer').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`sera_potions_${userId}`).setLabel('🧪 Acheter des potions').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId(`sera_talk_${userId}`).setLabel('💬 Parler').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(`sera_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
     ));
 }
+
+function buildPotionShopContainer(player, dialogue, userId, thumbnailUrl = null) {
+  const text = `🧪 **Potions disponibles**\n` +
+    `Une étagère de fioles colorées s'aligne contre le mur du sanctuaire.\n\n` +
+    (dialogue ? `**Seraphina :** *"${dialogue}"*\n\n` : '') +
+    `🧪 **${POTIONS.mineure.name}** — Restaure ${POTIONS.mineure.healPct}% des HP max — **${POTIONS.mineure.cost}** or\n` +
+    `✨ **${POTIONS.majeure.name}** — Restaure ${POTIONS.majeure.healPct}% des HP max — **${POTIONS.majeure.cost}** or\n\n` +
+    `💰 Or disponible : **${player.gold}**`;
+  const c = new ContainerBuilder().setAccentColor(0x2ecc71);
+  if (thumbnailUrl) {
+    c.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnailUrl)),
+    );
+  } else {
+    c.addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
+  }
+  return c
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`sera_buy_mineure_${userId}`).setLabel('Acheter Potion Mineure').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`sera_buy_majeure_${userId}`).setLabel('Acheter Potion Majeure').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`sera_back_${userId}`).setLabel('← Retour').setStyle(ButtonStyle.Secondary),
+    ));
+}
+
 function infoContainer(color, text) {
   return new ContainerBuilder().setAccentColor(color).addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
+}
+
+// Ajoute une potion à l'inventaire (empile sur la ligne existante si déjà présente).
+async function addPotionToInventory(userId, itemName) {
+  const { rows: itemRows } = await pool.query('SELECT id FROM items WHERE name=$1', [itemName]);
+  const itemId = itemRows[0]?.id;
+  if (!itemId) return false;
+  const { rows: existing } = await pool.query(
+    'SELECT id FROM inventory WHERE user_id=$1 AND item_id=$2',
+    [userId, itemId],
+  );
+  if (existing.length) {
+    await pool.query('UPDATE inventory SET quantity=quantity+1 WHERE id=$1', [existing[0].id]);
+  } else {
+    await pool.query('INSERT INTO inventory (user_id, item_id, quantity) VALUES ($1,$2,1)', [userId, itemId]);
+  }
+  return true;
 }
 
 export const data = new SlashCommandBuilder()
@@ -89,8 +140,9 @@ export async function execute(interaction) {
       return collector.stop('done');
     }
 
-    const F = { flags: MessageFlags.IsComponentsV2, files };
+    const F  = { flags: MessageFlags.IsComponentsV2, files };
     const BC = (p, d) => buildSeraphinaContainer(p, d, userId, thumbnailUrl);
+    const PC = (p, d) => buildPotionShopContainer(p, d, userId, thumbnailUrl);
 
     if (id === 'sera_talk') {
       const line = SERA_TALKS[Math.floor(Math.random() * SERA_TALKS.length)];
@@ -109,37 +161,71 @@ export async function execute(interaction) {
       return;
     }
 
+    // ─── SOIN GRATUIT (jusqu'à 20×/jour, reset à minuit) ────────────────────
     if (id === 'sera_heal') {
-      const missingHp = player.max_hp - player.hp;
-      if (missingHp === 0) { await interaction.editReply({ ...F, components: [BC(player, "Tu es déjà en pleine forme. Garde ton or.")] }); return; }
-
-      const cost = Math.max(10, Math.floor(missingHp * 0.8));
-      const today = new Date().toISOString().split('T')[0];
-      const freeAvail = !player.last_free_heal || new Date(player.last_free_heal).toISOString().split('T')[0] !== today;
-
-      const HEAL_COOLDOWN_MS = 3600000;
-      const lastHeal = player.last_gold_heal ? new Date(player.last_gold_heal).getTime() : 0;
-      const elapsed  = Date.now() - lastHeal;
-      const onCooldown = elapsed < HEAL_COOLDOWN_MS;
-
-      if (player.gold >= cost && !onCooldown) {
-        await pool.query('UPDATE players SET hp=max_hp, gold=gold-$1, last_gold_heal=NOW() WHERE user_id=$2', [cost, userId]);
-        await sendTutorialTip(userId, 'first_heal', i.channel, "Seraphina peut te soigner gratuitement une fois par jour ! Pense à revenir chaque jour.").catch(() => {});
-        await interaction.editReply({ ...F, components: [BC({ ...player, hp: player.max_hp, gold: player.gold - cost }, `✨ Soin complet. **+${missingHp}** HP. Coût : **-${cost}** or.`)] });
-      } else if (onCooldown) {
-        const rem = Math.ceil((HEAL_COOLDOWN_MS - elapsed) / 60000);
-        if (freeAvail) {
-          await pool.query('UPDATE players SET hp=max_hp, last_free_heal=CURRENT_DATE WHERE user_id=$1', [userId]);
-          await interaction.editReply({ ...F, components: [BC({ ...player, hp: player.max_hp }, "Tu n'as pas encore assez attendu depuis ton dernier soin payant... Je ne peux pas te laisser partir dans cet état. Soin **gratuit** cette fois. Sois prudent. ✨")] });
-        } else {
-          await interaction.editReply({ ...F, components: [BC(player, `Ton corps a besoin de temps pour récupérer. Reviens dans **${rem} min**, ou repose-toi.`)] });
-        }
-      } else if (freeAvail) {
-        await pool.query('UPDATE players SET hp=max_hp, last_free_heal=CURRENT_DATE WHERE user_id=$1', [userId]);
-        await interaction.editReply({ ...F, components: [BC({ ...player, hp: player.max_hp }, `Tu n'as pas assez d'or... Je ne peux pas te laisser partir dans cet état. Soin **gratuit** cette fois. Promets-moi d'être prudent. ✨`)] });
-      } else {
-        await interaction.editReply({ ...F, components: [BC(player, `Il te faut **${cost}** or pour ce soin. Et je t'ai déjà aidé gratuitement aujourd'hui. Reviens demain ou trouve de l'or.`)] });
+      if (player.hp >= player.max_hp) {
+        await interaction.editReply({ ...F, components: [BC(player, "Tu es déjà en pleine forme. Garde ton or.")] });
+        return;
       }
+
+      const today = new Date().toISOString().split('T')[0];
+      const usedToday = player.last_free_heal && new Date(player.last_free_heal).toISOString().split('T')[0] === today
+        ? (parseInt(player.free_heal_count) || 0)
+        : 0;
+
+      if (usedToday >= FREE_HEAL_DAILY_LIMIT) {
+        await interaction.editReply({ ...F, components: [BC(player, `Tu as déjà utilisé tous tes soins gratuits aujourd'hui (**${FREE_HEAL_DAILY_LIMIT}/${FREE_HEAL_DAILY_LIMIT}**). Reviens demain, ou achète une potion !`)] });
+        return;
+      }
+
+      const healed = player.max_hp - player.hp;
+      const { rows: healRows } = await pool.query(
+        `UPDATE players SET
+           hp = max_hp,
+           free_heal_count = CASE WHEN last_free_heal = CURRENT_DATE THEN free_heal_count + 1 ELSE 1 END,
+           last_free_heal = CURRENT_DATE
+         WHERE user_id=$1
+         RETURNING free_heal_count`,
+        [userId],
+      );
+      const newCount = healRows[0]?.free_heal_count || usedToday + 1;
+      await sendTutorialTip(userId, 'first_heal', i.channel, `Seraphina peut te soigner gratuitement jusqu'à ${FREE_HEAL_DAILY_LIMIT} fois par jour ! Pense à revenir chaque jour.`).catch(() => {});
+      await interaction.editReply({ ...F, components: [BC({ ...player, hp: player.max_hp }, `✨ Soin gratuit. **+${healed}** HP restaurés ! *(${newCount}/${FREE_HEAL_DAILY_LIMIT} aujourd'hui)*`)] });
+      return;
+    }
+
+    // ─── BOUTIQUE DE POTIONS ─────────────────────────────────────────────────
+    if (id === 'sera_potions') {
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [PC(player, null)] });
+      return;
+    }
+
+    if (id === 'sera_back') {
+      await interaction.editReply({ ...F, components: [BC(player, getSeraphinaDialogue(player))] });
+      return;
+    }
+
+    if (id === 'sera_buy_mineure' || id === 'sera_buy_majeure') {
+      const potion = id === 'sera_buy_majeure' ? POTIONS.majeure : POTIONS.mineure;
+
+      if ((player.gold || 0) < potion.cost) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [PC(player, "Tu n'as pas assez d'or pour cette potion... Reviens quand tu en auras.")] });
+        return;
+      }
+
+      const added = await addPotionToInventory(userId, potion.name);
+      if (!added) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [PC(player, "Hmm, je n'ai plus cette potion en réserve... étrange. Reviens plus tard.")] });
+        return;
+      }
+      await pool.query('UPDATE players SET gold=gold-$1 WHERE user_id=$2', [potion.cost, userId]);
+
+      const updatedPlayer = { ...player, gold: player.gold - potion.cost };
+      await interaction.editReply({
+        flags: MessageFlags.IsComponentsV2, files,
+        components: [PC(updatedPlayer, `Voilà ta **${potion.name}** ! Garde-la pour un moment difficile. ✨`)],
+      });
+      return;
     }
   });
 

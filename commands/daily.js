@@ -71,7 +71,7 @@ export async function execute(interaction) {
     const rarities = ZONE_RARITIES[bestZone];
     const rarity = rarities[Math.floor(Math.random() * rarities.length)];
     const { rows: lootItems } = await pool.query(
-      "SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1",
+      "SELECT * FROM items WHERE rarity=$1 AND type != 'consumable' ORDER BY RANDOM() LIMIT 1",
       [rarity],
     );
     if (lootItems.length) {

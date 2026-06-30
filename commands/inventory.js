@@ -38,6 +38,13 @@ function formatRolledItem(item, player) {
   return `${r.emoji} **${item.name}**${equipped ? " **[ÉQUIPÉ]**" : ""}\n${stats || "— aucun bonus —"}${effLine ? "\n" + effLine : ""}`;
 }
 
+const POTION_EFFECT_LABEL = { heal_50: "Restaure 50% des HP max", heal_100: "Restaure 100% des HP max" };
+function formatConsumableItem(item) {
+  const r = RARITY[item.rarity];
+  const effect = POTION_EFFECT_LABEL[item.effect_1] || "Effet inconnu";
+  return `${r.emoji} **${item.name}** ×${item.quantity}\n${effect} — utilisable via \`/rest\``;
+}
+
 export async function execute(interaction) {
   await interaction.deferReply({ ephemeral: true });
   const userId = interaction.user.id;
@@ -59,7 +66,7 @@ export async function execute(interaction) {
 
   const { rows: items } = await pool.query(
     `
-    SELECT inv.id as inv_id, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, i.*
+    SELECT inv.id as inv_id, inv.quantity, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, i.*
     FROM inventory inv JOIN items i ON inv.item_id = i.id
     WHERE inv.user_id = $1
     ORDER BY CASE i.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, i.name
@@ -82,6 +89,7 @@ export async function execute(interaction) {
   const armors = items.filter((i) => i.type === "armor");
   const accessories = items.filter((i) => i.type === "accessory");
   const materials = items.filter((i) => i.type === "material");
+  const consumables = items.filter((i) => i.type === "consumable");
   let page = "weapons";
 
   function buildEmbed(p) {
@@ -89,6 +97,7 @@ export async function execute(interaction) {
       p === "weapons" ? weapons
       : p === "armors" ? armors
       : p === "materials" ? materials
+      : p === "consumables" ? consumables
       : accessories;
     const title =
       p === "weapons"
@@ -97,8 +106,10 @@ export async function execute(interaction) {
           ? "🛡️ Armures"
           : p === "materials"
             ? "⚗️ Matériaux"
-            : "💍 Accessoires";
-    const lines = list.map((item) => formatRolledItem(item, player));
+            : p === "consumables"
+              ? "🧪 Consommables"
+              : "💍 Accessoires";
+    const lines = p === "consumables" ? list.map(formatConsumableItem) : list.map((item) => formatRolledItem(item, player));
     const eqW = items.find((i) => i.inv_id === player.equipped_weapon);
     const eqA = items.find((i) => i.inv_id === player.equipped_armor);
     const eqX = items.find((i) => i.inv_id === player.equipped_accessory);
@@ -145,6 +156,7 @@ export async function execute(interaction) {
       p === "weapons" ? weapons
       : p === "armors" ? armors
       : p === "materials" ? materials
+      : p === "consumables" ? consumables
       : accessories;
     const tabRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
@@ -160,6 +172,12 @@ export async function execute(interaction) {
         .setLabel(`💍 Accessoires (${accessories.length})`)
         .setStyle(p === "accessories" ? ButtonStyle.Primary : ButtonStyle.Secondary),
       new ButtonBuilder()
+        .setCustomId("tab_consumables")
+        .setLabel(`🧪 Consommables (${consumables.length})`)
+        .setStyle(p === "consumables" ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    );
+    const utilRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
         .setCustomId("btn_materiaux")
         .setLabel("⚗️ Matériaux")
         .setStyle(ButtonStyle.Secondary),
@@ -168,7 +186,9 @@ export async function execute(interaction) {
         .setLabel("🔨 Craft")
         .setStyle(ButtonStyle.Success),
     );
-    const rows = [tabRow];
+    const rows = [tabRow, utilRow];
+    // Les consommables ne sont pas équipables — pas de boutons d'action pour cet onglet.
+    if (p === "consumables") return rows;
     for (let i = 0; i < Math.min(list.length, 8); i += 4) {
       rows.push(
         new ActionRowBuilder().addComponents(

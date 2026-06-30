@@ -228,7 +228,7 @@ export async function execute(interaction) {
     await pool.query('UPDATE players SET gold=gold-$1 WHERE user_id=$2', [cost.gold, userId]);
     frags -= cost.frags;
 
-    const { rows: itemPool } = await pool.query('SELECT * FROM items WHERE rarity=$1 ORDER BY RANDOM() LIMIT 1', [targetRarity]);
+    const { rows: itemPool } = await pool.query("SELECT * FROM items WHERE rarity=$1 AND type != 'consumable' ORDER BY RANDOM() LIMIT 1", [targetRarity]);
     if (!itemPool[0]) {
       await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainer(0xe74c3c, '❌ Aucun item trouvé dans la base. Réessaie.')] });
       return;

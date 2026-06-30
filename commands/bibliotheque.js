@@ -5,7 +5,7 @@ import {
   ThumbnailBuilder, SeparatorBuilder,
 } from 'discord.js';
 import { pool } from '../utils/database.js';
-import { SPRITES, getSpriteAttachment } from '../utils/game.js';
+import { SPRITES, getSpriteAttachment, TRAITS, MONSTER_MATERIALS, SPEC_SKILLS, RECIPES } from '../utils/game.js';
 
 function getEldricDialogue(player) {
   if (player.level >= 50) return "Impressionnant. Peu atteignent ton niveau. Mais même toi, tu as encore des choses à apprendre.";
@@ -37,6 +37,57 @@ const BESTIARY = {
 const ZONE_NAMES = { forest: 'Forêt', ruins: 'Ruines', mines: 'Mines', castle: 'Château', dragon: 'Dragon', abyss: 'Abîme', void: 'Vide' };
 const ZONE_MIN   = { forest: 1, ruins: 4, mines: 7, castle: 10, dragon: 15, abyss: 20, void: 30 };
 
+// ─── BESTIAIRE — conseils tactiques selon le trait du monstre ────────────────
+const MONSTER_TRAIT_TIPS = {
+  none:          "Un adversaire classique, rien de particulier à craindre.",
+  double_attack: "Privilégie la défense face à lui.",
+  gold_steal:    "Termine-le vite, il pourrait te voler de l'or à chaque coup.",
+  atk_growth:    "Achève-le rapidement avant que sa puissance ne devienne écrasante.",
+  high_def:      "Mise sur les effets plutôt que la force brute, sa carapace résiste aux coups normaux.",
+  enrage:        "Reste prudent en fin de combat, il devient bien plus dangereux à bas HP.",
+  atk_reduce:    "Une armure résistante aux effets aide beaucoup contre son venin.",
+  lifesteal:     "Surveille tes HP, le combat peut s'éterniser — il se soigne en t'attaquant.",
+  counter:       "Évite les gros coups isolés, il riposte si tu frappes trop fort d'un coup.",
+  resurrection:  "Garde un coup puissant en réserve, il peut revenir d'entre les morts une fois.",
+  def_reduce:    "Frappe fort dès le début, sa défense est déjà affaiblie.",
+  def_growth:    "Frappe vite, sa défense augmente à chaque tour qui passe.",
+  fire_breath:   "Prépare-toi à encaisser une attaque dévastatrice tous les 3 tours.",
+};
+
+// ─── SPÉCIALISATIONS — guide avantages/inconvénients ─────────────────────────
+const SPEC_GUIDE = {
+  warrior: [
+    { key: 'paladin',   name: 'Paladin',               emoji: '✨', pros: 'Survie maximale, soins intégrés, quasi increvable',           cons: 'Dégâts plus faibles que les autres branches' },
+    { key: 'berserker', name: 'Berserker',              emoji: '🩸', pros: 'Dégâts dévastateurs surtout à faible HP',                    cons: 'Très fragile, risqué à jouer' },
+    { key: 'dk',        name: 'Chevalier de la Mort',   emoji: '💀', pros: 'Hybride équilibré, drain de vie constant',                   cons: 'Moins spécialisé, ni tank ni DPS pur' },
+  ],
+  mage: [
+    { key: 'necro',        name: 'Nécromancien',   emoji: '☠️', pros: "Armée d'invocations, contrôle du champ de bataille", cons: 'Setup plus lent en début de combat' },
+    { key: 'elementalist', name: 'Élémentaliste',  emoji: '🌪️', pros: 'Dégâts élémentaires purs, combos puissants',         cons: 'Fragile, vulnérable si combo raté' },
+    { key: 'bard',         name: 'Barde',          emoji: '🎵', pros: 'Buffs/debuffs uniques, gameplay imprévisible',        cons: 'Dégâts indirects, demande de la patience' },
+  ],
+  archer: [
+    { key: 'assassin', name: 'Assassin',            emoji: '🗡️', pros: 'Burst massif, peut one-shot',                       cons: 'Tout ou rien, risqué sans esquive réussie' },
+    { key: 'ranger',   name: 'Rôdeur',              emoji: '🌿', pros: 'Familier permanent, combat tactique sur la durée', cons: 'Montée en puissance progressive' },
+    { key: 'bounty',   name: 'Chasseur de Primes',  emoji: '💰', pros: 'Excellent farming, bonus gold/loot',                 cons: 'Moins optimisé en pur combat' },
+  ],
+};
+// Branche secrète, accessible depuis n'importe quelle classe via /forge.
+const FORGEUR_GUIDE = { key: 'forgeur', name: 'Forgeur de Combat', emoji: '🔧', pros: "Tourelles et bombes, dégâts qui s'accumulent dans la durée", cons: 'Setup nécessaire, vulnérable en début de combat' };
+
+// ─── CRAFT — conseil contextuel selon la famille de métier ───────────────────
+const MATERIAL_TO_MONSTER = Object.fromEntries(Object.entries(MONSTER_MATERIALS).map(([mob, mat]) => [mat, mob]));
+
+function craftTipFor(profession) {
+  if (profession.startsWith('Forgeron') || profession === 'Ingénieur de Combat') {
+    return "La forge n'attend que la matière première. Chasse dans les zones adaptées à ton niveau, les matériaux rares se trouvent dans les zones dangereuses.";
+  }
+  if (profession.startsWith('Enchanteur') || profession === 'Nécro-Enchanteur') {
+    return "La magie a besoin d'essences précises. Certains matériaux ne se trouvent que chez les créatures éthérées ou maudites.";
+  }
+  return "Un bon artisan sait où chasser. Repère les monstres qui possèdent ce que tu cherches avant de partir au combat.";
+}
+
 function buildEldricContainer(player, dialogue, userId, thumbnailUrl = null) {
   const text = `📚 **La Bibliothèque d'Eldric**\n` +
     `Des milliers de livres s'entassent jusqu'au plafond. Eldric lève les yeux de son parchemin.\n\n` +
@@ -61,6 +112,9 @@ function buildEldricContainer(player, dialogue, userId, thumbnailUrl = null) {
       new ButtonBuilder().setCustomId(`bib_spec_${userId}`).setLabel('⚡ Spécialisations').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId(`bib_lore_${userId}`).setLabel('🌍 Lore').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(`bib_tips_${userId}`).setLabel('💬 Conseils').setStyle(ButtonStyle.Secondary),
+    ))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`bib_craft_${userId}`).setLabel('🔨 Conseils de craft').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
     ));
   if (canReset && isResetDay) {
@@ -69,20 +123,6 @@ function buildEldricContainer(player, dialogue, userId, thumbnailUrl = null) {
     ));
   }
   return c;
-}
-
-function buildBestiaryContainer(player, zone, userId) {
-  const info = BESTIARY[zone] || "Aucune information disponible.";
-  return new ContainerBuilder()
-    .setAccentColor(0x3498db)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(
-      `📖 **Bestiaire — ${ZONE_NAMES[zone]}**\n\n**Eldric :** *"${info}"*`,
-    ))
-    .addSeparatorComponents(new SeparatorBuilder())
-    .addActionRowComponents(new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`bib_bestiaire_${userId}`).setLabel('← Retour Bestiaire').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
-    ));
 }
 
 function buildZoneSelectContainer(player, userId) {
@@ -117,6 +157,179 @@ function buildZoneSelectContainer(player, userId) {
   return c;
 }
 
+// ─── BESTIAIRE — liste des monstres d'une zone ────────────────────────────────
+function buildMonsterListContainer(zone, monsters, userId) {
+  const info = BESTIARY[zone] || "Aucune information disponible.";
+  const c = new ContainerBuilder()
+    .setAccentColor(0x3498db)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+      `📖 **Bestiaire — ${ZONE_NAMES[zone]}**\n\n**Eldric :** *"${info}"*\n\nChoisis un monstre pour en savoir plus :`,
+    ))
+    .addSeparatorComponents(new SeparatorBuilder());
+
+  if (!monsters.length) {
+    c.addTextDisplayComponents(new TextDisplayBuilder().setContent('Aucun monstre répertorié dans cette zone pour l\'instant.'));
+  } else {
+    const options = monsters.slice(0, 25).map(m =>
+      new StringSelectMenuOptionBuilder()
+        .setLabel(`${m.emoji || '👹'} ${m.name}`.slice(0, 100))
+        .setValue(String(m.id)),
+    );
+    c.addActionRowComponents(new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`bib_monster_select_${userId}`)
+        .setPlaceholder('Choisir un monstre...')
+        .addOptions(options),
+    ));
+  }
+  c.addActionRowComponents(new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`bib_bestiaire_${userId}`).setLabel('← Retour zones').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+  ));
+  return c;
+}
+
+// ─── BESTIAIRE — détail d'un monstre ──────────────────────────────────────────
+function buildMonsterDetailContainer(monster, userId, thumbnailUrl = null) {
+  const traitInfo = TRAITS[monster.trait] || TRAITS.none;
+  const traitLine = traitInfo.label ? `**${traitInfo.label}** — ${traitInfo.desc}` : 'Aucune capacité spéciale.';
+  const material = MONSTER_MATERIALS[monster.name] || 'Aucun';
+  const tip = MONSTER_TRAIT_TIPS[monster.trait] || MONSTER_TRAIT_TIPS.none;
+
+  const text = `📖 **${monster.name}**\n` +
+    `❤️ HP: **${monster.hp}**  ⚔️ ATK: **${monster.atk}**  🛡️ DEF: **${monster.def}**\n\n` +
+    `${traitLine}\n\n` +
+    `🧪 **Matériau :** ${material}\n\n` +
+    `💡 **Conseil :** *"${tip}"*`;
+
+  const c = new ContainerBuilder().setAccentColor(0x3498db);
+  if (thumbnailUrl) {
+    c.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnailUrl)),
+    );
+  } else {
+    c.addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
+  }
+  c.addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`bib_monster_back_${userId}`).setLabel('← Retour liste').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+    ));
+  return c;
+}
+
+// ─── SPÉCIALISATIONS — guide complet (niveau 10+, pas encore spécialisé) ─────
+function buildSpecGuideContainer(player, userId) {
+  const branches = SPEC_GUIDE[player.class] || [];
+  const className = { warrior: 'Guerrier', mage: 'Mage', archer: 'Archer' }[player.class] || player.class;
+
+  const branchLines = branches.map(b =>
+    `**${b.name} ${b.emoji}**\n✅ ${b.pros}\n⚠️ ${b.cons}`,
+  ).join('\n\n');
+
+  const text = `⚡ **Guide des Spécialisations — ${className}**\n\n` +
+    `**Eldric :** *"Tu es prêt à choisir ta voie. Voici ce que je sais de chacune :"*\n\n` +
+    `${branchLines}\n\n` +
+    `🔒 *Une 4ème voie existe, plus secrète encore... Certains disent qu'elle se révèle à ceux qui s'intéressent à la forge.*\n\n` +
+    `Utilise \`/specialize\` pour choisir ta voie définitive.`;
+
+  return new ContainerBuilder()
+    .setAccentColor(0x3498db)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`bib_back_main_${userId}`).setLabel('← Retour').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+    ));
+}
+
+// ─── SPÉCIALISATIONS — détail de la branche déjà choisie ─────────────────────
+function buildSpecDetailContainer(player, userId) {
+  const allBranches = [...(SPEC_GUIDE[player.class] || []), FORGEUR_GUIDE];
+  const branch = allBranches.find(b => b.key === player.specialization);
+  const skills = (SPEC_SKILLS[player.specialization] || []).filter(s => s.unlockLevel <= player.level);
+
+  const skillLines = skills.length
+    ? skills.map(s => `${s.emoji} **${s.name}** *(Niv.${s.unlockLevel})* — ${s.desc}`).join('\n')
+    : 'Aucun sort de spécialisation débloqué pour l\'instant.';
+
+  const text = branch
+    ? `⚡ **Ta voie — ${branch.name} ${branch.emoji}**\n\n` +
+      `✅ ${branch.pros}\n⚠️ ${branch.cons}\n\n` +
+      `📜 **Sorts débloqués (Niv.${player.level}) :**\n${skillLines}`
+    : `⚡ **Ta voie — ${player.specialization}**\n\n📜 **Sorts débloqués (Niv.${player.level}) :**\n${skillLines}`;
+
+  return new ContainerBuilder()
+    .setAccentColor(0x3498db)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`bib_back_main_${userId}`).setLabel('← Retour').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+    ));
+}
+
+// ─── CRAFT — conseils selon le métier du joueur ───────────────────────────────
+async function buildCraftAdviceContainer(player, userId) {
+  if (!player.profession) {
+    return new ContainerBuilder()
+      .setAccentColor(0x3498db)
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+        `🔨 **Conseils de craft**\n\n**Eldric :** *"Ton métier se révélera à toi lors de ta spécialisation, au niveau 10."*`,
+      ))
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addActionRowComponents(new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`bib_back_main_${userId}`).setLabel('← Retour').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+      ));
+  }
+
+  const craftLevel = parseInt(player.craft_level) || 1;
+  const recipes = RECIPES[player.profession] || [];
+  const nextRecipe = recipes.find(r => r.level > craftLevel);
+
+  let body;
+  if (!nextRecipe) {
+    body = `🔨 **${player.profession}**\n\n**Eldric :** *"Tu maîtrises déjà toutes mes recettes connues pour ton métier. Continue de t'entraîner !"*`;
+  } else {
+    const matNames = Object.keys(nextRecipe.materials);
+    const monsterNames = matNames.map(m => MATERIAL_TO_MONSTER[m]).filter(Boolean);
+    let zoneByMonster = {};
+    if (monsterNames.length) {
+      const { rows } = await pool.query('SELECT name, zone_key FROM monsters WHERE name = ANY($1::text[])', [monsterNames]);
+      zoneByMonster = Object.fromEntries(rows.map(r => [r.name, r.zone_key]));
+    }
+
+    const matLines = matNames.map(matName => {
+      const qty = nextRecipe.materials[matName];
+      const monsterName = MATERIAL_TO_MONSTER[matName];
+      const zoneKey = monsterName ? zoneByMonster[monsterName] : null;
+      const zoneLabel = zoneKey ? ZONE_NAMES[zoneKey] || zoneKey : null;
+      const source = monsterName
+        ? `drop sur **${monsterName}**${zoneLabel ? ` en **${zoneLabel}**` : ''}`
+        : 'source inconnue';
+      return `• **${matName}** x${qty} → ${source}`;
+    }).join('\n');
+
+    body = `🔨 **${player.profession}**\n` +
+      `Voici ce qu'il te faut savoir pour progresser :\n\n` +
+      `📜 **Prochaine recette :** ${nextRecipe.name} *(niveau craft requis : ${nextRecipe.level})*\n\n` +
+      `**Matériaux nécessaires :**\n${matLines}\n\n` +
+      `💡 **Conseil d'Eldric :**\n*"${craftTipFor(player.profession)}"*`;
+  }
+
+  return new ContainerBuilder()
+    .setAccentColor(0x3498db)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`bib_back_main_${userId}`).setLabel('← Retour').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+    ));
+}
+
 function infoContainer(color, text) {
   return new ContainerBuilder().setAccentColor(color).addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
 }
@@ -132,6 +345,7 @@ export async function execute(interaction) {
   const { rows } = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
   if (!rows[0]) return interaction.editReply({ content: '❌ Pas de personnage — utilise `/start` !' });
   let player = rows[0];
+  let lastBestiaryZone = null;
 
   const { files, thumbnailUrl } = getSpriteAttachment(SPRITES.npcs.eldric, 'eldric.png');
   const msg = await interaction.editReply({
@@ -170,40 +384,67 @@ export async function execute(interaction) {
     if (id === 'bib_tips')  { await interaction.editReply({ ...F, components: [BE(TIPS[player.class] || TIPS.warrior)] }); return; }
 
     if (id === 'bib_spec') {
-      let line;
       if (player.level < 10) {
-        line = "Tu n'es pas encore prêt. Reviens au niveau **10** et utilise `/specialize`.";
-      } else if (player.spec_chosen) {
-        const specDescs = {
-          paladin: "Le Paladin allie force divine et soins. Tu peux te soigner en combat et ressusciter une fois.",
-          berserker: "Le Berserker entre en rage sous les 30% HP. Plus tu te bats, plus tu es dangereux.",
-          dk: "Le Chevalier de la Mort draine la vie de ses ennemis. Affaiblissement et drain vitaux.",
-          necro: "Le Nécromancien invoque des squelettes. Ton armée grandit à chaque combat.",
-          elementalist: "L'Élémentaliste inflige des brûlures persistantes. Les DoT s'accumulent.",
-          bard: "Le Barde perturbe l'ennemi et se booste en combat. Tactique et imprévisible.",
-          assassin: "L'Assassin peut esquiver une attaque et infliger des dégâts mortels au moment opportun.",
-          rodeur: "Le Rôdeur invoque un loup loyal. Ses attaques s'accumulent tour après tour.",
-          bounty: "Le Chasseur de Primes multiplie les récompenses. L'or et le loot sont ta spécialité.",
-          forgeur: "Le Forgeur de Combat déploie tourelles et bombes. L'ingéniosité mécanisée au service de la guerre.",
-        };
-        line = `Tu maîtrises la voie **${player.specialization}**. ${specDescs[player.specialization] || "Une voie puissante."}`;
-      } else {
-        line = "Tu es au niveau **10** — tu peux te spécialiser ! Utilise `/specialize` pour choisir ta voie définitive.";
+        await interaction.editReply({ ...F, components: [BE("Tu n'es pas encore prêt. Reviens au niveau 10 pour faire ton choix.")] });
+        return;
       }
-      await interaction.editReply({ ...F, components: [BE(line)] });
+      if (player.spec_chosen && player.specialization) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildSpecDetailContainer(player, userId)] });
+        return;
+      }
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildSpecGuideContainer(player, userId)] });
+      return;
+    }
+
+    if (id === 'bib_craft') {
+      const craftContainer = await buildCraftAdviceContainer(player, userId);
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [craftContainer] });
       return;
     }
 
     if (id === 'bib_bestiaire') {
+      lastBestiaryZone = null;
       await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildZoneSelectContainer(player, userId)] });
       return;
     }
 
     if (id === 'bib_zone_select') {
       const zone = i.values?.[0];
-      if (zone && BESTIARY[zone]) {
-        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [buildBestiaryContainer(player, zone, userId)] });
+      if (zone && ZONE_NAMES[zone]) {
+        lastBestiaryZone = zone;
+        const { rows: monsters } = await pool.query(
+          'SELECT id, name, emoji, hp, atk, def, trait FROM monsters WHERE zone_key=$1 ORDER BY min_level, name',
+          [zone],
+        );
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [buildMonsterListContainer(zone, monsters, userId)] });
       }
+      return;
+    }
+
+    if (id === 'bib_monster_select') {
+      const monsterId = parseInt(i.values?.[0], 10);
+      if (!monsterId) return;
+      const { rows: mRows } = await pool.query('SELECT * FROM monsters WHERE id=$1', [monsterId]);
+      const monster = mRows[0];
+      if (!monster) return;
+      lastBestiaryZone = monster.zone_key;
+      const sprite = getSpriteAttachment(SPRITES.monsters[monster.name], `monster_${monster.id}.png`);
+      await interaction.editReply({
+        flags: MessageFlags.IsComponentsV2,
+        files: sprite.files,
+        components: [buildMonsterDetailContainer(monster, userId, sprite.thumbnailUrl)],
+      });
+      return;
+    }
+
+    if (id === 'bib_monster_back') {
+      const zone = lastBestiaryZone;
+      if (!zone) { await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildZoneSelectContainer(player, userId)] }); return; }
+      const { rows: monsters } = await pool.query(
+        'SELECT id, name, emoji, hp, atk, def, trait FROM monsters WHERE zone_key=$1 ORDER BY min_level, name',
+        [zone],
+      );
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [buildMonsterListContainer(zone, monsters, userId)] });
       return;
     }
 

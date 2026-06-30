@@ -274,6 +274,14 @@ export async function initDatabase() {
       ALTER TABLE items    ADD COLUMN IF NOT EXISTS zone_key         TEXT        DEFAULT NULL;
       ALTER TABLE items    ADD COLUMN IF NOT EXISTS class_restriction VARCHAR(50) DEFAULT NULL;
       ALTER TABLE players  ADD COLUMN IF NOT EXISTS tutorial_flags   JSONB       DEFAULT '{}';
+      ALTER TABLE players  ADD COLUMN IF NOT EXISTS free_heal_count  INTEGER     DEFAULT 0;
+      ALTER TABLE inventory ADD COLUMN IF NOT EXISTS quantity        INTEGER     NOT NULL DEFAULT 1;
+    `);
+
+    // ─── ITEMS — autoriser le type 'consumable' (potions) ─────────────────────
+    await client.query(`
+      ALTER TABLE items DROP CONSTRAINT IF EXISTS items_type_check;
+      ALTER TABLE items ADD CONSTRAINT items_type_check CHECK (type IN ('weapon','armor','accessory','consumable'));
     `);
 
     // ─── MIGRATION MÉTIERS — assigne profession aux joueurs existants ─────────
@@ -608,6 +616,18 @@ export async function initDatabase() {
         ('Bouclier Motorisé',      'armor', 'rare',        0,24, 30,  NULL,           NULL,'ruins'),
         ('Canon de Tourelle',      'weapon','epic',       46, 0,  0,  'crit_bonus',   18, 'mines'),
         ('Exoarmure de Combat',    'armor', 'legendary',   0,60, 80,  'regen',        15, 'void');
+      `);
+    }
+
+    // ─── SEED POTIONS DE SOIN (idempotent) ────────────────────────────────────
+    const { rows: potionCheck } = await client.query(
+      "SELECT COUNT(*) FROM items WHERE name = 'Potion Mineure'"
+    );
+    if (parseInt(potionCheck[0].count) === 0) {
+      await client.query(`
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1) VALUES
+        ('Potion Mineure', 'consumable', 'common', 0, 0, 0, 'heal_50'),
+        ('Potion Majeure', 'consumable', 'rare', 0, 0, 0, 'heal_100');
       `);
     }
 

@@ -425,6 +425,190 @@ export const SPEC_SKILL_CHOICES = {
            desc: 'Slot max passe à 5 + toutes les tourelles gagnent +20% ATK permanent.', effect: 'iron_army' },
     },
   },
+  // ─── PALADIN ──────────────────────────────────────────────────────────────
+  paladin: {
+    12: {
+      a: { id: 'pal_choice_12a', name: 'Renvoi de Force',       emoji: '🛡️', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Absorption (pal_2) renvoie 50% des dégâts absorbés au monstre.', effect: 'shield_reflect' },
+      b: { id: 'pal_choice_12b', name: 'Auto-Soin Critique',    emoji: '💊', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Quand ta vie passe sous 30%, tu te soignes de 30% HP max (1×/combat).', effect: 'auto_heal_30' },
+    },
+    15: {
+      a: { id: 'pal_choice_15a', name: 'Frappe d\'Exécution',   emoji: '⚔️', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Si le monstre a moins de 40% HP, tes dégâts augmentent jusqu\'à +50% selon ses HP restants.', effect: 'execute_scaling' },
+      b: { id: 'pal_choice_15b', name: 'Touche Divine',         emoji: '✨', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Tous tes soins sont multipliés par ×1.30.', effect: 'heal_boost' },
+    },
+    18: {
+      a: { id: 'pal_choice_18a', name: 'Frappe Sacrée',         emoji: '🔱', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Attaque basique fait ×1.3 et ignore +10 DEF — jamais esquivée.', effect: 'basic_attack_replace' },
+      b: { id: 'pal_choice_18b', name: 'Bastion',               emoji: '🏰', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: '1×/combat, si un coup devait te tuer, tu restes à 1 HP.', effect: 'bastion' },
+    },
+    21: {
+      a: { id: 'pal_choice_21a', name: 'Contre-Crit',           emoji: '⚡', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: '25% de chance de contre-attaquer pour 80% ATK après chaque coup reçu.', effect: 'crit_counter' },
+      b: { id: 'pal_choice_21b', name: 'Sanctuaire',            emoji: '🌟', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Réduit tous les dégâts reçus de 15% en permanence.', effect: 'sanctuary' },
+    },
+    24: {
+      a: { id: 'pal_choice_24a', name: 'Avatar de Foi',         emoji: '👼', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Tous tes dégâts de skills sont multipliés par ×1.25.', effect: 'faith_avatar' },
+      b: { id: 'pal_choice_24b', name: 'Double Résurrection',   emoji: '🕊️', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Tu peux ressusciter 2 fois par combat au lieu d\'une.', effect: 'double_resurrection' },
+    },
+  },
+  // ─── BERSERKER ────────────────────────────────────────────────────────────
+  berserker: {
+    12: {
+      a: { id: 'brs_choice_12a', name: 'Accumulation de Rage',  emoji: '😤', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Chaque coup reçu empile la Frénésie : ATK +5% par stack.', effect: 'rage_stack' },
+      b: { id: 'brs_choice_12b', name: 'Peau Épaisse',          emoji: '🐗', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Dégâts reçus ×0.80 mais ATK ×0.90 en permanence.', effect: 'thick_skin' },
+    },
+    15: {
+      a: { id: 'brs_choice_15a', name: 'Soif de Sang Améliorée',emoji: '🩸', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Quand tu castes Soif de Sang (brs_4), le lifesteal gagne +15%.', effect: 'lifesteal_boost' },
+      b: { id: 'brs_choice_15b', name: 'Rage Prolongée',        emoji: '🔥', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Quand tu castes Cri de Guerre (brs_1), la durée de rage augmente de +2 tours.', effect: 'rage_duration' },
+    },
+    18: {
+      a: { id: 'brs_choice_18a', name: 'Combat Désespéré',      emoji: '💢', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Sous 25% HP, tes dégâts sont doublés.', effect: 'desperate_combat' },
+      b: { id: 'brs_choice_18b', name: 'Endurance Brutale',     emoji: '💪', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'HP max +20% mais DEF -15%.', effect: 'brutal_endurance' },
+    },
+    21: {
+      a: { id: 'brs_choice_21a', name: 'Décapitation',          emoji: '🗡️', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Sur critique quand le monstre est sous 20% HP, 20% de chance d\'instakill.', effect: 'decapitate' },
+      b: { id: 'brs_choice_21b', name: 'Tourbillon',            emoji: '🌪️', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'L\'attaque basique touche aussi tous les autres mobs à 60% des dégâts.', effect: 'whirlwind' },
+    },
+    24: {
+      a: { id: 'brs_choice_24a', name: 'Avatar de Rage',        emoji: '🌋', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Sous 15% HP, ATK ×2 et ignore toute DEF.', effect: 'rage_avatar' },
+      b: { id: 'brs_choice_24b', name: 'Indestructible',        emoji: '🛡️', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Immunité à la réduction d\'ATK ennemie.', effect: 'unbreakable' },
+    },
+  },
+  // ─── CHEVALIER DE LA MORT ─────────────────────────────────────────────────
+  dk: {
+    12: {
+      a: { id: 'dk_choice_12a', name: 'Lame Vampirique',        emoji: '🩸', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Chaque frappe drain 10% des dégâts infligés en HP.', effect: 'vamp_blade' },
+      b: { id: 'dk_choice_12b', name: 'Griffes de la Mort',     emoji: '💀', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Chaque frappe réduit l\'ATK du monstre de 5% (cumulable).', effect: 'death_grip' },
+    },
+    15: {
+      a: { id: 'dk_choice_15a', name: 'Aura Amplifiée',         emoji: '🌑', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Quand tu castes Aura de Mort (dk_2), réduit aussi la DEF ennemie de 10%.', effect: 'aura_enhanced' },
+      b: { id: 'dk_choice_15b', name: 'Pacte Renouvelé',        emoji: '🖤', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Quand tu castes Pacte Obscur (dk_4), son cooldown est réduit de 2.', effect: 'pact_renewed' },
+    },
+    18: {
+      a: { id: 'dk_choice_18a', name: 'Drain par le Poison',    emoji: '☠️', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Si le poison tue un monstre, tu te soignes de 30% HP max.', effect: 'poison_kill_heal' },
+      b: { id: 'dk_choice_18b', name: 'Armure Spectrale',       emoji: '👻', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: '20% de chance d\'éviter complètement un coup.', effect: 'spectral_armor' },
+    },
+    21: {
+      a: { id: 'dk_choice_21a', name: 'Faux de la Mort',        emoji: '🌙', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Ignore +25 DEF en permanence.', effect: 'scythe' },
+      b: { id: 'dk_choice_21b', name: 'Renaissance Sombre',     emoji: '🌀', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: '1×/combat, si tu tombes à 0 HP, 40% chance de revenir à 20% HP.', effect: 'dark_rebirth' },
+    },
+    24: {
+      a: { id: 'dk_choice_24a', name: 'Seigneur des Ténèbres',  emoji: '👑', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Tous tes soins sont amplifiés de ×1.40.', effect: 'dark_lord' },
+      b: { id: 'dk_choice_24b', name: 'Moisson d\'Âmes',        emoji: '⚫', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Chaque kill t\'accorde 1 tour d\'immunité.', effect: 'soul_harvest' },
+    },
+  },
+  // ─── ÉLÉMENTALISTE ────────────────────────────────────────────────────────
+  elementalist: {
+    12: {
+      a: { id: 'ele_choice_12a', name: 'Surchauffe',             emoji: '🔥', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Brûlure (ele_3) inflige ×1.25 mais tu reçois +5% de dégâts.', effect: 'overheat' },
+      b: { id: 'ele_choice_12b', name: 'Gel Prolongé',           emoji: '❄️', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Gel (ele_1) et Blizzard (ele_4) durent 1 tour supplémentaire.', effect: 'frost_extend' },
+    },
+    15: {
+      a: { id: 'ele_choice_15a', name: 'Tempête Maîtrisée',      emoji: '⚡', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Tes attaques AoE touchent tous les ennemis (plus d\'aléatoire).', effect: 'storm_mastered' },
+      b: { id: 'ele_choice_15b', name: 'Conduit Élémentaire',    emoji: '🌌', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Chaque tour, un cooldown de skill élémentaire aléatoire est réduit de 1.', effect: 'elemental_conduit' },
+    },
+    18: {
+      a: { id: 'ele_choice_18a', name: 'Explosion en Chaîne',    emoji: '💥', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Quand un monstre brûlé/gelé meurt, explose pour 50% ATK sur un autre ennemi.', effect: 'chain_explosion' },
+      b: { id: 'ele_choice_18b', name: 'Bouclier Runique',       emoji: '🛡️', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Absorbe 25% de tous les dégâts reçus en permanence.', effect: 'mana_shield' },
+    },
+    21: {
+      a: { id: 'ele_choice_21a', name: 'Catalyseur',             emoji: '🌊', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Quand tu castes Blizzard (ele_4), ajoute 50% des dégâts en bonus.', effect: 'catalyst' },
+      b: { id: 'ele_choice_21b', name: 'Immunité Élémentaire',   emoji: '🔰', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Immunité à la réduction d\'ATK ennemie.', effect: 'elemental_immunity' },
+    },
+    24: {
+      a: { id: 'ele_choice_24a', name: 'Avatar Élémentaire',     emoji: '✨', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: '30% de chance que tes skills élémentaires ne consomment pas leur cooldown.', effect: 'element_avatar' },
+      b: { id: 'ele_choice_24b', name: 'Singularité Permanente', emoji: '♾️', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Tu peux utiliser ta Singularité Totale (ultime) 2 fois par combat.', effect: 'singularity_permanent' },
+    },
+  },
+  // ─── BARDE ────────────────────────────────────────────────────────────────
+  bard: {
+    12: {
+      a: { id: 'brd_choice_12a', name: 'Crescendo',              emoji: '🎵', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Chaque tour sous buff ATK, le buff augmente de ×1.10.', effect: 'crescendo' },
+      b: { id: 'brd_choice_12b', name: 'Mélodie Apaisante',      emoji: '💚', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Quand ta vie passe sous 40%, tu te soignes de 30% HP max (1×/combat).', effect: 'soothing_melody' },
+    },
+    15: {
+      a: { id: 'brd_choice_15a', name: 'Chant de Guerre',        emoji: '🎺', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'L\'ATK de ton allié PNJ est boostée par ton buff barde.', effect: 'war_chant' },
+      b: { id: 'brd_choice_15b', name: 'Dissonance Amplifiée',   emoji: '🎶', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Chant des Sirènes (brd_6) réduit l\'ATK de 10% supplémentaires.', effect: 'dissonance_boost' },
+    },
+    18: {
+      a: { id: 'brd_choice_18a', name: 'Symphonie Maudite',      emoji: '😵', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Discorde inflige des dégâts directs supplémentaires (20% ATK mob).', effect: 'cursed_symphony' },
+      b: { id: 'brd_choice_18b', name: 'Présence Scénique',      emoji: '🌟', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: '25% chance que le monstre rate complètement son attaque.', effect: 'stage_presence' },
+    },
+    21: {
+      a: { id: 'brd_choice_21a', name: 'Requiem Amplifiée',      emoji: '🎻', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Requiem (brd_7) : 50% chance d\'instakill si le monstre a moins de 40% HP.', effect: 'requiem_boost' },
+      b: { id: 'brd_choice_21b', name: 'Harmonie',               emoji: '🎼', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Le buff ATK se réinitialise partiellement quand il expire (1×/combat).', effect: 'harmony' },
+    },
+    24: {
+      a: { id: 'brd_choice_24a', name: 'Maître des Cérémonies',  emoji: '👑', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Les cooldowns de tes skills bardiques sont réduits de 1.', effect: 'ceremony_master' },
+      b: { id: 'brd_choice_24b', name: 'Voix du Destin',         emoji: '🌌', unlockLevel: 24, cooldownTurns: 99, desc: 'Force le monstre à passer son prochain tour (1×/combat).', effect: 'voice_of_fate' },
+    },
+  },
+  // ─── ASSASSIN ─────────────────────────────────────────────────────────────
+  assassin: {
+    12: {
+      a: { id: 'ass_choice_12a', name: 'Lames Empoisonnées',     emoji: '☠️', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Chaque frappe basique applique un poison de 5% HP max/tour (2 tours).', effect: 'poisoned_blades' },
+      b: { id: 'ass_choice_12b', name: 'Réflexes Aiguisés',      emoji: '👁️', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: '15% de chance d\'esquiver passivement chaque attaque ennemie.', effect: 'sharp_reflexes' },
+    },
+    15: {
+      a: { id: 'ass_choice_15a', name: 'Frappe Précise',         emoji: '🎯', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Les critiques ignorent +20 DEF supplémentaires.', effect: 'precise_strike' },
+      b: { id: 'ass_choice_15b', name: 'Ombre Persistante',      emoji: '🌑', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Disparition (ass_2) donne 2 charges d\'esquive au lieu d\'une.', effect: 'lingering_shadow' },
+    },
+    18: {
+      a: { id: 'ass_choice_18a', name: 'Bourreau',               emoji: '💀', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Tes dégâts sont doublés contre les ennemis sous 30% HP.', effect: 'executioner' },
+      b: { id: 'ass_choice_18b', name: 'Double Frappe',          emoji: '⚔️', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: '20% de chance que ton attaque basique frappe deux fois.', effect: 'double_strike' },
+    },
+    21: {
+      a: { id: 'ass_choice_21a', name: 'Assassin Maître',        emoji: '🗡️', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: '+25% chance de coup critique.', effect: 'master_assassin' },
+      b: { id: 'ass_choice_21b', name: 'Évasion Totale',         emoji: '💨', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Disparition esquive TOUS les mobs (pas juste le premier).', effect: 'total_evasion' },
+    },
+    24: {
+      a: { id: 'ass_choice_24a', name: 'Avatar de l\'Ombre',     emoji: '🌙', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Mort Subite (ultime) a 90% de chance d\'instakill.', effect: 'shadow_avatar' },
+      b: { id: 'ass_choice_24b', name: 'Sang Froid',             emoji: '❄️', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Chaque kill garantit un critique sur ta prochaine attaque basique.', effect: 'cold_blood' },
+    },
+  },
+  // ─── RÔDEUR ───────────────────────────────────────────────────────────────
+  ranger: {
+    12: {
+      a: { id: 'rng_choice_12a', name: 'Lien du Loup',           emoji: '🐺', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'L\'ATK de ton loup est multipliée par ×1.30.', effect: 'wolf_bond' },
+      b: { id: 'rng_choice_12b', name: 'Grande Meute',           emoji: '🐾', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: 'Meute (rng_4) invoque 3 loups au lieu de 2.', effect: 'larger_pack' },
+    },
+    15: {
+      a: { id: 'rng_choice_15a', name: 'Interception du Loup',   emoji: '🛡️', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Si le loup est actif, 20% de chance qu\'il intercepte un coup à ta place.', effect: 'wolf_intercept' },
+      b: { id: 'rng_choice_15b', name: 'Régénération Sauvage',   emoji: '💚', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Chaque tour où le loup attaque, tu regagnes 5% HP max.', effect: 'wild_regen' },
+    },
+    18: {
+      a: { id: 'rng_choice_18a', name: 'Symbiose',               emoji: '🌿', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Quand ton loup est actif, tu reçois 15% de dégâts en moins.', effect: 'symbiosis' },
+      b: { id: 'rng_choice_18b', name: 'Prédateur',              emoji: '🦁', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: 'Les dégâts de ton loup sont multipliés par ×1.30.', effect: 'predator' },
+    },
+    21: {
+      a: { id: 'rng_choice_21a', name: 'Alpha Précoce',          emoji: '👑', unlockLevel: 21, cooldownTurns: 99, desc: 'Activé 1×/combat — ton loup passe immédiatement en mode Alpha (ATK ×5).', effect: 'early_alpha' },
+      b: { id: 'rng_choice_21b', name: 'Familier Indestructible',emoji: '💎', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Si tu tombes à 0 HP et que le loup est actif, tu survives à 1 HP (1×/combat).', effect: 'indestructible_familiar' },
+    },
+    24: {
+      a: { id: 'rng_choice_24a', name: 'Esprit de la Forêt',     emoji: '🌲', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Tu commences le combat avec 10% HP bonus.', effect: 'forest_spirit' },
+      b: { id: 'rng_choice_24b', name: 'Chasse Coordonnée',      emoji: '🎯', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Tes dégâts sont multipliés par ×1.15 quand le loup est actif.', effect: 'coordinated_hunt' },
+    },
+  },
+  // ─── CHASSEUR DE PRIMES ───────────────────────────────────────────────────
+  bounty: {
+    12: {
+      a: { id: 'bnt_choice_12a', name: 'Œil de Mercenaire',      emoji: '🎯', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: '+10% chance de coup critique sur les attaques basiques.', effect: 'merc_eye' },
+      b: { id: 'bnt_choice_12b', name: 'Sac à Butin',            emoji: '💰', unlockLevel: 12, cooldownTurns: 0, isPassive: true, desc: '+20% or et loot gagné en combat.', effect: 'loot_bag' },
+    },
+    15: {
+      a: { id: 'bnt_choice_15a', name: 'Contrat Renforcé',       emoji: '📜', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: 'Tuer un élite ajoute automatiquement +1 loot bonus.', effect: 'reinforced_contract' },
+      b: { id: 'bnt_choice_15b', name: 'Négociant Habile',       emoji: '🤝', unlockLevel: 15, cooldownTurns: 0, isPassive: true, desc: '-20% sur tous les prix des marchands.', effect: 'haggler' },
+    },
+    18: {
+      a: { id: 'bnt_choice_18a', name: 'Chasseur de Boss',       emoji: '🏹', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: '+30% dégâts contre les monstres nommés/élites.', effect: 'boss_hunter' },
+      b: { id: 'bnt_choice_18b', name: 'Instinct de Survie',     emoji: '💪', unlockLevel: 18, cooldownTurns: 0, isPassive: true, desc: '20% chance que le coup fatal te laisse à 1 HP à la place.', effect: 'survival_instinct' },
+    },
+    21: {
+      a: { id: 'bnt_choice_21a', name: 'Prime Légendaire',       emoji: '🌟', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Tuer un monstre nommé te rapporte ×3 or.', effect: 'legendary_bounty' },
+      b: { id: 'bnt_choice_21b', name: 'Double Expertise',       emoji: '📈', unlockLevel: 21, cooldownTurns: 0, isPassive: true, desc: 'Expertise (bnt_7) donne +20% dégâts par kill (au lieu de +10%).', effect: 'expertise_double' },
+    },
+    24: {
+      a: { id: 'bnt_choice_24a', name: 'Loot Élite Garanti',     emoji: '💎', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Les ennemis élites droppent toujours leur loot.', effect: 'elite_guaranteed_loot' },
+      b: { id: 'bnt_choice_24b', name: 'Roi des Mercenaires',    emoji: '👑', unlockLevel: 24, cooldownTurns: 0, isPassive: true, desc: 'Tu peux utiliser ton ultime 2 fois par combat.', effect: 'merc_king' },
+    },
+  },
 };
 
 // ─── ZONES ────────────────────────────────────────────────────────────────────

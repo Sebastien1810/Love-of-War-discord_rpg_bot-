@@ -133,6 +133,11 @@ export async function execute(interaction) {
     [userId],
   );
   const boughtIds = new Set(bought.map(b => b.shop_id));
+  // Négociant Habile (bounty choice_15b) : -20% sur tous les prix
+  const hagglerActive = (player.specialization === 'bounty') && (() => {
+    try { const ch = JSON.parse(player.skill_choices || '{}'); return Object.values(ch).some(v => v === 'bnt_choice_15b'); } catch { return false; }
+  })();
+  if (hagglerActive) { for (const item of stock) item.price_gold = Math.floor(item.price_gold * 0.80); }
 
   const { files, thumbnailUrl } = getSpriteAttachment(SPRITES.npcs.zoltan, 'zoltan.png');
   const dialogue = getZoltanDialogue(player);

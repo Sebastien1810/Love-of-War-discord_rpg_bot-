@@ -171,6 +171,93 @@ function applyPassiveSkillChoices(player, state) {
       case 'double_shot':     state.forDoubleShot = true; break;
       case 'iron_army':       state.forMaxTurrets = 5; for (const t of state.forTurrets) t.atkMult = (t.atkMult||1)*1.2; break;
       case 'spider_burn':     state.forMiasmeActive = true; break;
+      // ── Paladin passifs ──────────────────────────────────────────────────
+      case 'shield_reflect':        state.palShieldReflect = true; break;
+      case 'auto_heal_30':          state.palAutoHeal30 = true; break;
+      case 'execute_scaling':       state.palExecuteScaling = true; break;
+      case 'heal_boost':            state.palHealBoost = true; break;
+      case 'basic_attack_replace':  state.palBasicReplace = true; break;
+      case 'bastion':               state.palBastion = true; break;
+      case 'crit_counter':          state.palCritCounter = true; break;
+      case 'sanctuary':             state.palSanctuary = true; break;
+      case 'faith_avatar':          state.palFaithAvatar = true; break;
+      case 'double_resurrection':   state.palResurrectCount = 2; break;
+      // ── Berserker passifs ─────────────────────────────────────────────────
+      case 'rage_stack':            state.brsRageStack = true; break;
+      case 'thick_skin':            state.brsThickSkin = true; break;
+      case 'lifesteal_boost':       state.brsLifestealBoost = true; break;
+      case 'rage_duration':         state.brsRageDuration = true; break;
+      case 'desperate_combat':      state.brsDesperateCombat = true; break;
+      case 'brutal_endurance':      state.maxHp = Math.floor((state.maxHp||100)*1.20); state.pHp = Math.min(state.pHp, state.maxHp); state.pDef = Math.floor((state.pDef||0)*0.85); break;
+      case 'decapitate':            state.brsDecapitate = true; break;
+      case 'whirlwind':             state.brsWhirlwind = true; break;
+      case 'rage_avatar':           state.brsRageAvatar = true; break;
+      case 'unbreakable':           state.brsUnbreakable = true; break;
+      // ── DK passifs ───────────────────────────────────────────────────────
+      case 'vamp_blade':            state.dkVampBlade = true; break;
+      case 'death_grip':            state.dkDeathGrip = true; break;
+      case 'aura_enhanced':         state.dkAuraEnhanced = true; break;
+      case 'pact_renewed':          state.dkPactRenewed = true; break;
+      case 'poison_kill_heal':      state.dkPoisonKillHeal = true; break;
+      case 'spectral_armor':        state.dkSpectralArmor = true; break;
+      case 'scythe':                state.dkScythe = true; break;
+      case 'dark_rebirth':          state.dkDarkRebirth = true; break;
+      case 'dark_lord':             state.dkDarkLord = true; break;
+      case 'soul_harvest':          state.dkSoulHarvest = true; break;
+      // ── Élémentaliste passifs ─────────────────────────────────────────────
+      case 'overheat':              state.eleOverheat = true; break;
+      case 'frost_extend':          state.eleFrostExtend = true; break;
+      case 'storm_mastered':        state.eleStormMastered = true; break;
+      case 'elemental_conduit':     state.eleConduit = true; break;
+      case 'chain_explosion':       state.eleChainExplosion = true; break;
+      case 'mana_shield':           state.eleManaShield = true; break;
+      case 'catalyst':              state.eleCatalyst = true; break;
+      case 'elemental_immunity':    state.eleImmunity = true; break;
+      case 'element_avatar':        state.eleAvatarChoice = true; break;
+      case 'singularity_permanent': state.ultUsesRemaining = (state.ultUsesRemaining || 1) + 1; break;
+      // ── Barde passifs ────────────────────────────────────────────────────
+      case 'crescendo':             state.brdCrescendo = true; break;
+      case 'soothing_melody':       state.brdSoothingMelody = true; break;
+      case 'war_chant':             state.brdWarChant = true; break;
+      case 'dissonance_boost':      state.brdDissonanceBoost = true; break;
+      case 'cursed_symphony':       state.brdCursedSymphony = true; break;
+      case 'stage_presence':        state.brdStagePresence = true; break;
+      case 'requiem_boost':         state.brdRequiemBoost = true; break;
+      case 'harmony':               state.brdHarmony = true; break;
+      case 'ceremony_master':       state.brdCeremonyMaster = true; break;
+      // ── Assassin passifs ─────────────────────────────────────────────────
+      case 'poisoned_blades':       state.assPoisonedBlades = true; break;
+      case 'sharp_reflexes':        state.assSharpReflexes = true; break;
+      case 'precise_strike':        state.assPreciseStrike = true; break;
+      case 'lingering_shadow':      state.assLingeringShadow = true; break;
+      case 'executioner':           state.assExecutioner = true; break;
+      case 'double_strike':         state.assDoubleStrike = true; break;
+      case 'master_assassin':       state.assMasterAssassin = true; break;
+      case 'total_evasion':         state.assTotalEvasion = true; break;
+      case 'shadow_avatar':         state.assShadowAvatar = true; break;
+      case 'cold_blood':            state.assColdBlood = true; break;
+      // ── Ranger passifs ────────────────────────────────────────────────────
+      case 'wolf_bond':             state.rngWolfBond = true; break;
+      case 'larger_pack':           state.rngLargerPack = true; break;
+      case 'wolf_intercept':        state.rngWolfIntercept = true; break;
+      case 'wild_regen':            state.rngWildRegen = true; break;
+      case 'symbiosis':             state.rngSymbiosis = true; break;
+      case 'predator':              state.rngPredator = true; break;
+      case 'indestructible_familiar': state.rngIndestructible = true; break;
+      case 'forest_spirit':         state.pHp = Math.min((state.pHp||0) + Math.floor((state.maxHp||100)*0.10), state.maxHp); break;
+      case 'coordinated_hunt':      state.rngCoordHunt = true; break;
+      // ── Bounty passifs ───────────────────────────────────────────────────
+      case 'merc_eye':              state.bntMercEye = true; break;
+      case 'loot_bag':              state.bntLootMult = 1.20; break;
+      case 'reinforced_contract':   state.bntAutoEliteContract = true; break;
+      case 'boss_hunter':           state.bntBossHunter = true; break;
+      case 'survival_instinct':     state.bntSurvivalInstinct = true; break;
+      case 'legendary_bounty':      state.bntLegendaryBounty = true; break;
+      case 'expertise_double':      state.bntExpertiseDouble = true; break;
+      case 'elite_guaranteed_loot':
+        for (const mob of (state.monsters || [])) if (mob.variantRef?.isElite) mob.lootGuaranteed = true;
+        break;
+      case 'merc_king':             state.ultUsesRemaining = (state.ultUsesRemaining || 1) + 1; break;
     }
   }
 }
@@ -281,10 +368,12 @@ async function processVictory(
   const extraLoot   = extraBonuses.extraLoot   || 0;
   const regenBonus  = extraBonuses.regenBonus  || 0;
   const goldStolen  = extraBonuses.goldStolen  || 0;
-  const goldEarned =
+  const goldBossTriple = extraBonuses.goldBossTriple || false;
+  let goldEarned =
     Math.floor(
       (Math.floor(Math.random() * (monster.gold_max - monster.gold_min + 1)) + monster.gold_min) * goldMult,
     );
+  if (goldBossTriple) goldEarned *= 3;
   const penalty = xpPenaltyMult(player.level, monster.min_level || 1);
   const xpEarned = Math.floor(monster.xp_reward * variant.xpMult * penalty * xpMult * 0.5);
   let lootItem = null;
@@ -516,11 +605,12 @@ async function processVictoryMulti(state, player, userId) {
   const MULTI_MULTS = [1.0, 0.6, 0.3];
   for (let mobIdx = 0; mobIdx < state.monsters.length; mobIdx++) {
     const mob = state.monsters[mobIdx];
-    const goldMult = state.bntGoldBonus || 1;
+    const goldMult = (state.bntGoldBonus || 1) * (state.bntLootMult || 1);
     const xpMult   = state.bntXpBonus   || 1;
     const penalty  = xpPenaltyMult(player.level, mob.baseRef?.min_level || 1);
     totalXp  += Math.floor((mob.xpReward || 0) * penalty * xpMult * 0.5);
-    const gold = Math.floor(Math.random() * ((mob.goldMax || 20) - (mob.goldMin || 5) + 1)) + (mob.goldMin || 5);
+    let gold = Math.floor(Math.random() * ((mob.goldMax || 20) - (mob.goldMin || 5) + 1)) + (mob.goldMin || 5);
+    if (state.bntLegendaryBounty && mob.isNamed) gold *= 3;
     totalGold += Math.floor(gold * goldMult);
     const dropMult = MULTI_MULTS[Math.min(mobIdx, MULTI_MULTS.length - 1)];
     const item = await rollLootForVictory(mob.zoneKey, mob.isNamed, mob.variantRef?.key, userId, dropMult, mob.lootGuaranteed || false);
@@ -678,6 +768,7 @@ function computeSkillDamage(
   ignoreDef,
   mHp,
   monsterMaxHp,
+  state = null,
 ) {
   if (skillId === "w1")
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
@@ -817,7 +908,11 @@ function computeSkillDamage(
   if (skillId === "brd_4") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "brd_5") return 0;
   if (skillId === "brd_6") return calcDamage(atk, mDef, { ignoreDef });
-  if (skillId === "brd_7") { if (mHp / monsterMaxHp < (pow.threshold || 0.4) && Math.random() < (pow.instakillChance || 0.3)) return mHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 2)); }
+  if (skillId === "brd_7") {
+    const instakillPct = (state?.brdRequiemBoost && mHp / monsterMaxHp < 0.4 && Math.random() < 0.50) ? 1.0 : (pow.instakillChance || 0.3);
+    if (mHp / monsterMaxHp < (pow.threshold || 0.4) && Math.random() < instakillPct) return mHp;
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 2));
+  }
   if (skillId === "brd_ult") return 0;
 
   // ── ASSASSIN ─────────────────────────────────────────────────────────────────
@@ -829,7 +924,8 @@ function computeSkillDamage(
   if (skillId === "ass_6") return mHp / monsterMaxHp > (pow.threshold || 0.7) ? Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 4)) : calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "ass_7") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "ass_ult") {
-    if (Math.random() < (pow.instakillChance || 0.8)) return mHp;
+    const instakillChance = state?.assShadowAvatar ? 0.90 : (pow.instakillChance || 0.8);
+    if (Math.random() < instakillChance) return mHp;
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 6));
   }
 
@@ -959,10 +1055,10 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === "pal_ult") { const h = Math.floor(state.maxHp * 0.5); state.pHp = Math.min(state.pHp + h, state.maxHp); state.immuneTurns = pow.immuneTurns || 3; desc += `👼 WRATH DIVINE ! +${h} HP + Immunité ${state.immuneTurns} ! `; }
 
   // ── BERSERKER ─────────────────────────────────────────────────────────────────
-  if (skillId === "brs_1") { state.brsRageAtkBonus = pow.atkBonus || 80; state.brsRageTurns = pow.turns || 3; desc += `😤 ATK +${pow.atkBonus || 80}% (${pow.turns || 3} tours) ! `; }
+  if (skillId === "brs_1") { state.brsRageAtkBonus = pow.atkBonus || 80; const rageTurns = (pow.turns || 3) + (state.brsRageDuration ? 2 : 0); state.brsRageTurns = rageTurns; desc += `😤 ATK +${pow.atkBonus || 80}% (${rageTurns} tours) ! `; }
   if (skillId === "brs_2") { const sd = Math.floor(state.maxHp * (pow.selfDmgPct || 10) / 100); state.pHp -= sd; desc += `💢 x2 (-${sd} HP) ! `; }
   if (skillId === "brs_3") desc += `🔥 Frénésie x3 ! `;
-  if (skillId === "brs_4") { state.brsLifestealPct = pow.lifestealPct || 40; state.brsLifestealTurns = pow.turns || 3; desc += `🩸 Lifesteal ${pow.lifestealPct || 40}% ! `; }
+  if (skillId === "brs_4") { const lsPct = (pow.lifestealPct || 40) + (state.brsLifestealBoost ? 15 : 0); state.brsLifestealPct = lsPct; state.brsLifestealTurns = pow.turns || 3; desc += `🩸 Lifesteal ${lsPct}% ! `; }
   if (skillId === "brs_5") desc += `🐗 Instinct Bestial ! `;
   if (skillId === "brs_6") desc += `🗡️ Carnage x5 ! `;
   if (skillId === "brs_7") { state.brsIgnoreDefTurns = pow.turns || 2; desc += `⚔️ Ignore DEF + x2 ATK ! `; }
@@ -970,9 +1066,9 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
 
   // ── CHEVALIER DE LA MORT ──────────────────────────────────────────────────────
   if (skillId === "dk_1") { state.pHp = Math.min(state.pHp + pdmg, state.maxHp); desc += `💜 Drain +${pdmg} HP ! `; }
-  if (skillId === "dk_2") { state.poisonTurns = pow.turns || 3; state.poisonDmg = pow.poisonDmg || 15; desc += `🌑 Poison ${pow.poisonDmg || 15}/tour ! `; }
+  if (skillId === "dk_2") { state.poisonTurns = pow.turns || 3; state.poisonDmg = pow.poisonDmg || 15; if (state.dkAuraEnhanced) { state.mDef = Math.floor(state.mDef * 0.90); const tgtMob2 = state.monsters?.[state.targetIndex]; if (tgtMob2) tgtMob2.def = Math.floor(tgtMob2.def * 0.90); } desc += `🌑 Poison ${pow.poisonDmg || 15}/tour${state.dkAuraEnhanced ? ' + DEF -10%' : ''} ! `; }
   if (skillId === "dk_3") { state.mDef = Math.floor(state.mDef * (1 - (pow.defReducePct || 45) / 100)); desc += `⚫ DEF -${pow.defReducePct || 45}% ! `; }
-  if (skillId === "dk_4") { const sd = Math.floor(state.maxHp * (pow.selfDmgPct || 15) / 100); state.pHp -= sd; state.dkAtkMult = pow.atkMult || 3; state.dkAtkTurns = pow.turns || 2; desc += `🖤 Pacte ! ATK x${pow.atkMult || 3} (-${sd} HP) ! `; }
+  if (skillId === "dk_4") { const sd = Math.floor(state.maxHp * (pow.selfDmgPct || 15) / 100); state.pHp -= sd; state.dkAtkMult = pow.atkMult || 3; state.dkAtkTurns = pow.turns || 2; if (state.dkPactRenewed && state.skillCooldowns?.['dk_4'] !== undefined) state.skillCooldowns['dk_4'] = Math.max(1, (state.skillCooldowns['dk_4'] || 4) - 2); desc += `🖤 Pacte ! ATK x${pow.atkMult || 3} (-${sd} HP)${state.dkPactRenewed ? ' [Renouvelé]' : ''} ! `; }
   if (skillId === "dk_5") { state.dkConvertPct = pow.convertPct || 65; state.dkConvertTurns = pow.turns || 3; desc += `🛡️ Armure Ténèbres ${pow.convertPct || 65}% ! `; }
   if (skillId === "dk_6") { state.pHp = Math.min(state.pHp + pdmg, state.maxHp); state.immuneTurns = 1; desc += `🌀 Vortex +${pdmg} HP ! `; }
   if (skillId === "dk_7") { const heal = Math.floor(pdmg * (pow.lifestealPct || 25) / 100); state.pHp = Math.min(state.pHp + heal, state.maxHp); desc += `🏇 Drain +${heal} HP ! `; }
@@ -1117,28 +1213,28 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   }
 
   // ── ÉLÉMENTALISTE ─────────────────────────────────────────────────────────────
-  if (skillId === "ele_1") { state.monsterSkipTurns = 1; desc += `❄️ Gel 1 tour ! `; }
+  if (skillId === "ele_1") { state.monsterSkipTurns = 1 + (state.eleFrostExtend ? 1 : 0); desc += `❄️ Gel ${state.monsterSkipTurns} tour(s) ! `; }
   if (skillId === "ele_2") desc += `⚡ Foudre en chaîne ! `;
-  if (skillId === "ele_3") { state.eleBurnTurns = pow.burnTurns || 4; state.eleBurnDmg = pow.burnDmg || 20; desc += `🔥 Brûlure ${pow.burnDmg || 20}/tour ! `; }
-  if (skillId === "ele_4") { state.eleFreeze = pow.stunTurns || 2; state.monsterSkipTurns = pow.stunTurns || 2; desc += `🌨️ Gelé ${pow.stunTurns || 2} tours ! `; }
+  if (skillId === "ele_3") { state.eleBurnTurns = pow.burnTurns || 4; const burnDmgVal = Math.floor((pow.burnDmg || 20) * (state.eleOverheat ? 1.25 : 1)); state.eleBurnDmg = burnDmgVal; desc += `🔥 Brûlure ${burnDmgVal}/tour${state.eleOverheat ? ' [Surchauffe]' : ''} ! `; }
+  if (skillId === "ele_4") { const freezeTurns = (pow.stunTurns || 2) + (state.eleFrostExtend ? 1 : 0); state.eleFreeze = freezeTurns; state.monsterSkipTurns = freezeTurns; if (state.eleCatalyst) { state.eleFreeze = 0; state.monsterSkipTurns = 0; state.pendingBonusDmg = (state.pendingBonusDmg||0) + Math.floor(pdmg * 0.50); } desc += `🌨️ Gelé ${state.eleCatalyst ? 0 : freezeTurns} tours${state.eleCatalyst ? ' [Catalyseur: +50% dmg]' : ''} ! `; }
   if (skillId === "ele_5") desc += `⚡ Surcharge x3 ! `;
   if (skillId === "ele_6") { desc += `🌪️ Fusion Élémentaire ! `; state.eleBurnTurns = 0; state.eleFreeze = 0; }
   if (skillId === "ele_7") desc += `🌌 Rift x5 éléments ! `;
   if (skillId === "ele_ult") desc += `💥 SINGULARITÉ TOTALE ! `;
 
   // ── BARDE ─────────────────────────────────────────────────────────────────────
-  if (skillId === "brd_1") { state.brdAtkBuff = pow.atkBuff || 30; state.brdAtkBuffTurns = pow.turns || 3; desc += `🎵 ATK +${pow.atkBuff || 30}% ! `; }
+  if (skillId === "brd_1") { state.brdAtkBuff = pow.atkBuff || 30; state.brdAtkBuffTurns = pow.turns || 3; state.brdAtkBuffMaxTurns = state.brdAtkBuffTurns; state.brdHarmonyUsed = false; desc += `🎵 ATK +${pow.atkBuff || 30}% ! `; }
   if (skillId === "brd_2") { state.brdMissTurns = pow.turns || 2; desc += `🎶 Monstre rate 50% ! `; }
   if (skillId === "brd_3") { const h = Math.floor(state.maxHp * (pow.healPct || 25) / 100); state.pHp = Math.min(state.pHp + h, state.maxHp); desc += `💚 +${h} HP ! `; }
-  if (skillId === "brd_4") { state.brdAtkBuff = (state.brdAtkBuff || 0) + (pow.atkBuff || 50); state.brdAtkBuffTurns = pow.turns || 2; desc += `🎺 ATK +${pow.atkBuff || 50}% ! `; }
+  if (skillId === "brd_4") { state.brdAtkBuff = (state.brdAtkBuff || 0) + (pow.atkBuff || 50); state.brdAtkBuffTurns = pow.turns || 2; state.brdAtkBuffMaxTurns = state.brdAtkBuffTurns; state.brdHarmonyUsed = false; desc += `🎺 ATK +${pow.atkBuff || 50}% ! `; }
   if (skillId === "brd_5") { state.brdSelfDmgTurns = 2; desc += `😵 Discorde — monstre se blesse ! `; }
-  if (skillId === "brd_6") { state.monsterSkipTurns = pow.stunTurns || 2; state.mAtk = Math.floor(state.mAtk * (1 - (pow.atkReduce || 40) / 100)); desc += `🧜 Chant des Sirènes ! `; }
+  if (skillId === "brd_6") { state.monsterSkipTurns = pow.stunTurns || 2; const atkReducePct = (pow.atkReduce || 40) + (state.brdDissonanceBoost ? 10 : 0); state.mAtk = Math.floor(state.mAtk * (1 - atkReducePct / 100)); const tgtMobBrd6 = state.monsters?.[state.targetIndex]; if (tgtMobBrd6) tgtMobBrd6.atk = state.mAtk; desc += `🧜 Chant des Sirènes ! ATK -${atkReducePct}% ! `; }
   if (skillId === "brd_7") desc += `🎻 Requiem ! `;
   if (skillId === "brd_ult") { const h = Math.floor(state.maxHp * 0.4); state.pHp = Math.min(state.pHp + h, state.maxHp); state.immuneTurns = 2; state.brdAtkBuff = (state.brdAtkBuff || 0) * 3; desc += `🎼 SYMPHONIE FINALE ! +${h} HP ! `; }
 
   // ── ASSASSIN ──────────────────────────────────────────────────────────────────
   if (skillId === "ass_1") desc += `🗡️ Lame de l'Ombre ! `;
-  if (skillId === "ass_2") { state.assEvadePending = true; desc += `👤 Disparition — prochaine esquive ! `; }
+  if (skillId === "ass_2") { state.assEvadePending = true; state.assEvadeCharges = state.assLingeringShadow ? 2 : 1; desc += `👤 Disparition — ${state.assLingeringShadow ? '2 esquives' : 'prochaine esquive'} ! `; }
   if (skillId === "ass_3") { state.poisonTurns = pow.turns || 4; state.poisonDmg = pow.poisonDmg || 30; desc += `☠️ Poison mortel ! `; }
   if (skillId === "ass_4") { if (pdmg >= state.mHp) desc += `💀 INSTAKILL ! `; else desc += `💀 Frappe Fatale x3 ! `; }
   if (skillId === "ass_5") desc += `⚔️ Danse x4 crits ! `;
@@ -1147,14 +1243,14 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === "ass_ult") { if (pdmg >= state.mHp) desc += `💥 MORT SUBITE INSTAKILL ! `; else desc += `💥 MORT SUBITE x6 ! `; state.assEvadePending = false; }
 
   // ── RÔDEUR ────────────────────────────────────────────────────────────────────
-  if (skillId === "rng_1") { state.wolfActive = true; state.wolfAtk = pow.wolfAtk || 0.25; desc += `🐺 Loup invoqué ! `; }
+  if (skillId === "rng_1") { state.wolfActive = true; state.wolfAtk = (pow.wolfAtk || 0.25) * (state.rngWolfBond ? 1.30 : 1); desc += `🐺 Loup invoqué${state.rngWolfBond ? ' [Lien +30%]' : ''} ! `; }
   if (skillId === "rng_2") { state.monsterSkipTurns = 1; desc += `🪤 Piège ! Monstre skip + ATK +30% ! `; }
   if (skillId === "rng_3") { const h = Math.floor(state.maxHp * 0.1); state.pHp = Math.min(state.pHp + h, state.maxHp); desc += `🤝 Lien Sauvage ! +${h} HP ! `; }
-  if (skillId === "rng_4") { state.wolfExtraTurns = pow.turns || 3; state.wolfExtraCount = pow.extraWolves || 2; desc += `🐾 Meute ! +${pow.extraWolves || 2} loups ! `; }
+  if (skillId === "rng_4") { state.wolfExtraTurns = pow.turns || 3; state.wolfExtraCount = (pow.extraWolves || 2) + (state.rngLargerPack ? 1 : 0); desc += `🐾 Meute ! +${state.wolfExtraCount} loups ! `; }
   if (skillId === "rng_5") { state.wolfCritThisTurn = true; desc += `🎯 Instinct — loup x2 dégâts ce tour ! `; }
   if (skillId === "rng_6") { state.mDef = Math.floor(state.mDef * 0.5); state.wolfTripleThisTurn = true; desc += `🔍 Traque ! DEF -50% + Loup x3 ! `; }
   if (skillId === "rng_7") { state.wolfFuryTurns = pow.turns || 2; state.wolfFuryMult = 3; desc += `🦁 Fureur Animale x3 (${pow.turns || 2} tours) ! `; }
-  if (skillId === "rng_ult") { state.wolfAtk = (pow.wolfAtk || 0.25) * 5; desc += `👑 ALPHA ! Loup x5 ! `; }
+  if (skillId === "rng_ult") { state.wolfAtk = (pow.wolfAtk || 0.25) * 5 * (state.rngWolfBond ? 1.30 : 1); desc += `👑 ALPHA ! Loup x5${state.rngWolfBond ? ' [Lien]' : ''} ! `; }
 
   // ── CHASSEUR DE PRIMES ────────────────────────────────────────────────────────
   if (skillId === "bnt_1") { state.bntGoldBonus = pow.goldBonus || 1.5; state.bntXpBonus = pow.xpBonus || 1.5; desc += `🎯 Cible marquée ! Gold/XP x${pow.goldBonus || 1.5} ! `; }
@@ -1255,6 +1351,18 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
       state.forTurrets.push({ role: 'colossus', atk: golemAtk, hp: golemHp, maxHp: golemHp });
       desc += `🏰 Golem Colossal déployé (ATK:${golemAtk} HP:${golemHp}) ! `;
     } else desc += `🏰 Emplacements pleins — Golem Colossal annulé ! `;
+  }
+
+  // ── CHOIX ACTIFS BARDE ─────────────────────────────────────────────────────
+  if (skillId === 'brd_choice_24b') {
+    state.monsterSkipTurns = Math.max(state.monsterSkipTurns, 1) + 1;
+    desc += `🌌 Voix du Destin — monstre forcé à passer ${state.monsterSkipTurns} tour(s) ! `;
+  }
+
+  // ── CHOIX ACTIFS RÔDEUR ────────────────────────────────────────────────────
+  if (skillId === 'rng_choice_21a') {
+    state.wolfAtk = (state.wolfAtk || 0.25) * 5;
+    desc += `👑 Alpha Précoce ! Loup ATK ×5 ! `;
   }
 
   return desc;
@@ -1402,6 +1510,59 @@ export async function execute(interaction) {
     bntTurnStart: 0,
     resistanceStacks: 0,   // guerrier/paladin/berserker/dk : +3% DEF par stack
     maxResistanceStacks: 5,
+    // Choix passifs paladin
+    palAutoHealUsed: false,
+    palBastionUsed: false,
+    palResurrectCount: 1,
+    // Choix passifs berserker
+    brsFrenzyStacks: 0,
+    brsThickSkin: false,
+    // Choix passifs DK
+    dkPoisonKillFlag: false,
+    dkPoisonKillHeal: false,
+    dkRebirthUsed: false,
+    // Choix passifs bard
+    brdMelodyUsed: false,
+    brdHarmonyUsed: false,
+    brdAtkBuffMaxTurns: 0,
+    brdCrescendo: false,
+    brdCeremonyMaster: false,
+    brdStagePresence: false,
+    brdCursedSymphony: false,
+    brdRequiemBoost: false,
+    // Choix passifs assassin
+    assEvadeCharges: 1,
+    assNextCritForced: false,
+    assLingeringShadow: false,
+    assTotalEvasion: false,
+    assPreciseStrike: false,
+    assShadowAvatar: false,
+    assNextCritForcedColdBlood: false,
+    assDoubleStrike: false,
+    assExecutioner: false,
+    assPoisonedBlades: false,
+    assSharpReflexes: false,
+    assMasterAssassin: false,
+    assColdBlood: false,
+    // Choix passifs ranger
+    rngFamilierUsed: false,
+    rngWolfBond: false,
+    rngWolfIntercept: false,
+    rngWildRegen: false,
+    rngSymbiosis: false,
+    rngPredator: false,
+    rngCoordHunt: false,
+    // Choix passifs bounty
+    bntLootMult: 1,
+    bntLegendaryBounty: false,
+    bntAutoEliteContract: false,
+    bntExpertiseDouble: false,
+    bntSurvivalInstinct: false,
+    bntBossHunter: false,
+    // Système ult étendu
+    ultUsesRemaining: 1,
+    // Générique
+    pendingBonusDmg: 0,
   };
 
   const collector = mainMsg.createMessageComponentCollector({
@@ -1730,6 +1891,59 @@ async function startCombat(state, msg, player, mode) {
       maxResistanceStacks: 5,
       processing: false,
       combatOver: false,
+      // Choix passifs paladin
+      palAutoHealUsed: false,
+      palBastionUsed: false,
+      palResurrectCount: 1,
+      // Choix passifs berserker
+      brsFrenzyStacks: 0,
+      brsThickSkin: false,
+      // Choix passifs DK
+      dkPoisonKillFlag: false,
+      dkPoisonKillHeal: false,
+      dkRebirthUsed: false,
+      // Choix passifs bard
+      brdMelodyUsed: false,
+      brdHarmonyUsed: false,
+      brdAtkBuffMaxTurns: 0,
+      brdCrescendo: false,
+      brdCeremonyMaster: false,
+      brdStagePresence: false,
+      brdCursedSymphony: false,
+      brdRequiemBoost: false,
+      // Choix passifs assassin
+      assEvadeCharges: 1,
+      assNextCritForced: false,
+      assLingeringShadow: false,
+      assTotalEvasion: false,
+      assPreciseStrike: false,
+      assShadowAvatar: false,
+      assNextCritForcedColdBlood: false,
+      assDoubleStrike: false,
+      assExecutioner: false,
+      assPoisonedBlades: false,
+      assSharpReflexes: false,
+      assMasterAssassin: false,
+      assColdBlood: false,
+      // Choix passifs ranger
+      rngFamilierUsed: false,
+      rngWolfBond: false,
+      rngWolfIntercept: false,
+      rngWildRegen: false,
+      rngSymbiosis: false,
+      rngPredator: false,
+      rngCoordHunt: false,
+      // Choix passifs bounty
+      bntLootMult: 1,
+      bntLegendaryBounty: false,
+      bntAutoEliteContract: false,
+      bntExpertiseDouble: false,
+      bntSurvivalInstinct: false,
+      bntBossHunter: false,
+      // Système ult étendu
+      ultUsesRemaining: 1,
+      // Générique
+      pendingBonusDmg: 0,
     });
     applyPassiveSkillChoices(player, state);
     if (generatedMobs.length > 1) {
@@ -1969,6 +2183,7 @@ async function runAutoFight(
         ignoreDef,
         mHp,
         monsterMaxHp,
+        null,
       );
       // nec_4 : légion frappe en simultané
       if (sk.id === "nec_4" && necSkeletons > 0) pdmg = Math.floor(atk * necSkelAtk) * necSkeletons;
@@ -2327,7 +2542,8 @@ function buildCombatEmbed(state, spriteFilename = null) {
 function effectiveSkillCooldowns(state) {
   const { availSkills, skillCooldowns, ultUsed, necUltUsed } = state;
   const cds = { ...skillCooldowns };
-  if (ultUsed || necUltUsed) {
+  const ultExhausted = ultUsed || necUltUsed || (state.ultUsesRemaining !== undefined && state.ultUsesRemaining <= 0);
+  if (ultExhausted) {
     for (const s of availSkills) if (s.id.endsWith("_ult")) cds[s.id] = Infinity;
   }
   return cds;
@@ -2466,20 +2682,29 @@ async function handleCombatTurn(btn, state, msg, player) {
     enrageBonus > 0 && pHp / maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
   // Berserker rage ATK bonus
   const brsRageMult = state.brsRageTurns > 0 ? 1 + (state.brsRageAtkBonus || 0) / 100 : 1;
+  // Berserker rage_stack (frénésie par coup reçu)
+  const brsRageStackMult = state.brsRageStack ? 1 + (state.brsFrenzyStacks || 0) * 0.05 : 1;
+  // Berserker thick_skin : ATK ×0.90
+  const brsThickSkinAtkMult = state.brsThickSkin ? 0.90 : 1;
+  // Berserker rage_avatar : ATK ×2 si pHp < 15%
+  const brsRageAvatarMult = (state.brsRageAvatar && pHp / maxHp < 0.15) ? 2 : 1;
   // DK pacte obscur ATK bonus
   const dkAtkMult = state.dkAtkTurns > 0 ? (state.dkAtkMult || 1) : 1;
   // Barde ATK buff
   const brdAtkMult = state.brdAtkBuffTurns > 0 ? 1 + (state.brdAtkBuff || 0) / 100 : 1;
-  // Trait atk_reduce (araignée géante) : ATK -15% pendant 3 tours
-  const atkReduceMult = state.atkReduceTurns > 0 ? (1 - (state.atkReducePct || 15) / 100) : 1;
-  if (state.atkReduceTurns > 0) state.atkReduceTurns--;
-  const atk = Math.floor(baseAtk * enrageMult * brsRageMult * dkAtkMult * brdAtkMult * atkReduceMult);
+  // Trait atk_reduce (araignée géante) : ATK -15% pendant 3 tours (annulé par unbreakable/elemental_immunity)
+  const atkReduceBlocked = state.brsUnbreakable || state.eleImmunity;
+  const atkReduceMult = (state.atkReduceTurns > 0 && !atkReduceBlocked) ? (1 - (state.atkReducePct || 15) / 100) : 1;
+  if (state.atkReduceTurns > 0) { if (!atkReduceBlocked) state.atkReduceTurns--; else state.atkReduceTurns = 0; }
+  const atk = Math.floor(baseAtk * enrageMult * brsRageMult * brsRageStackMult * brsThickSkinAtkMult * brsRageAvatarMult * dkAtkMult * brdAtkMult * atkReduceMult);
 
   // Ignorance DEF composite (équip + brs_7 + ignoreDefTurns)
   const effIgnoreDef =
     getStatBonus(weapon, armor, "ignore_def", accessory) +
     (ignoreDefTurns > 0 ? 100 : 0) +
-    (state.brsIgnoreDefTurns > 0 ? 100 : 0);
+    (state.brsIgnoreDefTurns > 0 ? 100 : 0) +
+    (state.dkScythe ? 25 : 0) +
+    ((state.brsRageAvatar && pHp / maxHp < 0.15) ? 100 : 0);
   const lifesteal = getStatBonus(weapon, armor, "lifesteal", accessory);
   const thorns = getStatBonus(weapon, armor, "thorns", accessory);
   const effectResist = variant.effectResist || 0;
@@ -2588,7 +2813,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     const furyMult = state.wolfFuryTurns > 0 ? (state.wolfFuryMult || 3) : 1;
     const critMult = state.wolfCritThisTurn ? 2 : 1;
     const tripleCount = state.wolfTripleThisTurn ? 3 : 1;
-    const wolfDmg = Math.floor(atk * (state.wolfAtk || 0.25) * furyMult * critMult) * totalWolves * tripleCount;
+    const predatorMult = state.rngPredator ? 1.30 : 1;
+    const wolfDmg = Math.floor(atk * (state.wolfAtk || 0.25) * furyMult * critMult * predatorMult) * totalWolves * tripleCount;
     mHp -= wolfDmg;
     if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = Math.max(0, mHp);
     if (state.wolfExtraTurns > 0) state.wolfExtraTurns--;
@@ -2639,11 +2865,11 @@ async function handleCombatTurn(btn, state, msg, player) {
   }
   // ── Barde discorde — monstre se blesse ───────────────────────────────────
   if (state.brdSelfDmgTurns > 0) {
-    const selfDmg = Math.floor(mAtk * 0.15);
+    const selfDmg = Math.floor(mAtk * (state.brdCursedSymphony ? 0.35 : 0.15));
     mHp -= selfDmg;
     if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = Math.max(0, mHp);
     state.brdSelfDmgTurns--;
-    combatLog.push(`Tour ${state.turn} 😵 Discorde — Monstre -**${selfDmg}** HP`);
+    combatLog.push(`Tour ${state.turn} 😵 Discorde${state.brdCursedSymphony ? ' [Symphonie Maudite]' : ''} — Monstre -**${selfDmg}** HP`);
   }
   // ── DK armure de ténèbres — check en attente d'application côté monstre ──
   // (appliqué lors de l'attaque monstre plus bas)
@@ -2696,29 +2922,57 @@ async function handleCombatTurn(btn, state, msg, player) {
       components: buildCombatRow(state),
     });
   } else if (btn.customId === `atk_basic_${userId}`) {
-    const isCrit =
-      Math.random() <
+    // cold_blood : force un crit
+    const coldBloodCrit = state.assColdBlood && state.assNextCritForcedColdBlood;
+    if (coldBloodCrit) state.assNextCritForcedColdBlood = false;
+    const critBonusExtra = (state.bntMercEye ? 10 : 0) + (state.assMasterAssassin ? 25 : 0);
+    const isCrit = coldBloodCrit || Math.random() <
       critChance(
         player.class,
-        getStatBonus(weapon, armor, "crit_bonus", accessory),
+        getStatBonus(weapon, armor, "crit_bonus", accessory) + critBonusExtra,
       );
+    const basicIgnoreDef = effIgnoreDef + (state.palBasicReplace ? 10 : 0) + (isCrit && state.assPreciseStrike ? 20 : 0);
     pdmg = calcDamage(atk, mDef, {
-      ignoreDef: effIgnoreDef,
+      ignoreDef: basicIgnoreDef,
       isCrit,
       critMult: 1.8,
     });
-    turnDesc = isCrit ? "💥 CRITIQUE — " : "";
+    // Paladin basic_attack_replace : ×1.3
+    if (state.palBasicReplace) pdmg = Math.floor(pdmg * 1.30);
+    // Assassin double_strike : 20% chance ×2
+    if (state.assDoubleStrike && Math.random() < 0.20) { pdmg *= 2; turnDesc = '⚔️ Double Frappe — '; }
+    // Berserker decapitate : instakill sur crit < 20% HP
+    if (state.brsDecapitate && isCrit && mHp / monsterMaxHp < 0.20 && Math.random() < 0.20) { pdmg = mHp; turnDesc = '🗡️ DÉCAPITATION — '; }
+    // Assassin poisoned_blades : applique poison
+    if (state.assPoisonedBlades && pdmg > 0) {
+      state.poisonTurns = Math.max(state.poisonTurns || 0, 2);
+      state.poisonDmg = Math.max(state.poisonDmg || 0, Math.floor(monsterMaxHp * 0.05));
+    }
+    state.lastPdmg = pdmg;
+    turnDesc += isCrit ? "💥 CRITIQUE — " : "";
   } else if (btn.customId.startsWith("atk_sk_")) {
     const skId = parseSkillIdFromCustomId(btn.customId, 'atk', userId);
     const sk = availSkills.find((s) => s.id === skId);
+    const ultExhaustedCheck = state.ultUsed || (state.ultUsesRemaining !== undefined && state.ultUsesRemaining <= 0);
     if (
       !sk ||
       skillCooldowns[skId] > 0 ||
-      (skId.endsWith("_ult") && state.ultUsed)
+      (skId.endsWith("_ult") && ultExhaustedCheck)
     ) { state.processing = false; return; }
     const pow = skillPower(skId, player.level);
     skillCooldowns[skId] = sk.cooldownTurns;
-    if (skId.endsWith("_ult")) state.ultUsed = true;
+    if (skId.endsWith("_ult")) {
+      state.ultUsed = true;
+      state.ultUsesRemaining = Math.max(0, (state.ultUsesRemaining || 1) - 1);
+    }
+    // Maître des Cérémonies (brd) : cooldown -1 pour les skills bardiques
+    if (state.brdCeremonyMaster && skId.startsWith('brd_') && !skId.endsWith('_ult')) {
+      skillCooldowns[skId] = Math.max(1, sk.cooldownTurns - 1);
+    }
+    // Avatar Élémentaire : 30% chance de ne pas consommer le cooldown du skill élémentaire
+    if (state.eleAvatarChoice && skId.startsWith('ele_') && Math.random() < 0.30) {
+      skillCooldowns[skId] = 0;
+    }
     turnDesc = `${sk.emoji} **${sk.name}** — `;
     pdmg = computeSkillDamage(
       skId,
@@ -2728,6 +2982,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       effIgnoreDef,
       mHp,
       monsterMaxHp,
+      state,
     );
     // Skills utilitaires/AoE traités dans applySkillSideEffects — pdmg=0
     const ZERO_DMG_SKILLS = new Set([
@@ -2736,6 +2991,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       'nec_choice_18a','nec_choice_21a',
       'for_1','for_2','for_3','for_4','for_5','for_ult',
       'for_choice_21a','for_choice_24a',
+      'brd_choice_24b','rng_choice_21a',
     ]);
     if (ZERO_DMG_SKILLS.has(skId)) { pdmg = 0; }
     // rng_5 : instinct de chasse — loup frappe en critique ce tour
@@ -2779,12 +3035,40 @@ async function handleCombatTurn(btn, state, msg, player) {
     immuneTurns = state.immuneTurns;
     monsterSkipTurns = state.monsterSkipTurns;
     state.skillCooldowns = skillCooldowns;
+    // pendingBonusDmg (ex: eleCatalyst 50% pdmg bonus)
+    if (state.pendingBonusDmg) { pdmg += Math.floor(state.pendingBonusDmg || 0); state.pendingBonusDmg = 0; }
+    state.lastPdmg = pdmg;
   }
 
   // Berserker lifesteal
   if (state.brsLifestealTurns > 0 && pdmg > 0) {
     pHp = Math.min(pHp + Math.floor(pdmg * (state.brsLifestealPct || 40) / 100), maxHp);
     state.brsLifestealTurns--;
+  }
+  // DK vamp_blade : drain 10% des dégâts (×1.40 si dark_lord)
+  if (state.dkVampBlade && pdmg > 0) {
+    const vampAmt = Math.floor(pdmg * 0.10 * (state.dkDarkLord ? 1.40 : 1));
+    pHp = Math.min(pHp + vampAmt, maxHp);
+  }
+  // DK death_grip : réduit ATK mob de 5%
+  if (state.dkDeathGrip && pdmg > 0) {
+    const tgtGrip = state.monsters?.[state.targetIndex];
+    if (tgtGrip && tgtGrip.alive) { tgtGrip.atk = Math.max(1, Math.floor(tgtGrip.atk * 0.95)); mAtk = tgtGrip.atk; state.mAtk = mAtk; }
+    else mAtk = Math.max(1, Math.floor(mAtk * 0.95));
+  }
+  // Paladin auto_heal_30 : soin automatique sous 30% HP
+  if (state.palAutoHeal30 && !state.palAutoHealUsed && pHp / maxHp <= 0.30) {
+    const healAmt = Math.floor(maxHp * 0.30 * (state.palHealBoost ? 1.30 : 1));
+    pHp = Math.min(pHp + healAmt, maxHp);
+    state.palAutoHealUsed = true;
+    combatLog.push(`Tour ${state.turn} 💊 Auto-Soin — +${healAmt} HP`);
+  }
+  // Barde soothing_melody : soin automatique sous 40% HP
+  if (state.brdSoothingMelody && !state.brdMelodyUsed && pHp / maxHp <= 0.40) {
+    const melodyAmt = Math.floor(maxHp * 0.30 * (state.palHealBoost ? 1.30 : 1));
+    pHp = Math.min(pHp + melodyAmt, maxHp);
+    state.brdMelodyUsed = true;
+    combatLog.push(`Tour ${state.turn} 💚 Mélodie Apaisante — +${melodyAmt} HP`);
   }
   // Élémentaliste brûlure spécifique
   if (state.eleBurnTurns > 0) {
@@ -2813,6 +3097,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     mHp = Math.max(0, mHp);
     if (state.monsters?.[state.targetIndex]?.alive) state.monsters[state.targetIndex].hp = mHp;
     state.poisonTurns--;
+    // DK poison_kill_heal : flag si le poison tue
+    if (state.dkPoisonKillHeal && mHp <= 0) state.dkPoisonKillFlag = true;
   }
   if (burnTurns > 0) {
     mHp -= Math.floor(burnDmg * (1 - effectResist));
@@ -2834,6 +3120,28 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (statusTgt.curseTurns <= 0) { statusTgt.cursed = false; statusTgt.curseDmgMult = 1; }
     }
   }
+  // ── Multiplicateurs pdmg passifs ─────────────────────────────────────────
+  // Paladin execute_scaling : bonus si mHp < 40%
+  if (state.palExecuteScaling && mHp / monsterMaxHp < 0.40 && pdmg > 0) {
+    const execBonus = Math.floor(pdmg * (1 - mHp / monsterMaxHp) * 0.5);
+    pdmg += execBonus;
+  }
+  // Paladin faith_avatar : skill dmg ×1.25
+  if (state.palFaithAvatar && btn.customId.startsWith('atk_sk_') && pdmg > 0) pdmg = Math.floor(pdmg * 1.25);
+  // Berserker desperate_combat : ×2 sous 25% HP
+  if (state.brsDesperateCombat && pHp / maxHp < 0.25 && pdmg > 0) pdmg = Math.floor(pdmg * 2);
+  // Assassin executioner : ×2 si mob < 30% HP
+  if (state.assExecutioner && mHp / monsterMaxHp < 0.30 && pdmg > 0) pdmg = Math.floor(pdmg * 2);
+  // Ranger coordinated_hunt : ×1.15 si loup actif
+  if (state.rngCoordHunt && state.wolfActive && pdmg > 0) pdmg = Math.floor(pdmg * 1.15);
+  // Bounty boss_hunter : ×1.30 contre monstres nommés
+  if (state.bntBossHunter && isNamedMonster && pdmg > 0) pdmg = Math.floor(pdmg * 1.30);
+  // Bounty expertise_double : bnt_7 kill count bonus
+  if (state.bntKillCount > 0 && pdmg > 0) {
+    const expPct = state.bntExpertiseDouble ? 0.20 : 0.10;
+    const expCap = state.bntExpertiseDouble ? 2.0 : 1.0;
+    pdmg = Math.floor(pdmg * (1 + Math.min(state.bntKillCount * expPct, expCap)));
+  }
   const pdmgEff = Math.floor(pdmg * (1 - effectResist) * ((statusTgt?.cursed && statusTgt?.curseDmgMult) ? statusTgt.curseDmgMult : 1));
   // Trait counter : le monstre riposte si les dégâts > 30
   if ((base.trait === 'counter' || extraTraits?.includes('counter')) && pdmgEff > 30 && mHp > 0) {
@@ -2846,12 +3154,26 @@ async function handleCombatTurn(btn, state, msg, player) {
   // ── AoE skills : applique pdmg aux autres mobs vivants ────────────────────
   const AOE_SKILLS = ['w4', 'a3', 'a6', 'ele_2', 'ele_7', 'a_ult', 'm6'];
   const skIdUsed = btn.customId.startsWith('atk_sk_') ? parseSkillIdFromCustomId(btn.customId, 'atk', userId) : null;
+  // Élémentaliste storm_mastered : garantit que les AoE touchent tous les mobs (no random skip)
+  const eleAoeHitAll = state.eleStormMastered;
   if (state.monsters && skIdUsed && AOE_SKILLS.includes(skIdUsed) && pdmgEff > 0) {
     for (const mob of state.monsters) {
       if (mob.alive && mob.id !== (state.targetIndex ?? 0)) {
+        if (!eleAoeHitAll && (skIdUsed === 'ele_2' || skIdUsed === 'ele_7') && Math.random() < 0.20) continue;
         mob.hp = Math.max(0, mob.hp - pdmgEff);
         if (mob.hp <= 0) { mob.alive = false; combatLog.push(`💥 AoE → **${mob.name}** — vaincu !`); }
         else combatLog.push(`💥 AoE → **${mob.name}** — **${pdmgEff}** dmg`);
+      }
+    }
+  }
+  // Berserker whirlwind : attaque basique splash à 60%
+  if (state.brsWhirlwind && btn.customId === `atk_basic_${userId}` && pdmgEff > 0 && state.monsters) {
+    const whirlDmg = Math.floor(pdmgEff * 0.60);
+    for (const mob of state.monsters) {
+      if (mob.alive && mob.id !== (state.targetIndex ?? 0)) {
+        mob.hp = Math.max(0, mob.hp - whirlDmg);
+        if (mob.hp <= 0) { mob.alive = false; combatLog.push(`🌪️ Tourbillon → **${mob.name}** — vaincu !`); }
+        else combatLog.push(`🌪️ Tourbillon → **${mob.name}** — **${whirlDmg}** dmg`);
       }
     }
   }
@@ -2871,7 +3193,8 @@ async function handleCombatTurn(btn, state, msg, player) {
 
   // ── PNJ allié attaque ─────────────────────────────────────────────────────
   if (state.npcAlly && mHp > 0) {
-    const npcDmg = Math.floor(state.npcAlly.atk * (0.7 + Math.random() * 0.6));
+    const npcBrdMult = (state.brdWarChant && state.brdAtkBuffTurns > 0) ? (1 + (state.brdAtkBuff || 0) / 100) : 1;
+    const npcDmg = Math.floor(state.npcAlly.atk * (0.7 + Math.random() * 0.6) * npcBrdMult);
     mHp = Math.max(0, mHp - npcDmg);
     if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = mHp;
     const attackLine = state.npcAlly.dialogue_attack[
@@ -2882,6 +3205,34 @@ async function handleCombatTurn(btn, state, msg, player) {
 
   // ── Check victoire multi-mob ───────────────────────────────────────────────
   if (mHp <= 0) {
+    // DK poison_kill_heal : soin 30% si poison a tué
+    if (state.dkPoisonKillFlag) {
+      const pkHeal = Math.floor(maxHp * 0.30 * (state.dkDarkLord ? 1.40 : 1));
+      pHp = Math.min(pHp + pkHeal, maxHp);
+      state.dkPoisonKillFlag = false;
+      combatLog.push(`Tour ${state.turn} ☠️ Drain par le Poison — +${pkHeal} HP !`);
+    }
+    // DK soul_harvest : immunité 1 tour au kill
+    if (state.dkSoulHarvest) { state.immuneTurns = Math.max(state.immuneTurns || 0, 1); immuneTurns = state.immuneTurns; }
+    // Bounty bnt_7 expertise : incrémenter kill count
+    state.bntKillCount = (state.bntKillCount || 0) + 1;
+    // Élémentaliste chain_explosion : si cible brûlée/gelée, deal 50% ATK à un autre mob vivant
+    if (state.eleChainExplosion && (state.eleBurnTurns > 0 || state.eleFreeze > 0) && state.monsters) {
+      const otherMobs = state.monsters.filter(m => m.alive && m.id !== (state.targetIndex ?? 0));
+      if (otherMobs.length > 0) {
+        const chainTgt = otherMobs[Math.floor(Math.random() * otherMobs.length)];
+        const chainDmg = Math.floor(baseAtk * 0.50);
+        chainTgt.hp = Math.max(0, chainTgt.hp - chainDmg);
+        combatLog.push(`Tour ${state.turn} 💥 Explosion en Chaîne → ${chainTgt.name} — **${chainDmg}** dmg !`);
+      }
+    }
+    // Bounty reinforced_contract : elite kill → +1 loot
+    if (state.bntAutoEliteContract) {
+      const deadMob = state.monsters?.[state.targetIndex];
+      if (deadMob?.variantRef?.isElite) state.bntExtraLoot = (state.bntExtraLoot || 0) + 1;
+    }
+    // Assassin cold_blood : prochain atk_basic sera un crit
+    if (state.assColdBlood) state.assNextCritForcedColdBlood = true;
     const deathResult = handleMobHpZero(mHp, state, combatLog, player.specialization === 'necro');
     if (deathResult.allDead) {
       state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
@@ -2891,7 +3242,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
       }
       const outcome = await processVictory(player, base, variant, zoneKey, userId, maxHp, isNamedMonster,
-        { goldMult: state.bntGoldBonus||1, xpMult: state.bntXpBonus||1, extraLoot: state.bntExtraLoot||0, regenBonus: getStatBonus(weapon, armor, 'regen', accessory), goldStolen: state.goldStolen||0 }, pHp);
+        { goldMult: (state.bntGoldBonus||1)*(state.bntLootMult||1), xpMult: state.bntXpBonus||1, extraLoot: state.bntExtraLoot||0, regenBonus: getStatBonus(weapon, armor, 'regen', accessory), goldStolen: state.goldStolen||0, goldBossTriple: state.bntLegendaryBounty && isNamedMonster }, pHp);
       state.processing = false;
       return showVictory(msg, state, outcome, player, base, pHp, maxHp, combatLog, zoneKey);
     } else if (deathResult.mAtk !== undefined) {
@@ -2900,13 +3251,14 @@ async function handleCombatTurn(btn, state, msg, player) {
     }
   }
 
-  // Paladin pal_6 : résurrection joueur
-  if (pHp <= 0 && !state.palResurrected) {
+  // Paladin pal_6 : résurrection joueur (supporte palResurrectCount)
+  if (pHp <= 0 && (state.palResurrectCount || 1) > (state.palResurrectUsed || 0)) {
     const palSk = state.availSkills?.find(s => s.id === "pal_6");
     if (palSk && palSk.unlockLevel <= player.level) {
-      pHp = Math.floor(maxHp * 0.40);
+      pHp = Math.floor(maxHp * 0.40 * (state.palHealBoost ? 1.30 : 1));
+      state.palResurrectUsed = (state.palResurrectUsed || 0) + 1;
       state.palResurrected = true;
-      combatLog.push(`Tour ${state.turn} — 🕊️ **Résurrection Divine !** +${pHp} HP`);
+      combatLog.push(`Tour ${state.turn} — 🕊️ **Résurrection Divine !** +${pHp} HP (${state.palResurrectUsed}/${state.palResurrectCount})`);
     }
   }
 
@@ -2966,23 +3318,74 @@ async function handleCombatTurn(btn, state, msg, player) {
         const counter = Math.floor(calcDamage(atk, mDef, { ignoreDef: effIgnoreDef }) * 1.5);
         mHp = Math.max(0, mHp - counter);
         if (state.monsters?.[state.targetIndex]?.alive) state.monsters[state.targetIndex].hp = mHp;
-        state.assEvadePending = false;
+        // lingering_shadow / total_evasion : gestion des charges
+        if (state.assTotalEvasion) {
+          // total_evasion : garde assEvadePending pour les mobs suivants, clear après boucle
+        } else {
+          state.assEvadeCharges = (state.assEvadeCharges || 1) - 1;
+          if ((state.assEvadeCharges || 0) <= 0) state.assEvadePending = false;
+        }
         const esquiveLabel = `${mob.isProxy ? base.emoji : mob.emoji} [💨 Esquive+Contre ${counter}] **0**`;
         if (!mob.isProxy) mAtkLabel += `${esquiveLabel} | `;
         else mAtkLabel = esquiveLabel;
-        // L'esquive annule tout : absorb NON consommé, dégâts NON reçus
+        continue;
+      }
+      // Assassin sharp_reflexes : 15% chance esquive passive
+      if (state.assSharpReflexes && Math.random() < 0.15) {
+        const esquivePassiveLabel = `${mob.isProxy ? base.emoji : mob.emoji} [👁️ Esquive Passive] **0**`;
+        if (!mob.isProxy) mAtkLabel += `${esquivePassiveLabel} | `;
+        else mAtkLabel = esquivePassiveLabel;
+        continue;
+      }
+      // Ranger wolf_intercept : 20% chance d'interception si loup actif
+      if (state.rngWolfIntercept && state.wolfActive && Math.random() < 0.20) {
+        const interceptLabel = `${mob.isProxy ? base.emoji : mob.emoji} [🐺 Loup Intercepte] **0**`;
+        if (!mob.isProxy) mAtkLabel += `${interceptLabel} | `;
+        else mAtkLabel = interceptLabel;
+        continue;
+      }
+      // Barde stage_presence : 25% chance mob rate
+      if (state.brdStagePresence && Math.random() < 0.25) {
+        const stageLabel = `${mob.isProxy ? base.emoji : mob.emoji} [🌟 Raté] **0**`;
+        if (!mob.isProxy) mAtkLabel += `${stageLabel} | `;
+        else mAtkLabel = stageLabel;
         continue;
       }
 
       // ── Réductions/absorb (seulement si pas esquivé) ────────────────────────
-      if (absorbUsed) { mobMdmg = Math.floor(mobMdmg * (1 - (state.absorbPct||60)/100)); state.absorbUsed = false; mobLabel += ' [Bouclier]'; }
+      if (absorbUsed) {
+        const absorbed = mobMdmg - Math.floor(mobMdmg * (1 - (state.absorbPct||60)/100));
+        mobMdmg = Math.floor(mobMdmg * (1 - (state.absorbPct||60)/100));
+        state.absorbUsed = false;
+        mobLabel += ' [Bouclier]';
+        // Paladin shield_reflect : renvoie 50% absorbé comme dégâts
+        if (state.palShieldReflect && absorbed > 0) {
+          const reflectDmg = Math.floor(absorbed * 0.50);
+          const tgtRefl = state.monsters?.[state.targetIndex];
+          if (tgtRefl && tgtRefl.alive) { tgtRefl.hp = Math.max(0, tgtRefl.hp - reflectDmg); mHp = tgtRefl.hp; }
+          else mHp = Math.max(0, mHp - reflectDmg);
+          mobLabel += ` [Reflet ${reflectDmg}]`;
+        }
+      }
       if (state.itemAbsorbPct > 0 && !state.itemAbsorbUsed) { mobMdmg = Math.floor(mobMdmg * (1 - state.itemAbsorbPct/100)); state.itemAbsorbUsed = true; mobLabel += ` [Absorb-${state.itemAbsorbPct}%]`; }
       if ((mob.isProxy ? (base.trait === 'gold_steal' || extraTraits?.includes('gold_steal')) : mob.trait === 'gold_steal') && mobMdmg > 0) { const stolen = Math.floor(Math.random()*5)+3; state.goldStolen=(state.goldStolen||0)+stolen; mobLabel+=` [Vole ${stolen}💰]`; }
       if (state.absorbTurns > 0 && mob === attackingMobs[0]) { mobMdmg = Math.floor(mobMdmg * 0.25); state.absorbTurns--; mobLabel += ' [Bouclier Pal]'; }
       if (state.dmgReduceTurns > 0 && mob === attackingMobs[0]) { mobMdmg = Math.floor(mobMdmg * (1-(state.dmgReducePct||40)/100)); state.dmgReduceTurns--; }
-      if (state.dkConvertTurns > 0 && mob === attackingMobs[0]) { const healed=Math.floor(mobMdmg*(state.dkConvertPct||50)/100); pHp=Math.min(pHp+healed,maxHp); state.dkConvertTurns--; mobLabel+=` [Drain +${healed}]`; }
+      if (state.dkConvertTurns > 0 && mob === attackingMobs[0]) { const healed=Math.floor(mobMdmg*(state.dkConvertPct||50)/100); pHp=Math.min(pHp+healed*(state.dkDarkLord?1.40:1),maxHp); state.dkConvertTurns--; mobLabel+=` [Drain +${healed}]`; }
       if (state.brdMissTurns > 0) { if (Math.random() < 0.5) { mobMdmg=0; mobLabel+=' [Raté]'; } state.brdMissTurns--; }
       if (immuneTurns > 0) { mobMdmg = 0; state.immuneTurns--; mobLabel += ' [Immunité]'; }
+      // Paladin sanctuary : -15% dégâts permanents
+      if (state.palSanctuary && mobMdmg > 0) mobMdmg = Math.floor(mobMdmg * 0.85);
+      // Berserker thick_skin : -20% dégâts reçus
+      if (state.brsThickSkin && mobMdmg > 0) mobMdmg = Math.floor(mobMdmg * 0.80);
+      // Élémentaliste mana_shield : -25% dégâts
+      if (state.eleManaShield && mobMdmg > 0) mobMdmg = Math.floor(mobMdmg * 0.75);
+      // Élémentaliste overheat : +5% dégâts reçus
+      if (state.eleOverheat && mobMdmg > 0) mobMdmg = Math.floor(mobMdmg * 1.05);
+      // Ranger symbiosis : -15% si loup actif
+      if (state.rngSymbiosis && state.wolfActive && mobMdmg > 0) mobMdmg = Math.floor(mobMdmg * 0.85);
+      // DK spectral_armor : 20% chance d'éviter
+      if (state.dkSpectralArmor && mobMdmg > 0 && Math.random() < 0.20) { mobLabel += ' [Armure Spectrale]'; mobMdmg = 0; }
 
       // Nécro tank (squelette / squelette guerrier) absorbe un coup
       const tankSkel = state.necUndeads?.find(u => (u.role === 'skeleton' || u.role === 'skeleton_warrior') && u.shieldReady);
@@ -3049,9 +3452,30 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (isWarriorClass && mobMdmg > 0 && immuneTurns <= 0) {
         if ((state.resistanceStacks||0) < (state.maxResistanceStacks||5)) state.resistanceStacks = (state.resistanceStacks||0)+1;
       }
+      // Berserker rage_stack : incrémente frénésie
+      if (state.brsRageStack && mobMdmg > 0) state.brsFrenzyStacks = (state.brsFrenzyStacks || 0) + 1;
+      // Paladin crit_counter : 25% chance de contre-attaque
+      if (state.palCritCounter && mobMdmg > 0) {
+        if (Math.random() < 0.25) {
+          const ccDmg = Math.floor(atk * 0.80);
+          const tgtCC = state.monsters?.[state.targetIndex];
+          if (tgtCC && tgtCC.alive) { tgtCC.hp = Math.max(0, tgtCC.hp - ccDmg); mHp = tgtCC.hp; }
+          else mHp = Math.max(0, mHp - ccDmg);
+          combatLog.push(`Tour ${state.turn} ⚡ Contre-Crit — **${ccDmg}** dmg !`);
+        }
+      }
+      // Bounty survival_instinct : 20% chance de survivre
+      if (state.bntSurvivalInstinct && pHp <= 0) {
+        if (Math.random() < 0.20) { pHp = 1; mobMdmg = 0; mobLabel += ' [Survie Instinct]'; }
+      }
       if (pHp <= 0) break;
     }
     mAtkLabel = mAtkLabel.replace(/\| $/, '');
+    // Total évasion : clear assEvadePending après la boucle complète
+    if (state.assTotalEvasion && state.assEvadePending) {
+      state.assEvadeCharges = (state.assEvadeCharges || 1) - 1;
+      if ((state.assEvadeCharges || 0) <= 0) state.assEvadePending = false;
+    }
     // Safety sweep : tout mob à 0 HP et alive=true (ass_2 counter, etc.) → mort propre
     if (state.monsters) {
       const isNecroSweep = player.specialization === 'necro';
@@ -3059,13 +3483,35 @@ async function handleCombatTurn(btn, state, msg, player) {
         if (mob.hp <= 0 && mob.alive) checkMobDeath(mob, state, combatLog, isNecroSweep);
       }
     }
+    // Ranger wild_regen : soin si loup attaque ce tour
+    if (state.wolfActive && state.rngWildRegen) pHp = Math.min(pHp + Math.floor(maxHp * 0.05), maxHp);
   }
 
   combatLog.push(`Tour ${state.turn} — ${turnDesc}Vous **${pdmg}** | ${mAtkLabel}`);
   for (const id of Object.keys(skillCooldowns)) if (skillCooldowns[id] > 0) skillCooldowns[id]--;
+  // Élémentaliste elemental_conduit : décrémenter un cooldown aléatoire
+  if (state.eleConduit) {
+    const cdKeys = Object.keys(skillCooldowns).filter(id => skillCooldowns[id] > 0);
+    if (cdKeys.length > 0) { const randId = cdKeys[Math.floor(Math.random()*cdKeys.length)]; skillCooldowns[randId]--; }
+  }
+  // Barde crescendo : croissance du buff ATK
+  if (state.brdCrescendo && state.brdAtkBuffTurns > 0) {
+    state.brdAtkBuff = Math.floor((state.brdAtkBuff || 0) * 1.10);
+  }
+  // Barde harmony : ré-extension du buff ATK si expire
+  if (state.brdHarmony && state.brdAtkBuffTurns === 1 && !state.brdHarmonyUsed) {
+    state.brdAtkBuffTurns = Math.floor((state.brdAtkBuffMaxTurns || 3) / 2) + 1;
+    state.brdHarmonyUsed = true;
+  }
   if (monsterSkillCd > 0) state.monsterSkillCd--;
   state.mHp = mHp; state.pHp = pHp; state.combatLog = combatLog; state.mAtk = mAtk; state.skillCooldowns = skillCooldowns;
 
+  // ── Survie passifs (bastion, dark_rebirth, familier indestructible) ──────────
+  if (pHp <= 0) {
+    if (state.palBastion && !state.palBastionUsed) { pHp = 1; state.palBastionUsed = true; combatLog.push(`Tour ${state.turn} 🏰 Bastion — mort évitée à 1 HP !`); }
+    else if (state.dkDarkRebirth && !state.dkRebirthUsed && Math.random() < 0.40) { pHp = Math.floor(maxHp * 0.20); state.dkRebirthUsed = true; combatLog.push(`Tour ${state.turn} 🌀 Renaissance Sombre — revient à ${pHp} HP !`); }
+    else if (state.rngIndestructible && state.wolfActive && !state.rngFamilierUsed) { pHp = 1; state.rngFamilierUsed = true; combatLog.push(`Tour ${state.turn} 🐺 Familier Indestructible — mort empêchée !`); }
+  }
   if (pHp <= 0) {
     state.phase = "replay"; state.pHp = 0;
     const respHp = Math.max(1, Math.floor(state.maxHp * 0.15));

@@ -21,6 +21,7 @@ import {
 import { activeCombatUsers, rollLootForVictory, rollDungeonBossLoot } from './attack.js';
 import { activePvpUsers } from '../utils/pvp.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
+import { incrementQuestProgress, announceQuestCompletions } from '../utils/quests.js';
 
 export const data = new SlashCommandBuilder()
   .setName('donjon')
@@ -223,6 +224,8 @@ async function completeDungeon(msg, state, player, config, zone) {
     );
 
   await msg.edit({ embeds: [embed], components: [] }).catch(() => {});
+  const questCompletions = await incrementQuestProgress(userId, 'complete_dungeon', 1).catch(() => []);
+  await announceQuestCompletions(msg.channel, questCompletions);
 }
 
 // ─── DONJON DE GROUPE ─────────────────────────────────────────────────────────
@@ -356,6 +359,12 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
       rewardText += '\n🏆 **Loot de boss (min. Épique)** distribué à chaque membre vivant !';
       rewardText += '\n⏰ Cooldown : 15 minutes avant de pouvoir y retourner.';
       await msg.edit({ content: rewardText, components: [] }).catch(() => {});
+      const allCompletions = [];
+      for (const m of members) {
+        const c = await incrementQuestProgress(m.user_id, 'complete_dungeon', 1).catch(() => []);
+        allCompletions.push(...c);
+      }
+      await announceQuestCompletions(msg.channel, allCompletions);
     } else {
       for (const m of members) {
         const { rows } = await pool.query('SELECT max_hp FROM players WHERE user_id = $1', [m.user_id]);

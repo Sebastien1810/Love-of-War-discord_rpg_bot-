@@ -3,8 +3,10 @@ import { readdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import dotenv from 'dotenv';
-import { initDatabase } from './utils/database.js';
+import cron from 'node-cron';
+import { initDatabase, pool } from './utils/database.js';
 import { farmCycle } from './utils/npc_adventurers.js';
+import { ensurePlayerQuests } from './utils/quests.js';
 
 dotenv.config();
 
@@ -36,6 +38,9 @@ client.on('interactionCreate', async (interaction) => {
 
   const command = client.commands.get(interaction.commandName);
   if (!command) return;
+
+  // Première action du joueur aujourd'hui/cette semaine → assigne ses quêtes si besoin.
+  ensurePlayerQuests(interaction.user.id).catch(err => console.error('[QUESTS] ensurePlayerQuests:', err.message));
 
   try {
     await command.execute(interaction);
@@ -109,3 +114,24 @@ setTimeout(() => scheduleNpcFight('aldric'), 0);
 setTimeout(() => scheduleNpcFight('seila'),  10 * 60 * 1000);
 setTimeout(() => scheduleNpcFight('morvyn'), 20 * 60 * 1000);
 console.log('[NPC] Planning dynamique initialisé — combat toutes les 20-30min par NPC');
+
+// ─── QUÊTES — crons de nettoyage ───────────────────────────────────────────────
+// Les nouvelles quêtes sont assignées paresseusement (ensurePlayerQuests) à la
+// prochaine action du joueur — ces crons ne font que purger les lignes expirées.
+cron.schedule('0 0 * * *', async () => {
+  try {
+    const { rowCount } = await pool.query("DELETE FROM player_quests WHERE quest_type='daily' AND expires_at <= NOW()");
+    console.log(`[QUESTS] Reset journalier — ${rowCount} quête(s) expirée(s) supprimée(s)`);
+  } catch (err) {
+    console.error('[QUESTS] Erreur reset journalier:', err.message);
+  }
+});
+
+cron.schedule('0 0 * * 1', async () => {
+  try {
+    const { rowCount } = await pool.query("DELETE FROM player_quests WHERE quest_type='weekly' AND expires_at <= NOW()");
+    console.log(`[QUESTS] Reset hebdomadaire — ${rowCount} quête(s) expirée(s) supprimée(s)`);
+  } catch (err) {
+    console.error('[QUESTS] Erreur reset hebdomadaire:', err.message);
+  }
+});

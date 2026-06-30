@@ -4,6 +4,7 @@ import {
   getPlayerSkills, hpBar, getStatBonus,
 } from './game.js';
 import { pool } from './database.js';
+import { incrementQuestProgress } from './quests.js';
 
 // ─── IN-MEMORY STATE ─────────────────────────────────────────────────────────
 export const activePvpUsers    = new Set();   // userId → currently in PVP
@@ -35,6 +36,7 @@ export async function getPvpStats(userId) {
 
 export async function applyPvpResult({ p1Id, p2Id, winnerId, isDraw, mise, forfeited = false }) {
   const loserId = winnerId === p1Id ? p2Id : p1Id;
+  let questCompletions = [];
   if (isDraw) {
     await pool.query(
       'UPDATE pvp_stats SET points=GREATEST(0,points+5), draws=draws+1, updated_at=NOW() WHERE user_id IN ($1,$2)',
@@ -54,11 +56,14 @@ export async function applyPvpResult({ p1Id, p2Id, winnerId, isDraw, mise, forfe
       await pool.query('UPDATE players SET gold=gold+$2 WHERE user_id=$1', [winnerId, mise]);
       await pool.query('UPDATE players SET gold=GREATEST(0,gold-$2) WHERE user_id=$1', [loserId, mise]);
     }
+    // Quête "win_pvp" — uniquement le vainqueur (pas en cas d'abandon forcé sans victoire réelle)
+    questCompletions = await incrementQuestProgress(winnerId, 'win_pvp', 1).catch(() => []);
   }
   await pool.query(
     'INSERT INTO pvp_history (challenger_id, defender_id, winner_id, mise, points_exchanged) VALUES ($1,$2,$3,$4,$5)',
     [p1Id, p2Id, isDraw ? null : winnerId, mise, isDraw ? 5 : 25],
   );
+  return { questCompletions };
 }
 
 // ─── FIGHTER STATE ────────────────────────────────────────────────────────────

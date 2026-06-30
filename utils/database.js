@@ -631,6 +631,57 @@ export async function initDatabase() {
       `);
     }
 
+    // ─── QUÊTES — tables + seed du pool ────────────────────────────────────────
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS quests (
+        id SERIAL PRIMARY KEY,
+        type VARCHAR(20),
+        name VARCHAR(100),
+        description TEXT,
+        objective_type VARCHAR(50),
+        objective_count INTEGER,
+        reward_gold INTEGER,
+        reward_xp INTEGER,
+        reward_fragments INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS player_quests (
+        id SERIAL PRIMARY KEY,
+        user_id VARCHAR(20),
+        quest_id INTEGER REFERENCES quests(id),
+        quest_type VARCHAR(20),
+        progress INTEGER DEFAULT 0,
+        progress_data JSONB DEFAULT '{}',
+        completed BOOLEAN DEFAULT false,
+        claimed BOOLEAN DEFAULT false,
+        assigned_at TIMESTAMP DEFAULT NOW(),
+        expires_at TIMESTAMP
+      );
+    `);
+    // progress_data : utilisé par les objectifs nécessitant plus qu'un compteur
+    // (ex: explore_zones doit mémoriser les zones distinctes déjà visitées).
+    await client.query(`
+      ALTER TABLE player_quests ADD COLUMN IF NOT EXISTS progress_data JSONB DEFAULT '{}';
+    `);
+
+    const { rows: questCount } = await client.query('SELECT COUNT(*) FROM quests');
+    if (parseInt(questCount[0].count) === 0) {
+      await client.query(`
+        INSERT INTO quests (type, name, description, objective_type, objective_count, reward_gold, reward_xp, reward_fragments) VALUES
+        ('daily', 'Chasseur du Jour', 'Tuer 10 monstres', 'kill_monsters', 10, 200, 500, 0),
+        ('daily', 'Duelliste', 'Gagner 2 combats PVP', 'win_pvp', 2, 300, 0, 1),
+        ('daily', 'Explorateur', 'Combattre dans 3 zones différentes', 'explore_zones', 3, 150, 300, 0),
+        ('daily', 'Crafteur', 'Réussir 1 craft', 'craft_success', 1, 250, 0, 2),
+        ('daily', 'Survivant', 'Terminer 5 combats sans mourir', 'win_no_death', 5, 400, 800, 0),
+        ('weekly', 'Légende de la Semaine', 'Tuer 100 monstres', 'kill_monsters', 100, 2000, 5000, 0),
+        ('weekly', 'Champion PVP', 'Gagner 10 combats PVP', 'win_pvp', 10, 3000, 0, 10),
+        ('weekly', 'Maître Crafteur', 'Réussir 10 crafts', 'craft_success', 10, 2500, 0, 15),
+        ('weekly', 'Conquérant', 'Compléter 3 donjons', 'complete_dungeon', 3, 4000, 0, 20),
+        ('weekly', 'Survivant Légendaire', 'Terminer 50 combats sans mourir', 'win_no_death', 50, 5000, 0, 25)
+        ON CONFLICT DO NOTHING;
+      `);
+    }
+
     // ─── MIGRATION STATS MONSTRES ×1.15 ATK / ×1.10 DEF / ×1.20 HP ─────────
     await client.query(`
       ALTER TABLE monsters ADD COLUMN IF NOT EXISTS rebalanced BOOLEAN DEFAULT false

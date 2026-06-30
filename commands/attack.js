@@ -50,6 +50,7 @@ import {
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
+import { incrementQuestProgress, resetNoDeathProgress, trackZoneExplored, announceQuestCompletions } from '../utils/quests.js';
 
 // ─── ANTI-DOUBLE-COMBAT ────────────────────────────────────────────────────────
 const pendingCombatUsers = new Set(); // sélection zone/mode/replay (peut être annulé)
@@ -175,20 +176,35 @@ function applyPassiveSkillChoices(player, state) {
 }
 
 // ─── CHOIX DE SORT APRÈS LEVEL-UP ────────────────────────────────────────────
+// Un combat (surtout en mode auto, ou avec un gros bonus XP) peut faire passer
+// le joueur par PLUSIEURS paliers de choix d'un coup (ex: 11 → 16 saute 12 ET 15).
+// On vérifie donc tous les paliers entre l'ancien et le nouveau niveau, pas
+// uniquement newLevel — sinon les choix intermédiaires sont silencieusement perdus.
 async function checkSkillChoiceUnlock(player, newLevel, channel) {
   const spec = player.specialization;
   if (!spec || !SPEC_SKILL_CHOICES[spec]) return;
-  const levelChoices = SPEC_SKILL_CHOICES[spec][newLevel];
+  const tiers = Object.keys(SPEC_SKILL_CHOICES[spec])
+    .map(Number)
+    .filter(t => t > player.level && t <= newLevel)
+    .sort((a, b) => a - b);
+  for (const tier of tiers) {
+    await presentSkillChoice(player, tier, channel);
+  }
+}
+
+async function presentSkillChoice(player, tier, channel) {
+  const spec = player.specialization;
+  const levelChoices = SPEC_SKILL_CHOICES[spec]?.[tier];
   if (!levelChoices) return;
   const skillChoices = player.skill_choices || {};
-  if (skillChoices[newLevel]) return; // déjà choisi
+  if (skillChoices[tier]) return; // déjà choisi
   const { a, b } = levelChoices;
 
   const container = new ContainerBuilder()
     .setAccentColor(0x9b59b6)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `🌟 **Niveau ${newLevel} atteint !**\n\n` +
+        `🌟 **Niveau ${tier} atteint !**\n\n` +
         `Tu dois choisir un nouveau sort — ce choix est **définitif**.\n\n` +
         `**Option A — ${a.name}**\n${a.desc}\n\n` +
         `**Option B — ${b.name}**\n${b.desc}`
@@ -198,11 +214,11 @@ async function checkSkillChoiceUnlock(player, newLevel, channel) {
     .addActionRowComponents(
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setCustomId(`skill_choice_${newLevel}_a_${player.user_id}`)
+          .setCustomId(`skill_choice_${tier}_a_${player.user_id}`)
           .setLabel(`🅰️ ${a.name}`)
           .setStyle(ButtonStyle.Success),
         new ButtonBuilder()
-          .setCustomId(`skill_choice_${newLevel}_b_${player.user_id}`)
+          .setCustomId(`skill_choice_${tier}_b_${player.user_id}`)
           .setLabel(`🅱️ ${b.name}`)
           .setStyle(ButtonStyle.Primary),
       )
@@ -223,7 +239,7 @@ async function checkSkillChoiceUnlock(player, newLevel, channel) {
     await i.deferUpdate().catch(() => {});
     const chosen = i.customId.includes('_a_') ? 'a' : 'b';
     const chosenSkill = chosen === 'a' ? a : b;
-    const updatedChoices = { ...(player.skill_choices || {}), [newLevel]: chosenSkill.id };
+    const updatedChoices = { ...(player.skill_choices || {}), [tier]: chosenSkill.id };
     await pool.query('UPDATE players SET skill_choices=$1 WHERE user_id=$2', [JSON.stringify(updatedChoices), player.user_id]).catch(() => {});
     await choiceMsg.edit({
       flags: MessageFlags.IsComponentsV2,
@@ -236,7 +252,7 @@ async function checkSkillChoiceUnlock(player, newLevel, channel) {
 
   collector.on('end', async (_, reason) => {
     if (reason === 'time') {
-      const updatedChoices = { ...(player.skill_choices || {}), [newLevel]: a.id };
+      const updatedChoices = { ...(player.skill_choices || {}), [tier]: a.id };
       await pool.query('UPDATE players SET skill_choices=$1 WHERE user_id=$2', [JSON.stringify(updatedChoices), player.user_id]).catch(() => {});
       await choiceMsg.edit({
         flags: MessageFlags.IsComponentsV2,
@@ -369,6 +385,14 @@ async function processVictory(
       }
     }
   }
+
+  // Progression quêtes journalières/hebdomadaires (1 monstre tué)
+  const questCompletions = [
+    ...await incrementQuestProgress(userId, 'kill_monsters', 1).catch(() => []),
+    ...await incrementQuestProgress(userId, 'win_no_death', 1).catch(() => []),
+    ...await trackZoneExplored(userId, zoneKey).catch(() => []),
+  ];
+
   return {
     xpEarned,
     goldEarned,
@@ -378,6 +402,7 @@ async function processVictory(
     specUnlocked,
     fragsBonus,
     materialDropped,
+    questCompletions,
   };
 }
 
@@ -529,7 +554,15 @@ async function processVictoryMulti(state, player, userId) {
   );
   let specUnlocked = null;
   if (leveledUp) { const tree = SPEC_TREE[player.class]||{}; for (let lvl=player.level+1; lvl<=newLevel; lvl++) { if (tree[lvl]) { specUnlocked=lvl; break; } } }
-  return { xpEarned: totalXp, goldEarned: netGold, lootItem: lootItems[0]||null, lootItems, leveledUp, newLevel, specUnlocked, fragsBonus: 0 };
+
+  // Progression quêtes journalières/hebdomadaires (killCount monstres tués)
+  const questCompletions = [
+    ...await incrementQuestProgress(userId, 'kill_monsters', killCount).catch(() => []),
+    ...await incrementQuestProgress(userId, 'win_no_death', 1).catch(() => []),
+    ...await trackZoneExplored(userId, state.zoneKey).catch(() => []),
+  ];
+
+  return { xpEarned: totalXp, goldEarned: netGold, lootItem: lootItems[0]||null, lootItems, leveledUp, newLevel, specUnlocked, fragsBonus: 0, questCompletions };
 }
 
 async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey) {
@@ -557,6 +590,7 @@ async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatL
   if (sp) e.setThumbnail(`attachment://${sp.filename}`);
   await safeEdit(msg, { embeds: [e], components: [replayRow(zoneKey)], ...(sp ? { files: [sp.file] } : {}) });
   if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
+  await announceQuestCompletions(msg.channel, outcome.questCompletions);
   // Tutorial tips — victoire multi-mob
   const _chM = msg.channel;
   const _uidM = player.user_id;
@@ -2176,6 +2210,8 @@ async function runAutoFight(
     const autoWinSprite = getMonsterSprite(base.name);
     if (autoWinSprite) embed.setThumbnail(`attachment://${autoWinSprite.filename}`);
     state.phase = "replay";
+    if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
+    await announceQuestCompletions(msg.channel, outcome.questCompletions);
     return safeEdit(msg, {
       embeds: [embed],
       components: [replayRow(state.zoneKey)],
@@ -2187,6 +2223,7 @@ async function runAutoFight(
       "UPDATE players SET hp=$1,attacks_used=attacks_used+1 WHERE user_id=$2",
       [respawnHp, userId],
     );
+    await resetNoDeathProgress(userId).catch(() => {});
     const autoDefeatEmbed = new EmbedBuilder()
       .setTitle(`💀 ${base.emoji}${variantLabel} ${base.name} — Défaite`)
       .setColor(0xe74c3c)
@@ -2357,6 +2394,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.phase = "replay"; state.pHp = 0; state.processing = false;
     const respHp = Math.max(1, Math.floor(state.maxHp * 0.15));
     await pool.query("UPDATE players SET hp=$1,attacks_used=attacks_used+1 WHERE user_id=$2", [respHp, userId]);
+    await resetNoDeathProgress(userId).catch(() => {});
     const embed = new EmbedBuilder().setColor(0x2b2d31).setTitle("⏱️ Limite de temps atteinte !").setDescription("Le combat a duré 30 tours sans vainqueur. Tu restes sur le champ de bataille, épuisé...");
     return safeUpdate(btn, { embeds: [embed], components: [replayRow(state.zoneKey)] });
   }
@@ -3035,6 +3073,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       "UPDATE players SET hp=$1::integer,attacks_used=attacks_used+1,gold=GREATEST(0,gold-$3::integer) WHERE user_id=$2",
       [parseInt(state.maxHp * 0.15)||1, userId, parseInt(state.goldStolen, 10)||0],
     );
+    await resetNoDeathProgress(userId).catch(() => {});
     const iDefeatEmbed = new EmbedBuilder()
       .setTitle(`💀 Défaite — ${base.emoji} ${base.name}`)
       .setColor(0xe74c3c)
@@ -3145,6 +3184,7 @@ async function showVictory(
     ...(victorySprite ? { files: [victorySprite.file] } : {}),
   });
   if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
+  await announceQuestCompletions(msg.channel, outcome.questCompletions);
   // Tutorial tips — victoire interactive (un seul mob)
   const _chI = msg.channel;
   const _uidI = player.user_id;

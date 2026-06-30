@@ -8,6 +8,7 @@ import {
 } from 'discord.js';
 import { pool } from '../utils/database.js';
 import { CLASSES, calcDamage, getStatBonus, sendTutorialTip } from '../utils/game.js';
+import { announceQuestCompletions } from '../utils/quests.js';
 import {
   activePvpUsers,
   pvpFights,
@@ -120,7 +121,7 @@ async function endFight(msg, fight, collector, result) {
   pvpFights.delete(fight.id);
 
   const { isDraw, winnerId, loserId, forfeited } = result;
-  await applyPvpResult({ p1Id: fight.p1Id, p2Id: fight.p2Id, winnerId, loserId, isDraw, mise: fight.mise, forfeited });
+  const { questCompletions } = await applyPvpResult({ p1Id: fight.p1Id, p2Id: fight.p2Id, winnerId, loserId, isDraw, mise: fight.mise, forfeited });
 
   let title, color, desc;
   if (isDraw) {
@@ -161,6 +162,7 @@ async function endFight(msg, fight, collector, result) {
     embeds: [new EmbedBuilder().setTitle(title).setColor(color).setDescription(desc)],
     components: [],
   }).catch(() => {});
+  await announceQuestCompletions(msg.channel, questCompletions);
 }
 
 // ─── EXECUTE ──────────────────────────────────────────────────────────────────

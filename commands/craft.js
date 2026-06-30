@@ -12,6 +12,7 @@ import {
   getProfessionXpRequired,
   sendTutorialTip,
 } from '../utils/game.js';
+import { incrementQuestProgress, announceQuestCompletions } from '../utils/quests.js';
 
 export const data = new SlashCommandBuilder()
   .setName('craft')
@@ -203,6 +204,8 @@ async function fabriquer(interaction, player, itemName) {
       ].join('\n'));
 
     await interaction.editReply({ embeds: [embed] });
+    const questCompletions = await incrementQuestProgress(player.user_id, 'craft_success', 1).catch(() => []);
+    await announceQuestCompletions(interaction.channel, questCompletions);
   } else {
     // Échec — récupérer 50% des matériaux
     const recovered = [];

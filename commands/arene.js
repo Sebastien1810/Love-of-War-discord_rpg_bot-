@@ -9,6 +9,7 @@ import {
 import { pool } from '../utils/database.js';
 import { CLASSES, calcDamage, getStatBonus } from '../utils/game.js';
 import { announceQuestCompletions } from '../utils/quests.js';
+import { checkAndUnlockAchievement, updateServerScore } from '../utils/achievements.js';
 import {
   activePvpUsers,
   matchmakingQueue,
@@ -134,6 +135,16 @@ async function endFight(msg, fight, collector, result) {
     components: [],
   }).catch(() => {});
   await announceQuestCompletions(msg.channel, questCompletions);
+  // Succès PVP
+  if (!isDraw && winnerId) {
+    const _gIdPvp = msg.channel?.guildId;
+    await checkAndUnlockAchievement(winnerId, 'win_pvp', 1, _gIdPvp, msg.channel).catch(() => {});
+    await updateServerScore(_gIdPvp, 'server_pvp_wins', 1).catch(() => {});
+    const pvpSt = await getPvpStats(winnerId).catch(() => null);
+    if (pvpSt?.points >= 300) {
+      await checkAndUnlockAchievement(winnerId, 'reach_pvp_rank', pvpSt.points, _gIdPvp, msg.channel).catch(() => {});
+    }
+  }
 }
 
 // ─── DÉMARRER UN COMBAT DEPUIS L'ARÈNE ───────────────────────────────────────

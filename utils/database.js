@@ -696,6 +696,93 @@ export async function initDatabase() {
       WHERE rebalanced = false OR rebalanced IS NULL
     `);
 
+    // ─── SUCCÈS & TITRES ──────────────────────────────────────────────────────
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS achievements (
+        id               SERIAL PRIMARY KEY,
+        key              VARCHAR(50) UNIQUE,
+        name             VARCHAR(100),
+        description      TEXT,
+        type             VARCHAR(20),
+        category         VARCHAR(20),
+        objective_type   VARCHAR(50),
+        objective_count  INTEGER,
+        title_reward     VARCHAR(100),
+        icon             VARCHAR(10)
+      );
+
+      CREATE TABLE IF NOT EXISTS player_achievements (
+        id               SERIAL PRIMARY KEY,
+        user_id          VARCHAR(20),
+        achievement_key  VARCHAR(50) REFERENCES achievements(key),
+        progress         INTEGER DEFAULT 0,
+        unlocked         BOOLEAN DEFAULT false,
+        unlocked_at      TIMESTAMP,
+        UNIQUE(user_id, achievement_key)
+      );
+
+      CREATE TABLE IF NOT EXISTS player_titles (
+        id         SERIAL PRIMARY KEY,
+        user_id    VARCHAR(20),
+        title      VARCHAR(100),
+        source     VARCHAR(50),
+        expires_at TIMESTAMP DEFAULT NULL,
+        is_active  BOOLEAN DEFAULT false,
+        earned_at  TIMESTAMP DEFAULT NOW(),
+        UNIQUE(user_id, title)
+      );
+
+      CREATE TABLE IF NOT EXISTS server_achievements (
+        id              SERIAL PRIMARY KEY,
+        guild_id        VARCHAR(20),
+        achievement_key VARCHAR(50),
+        score           INTEGER DEFAULT 0,
+        month           VARCHAR(7),
+        UNIQUE(guild_id, achievement_key, month)
+      );
+
+      CREATE TABLE IF NOT EXISTS server_achievement_winners (
+        id              SERIAL PRIMARY KEY,
+        guild_id        VARCHAR(20),
+        achievement_key VARCHAR(50),
+        month           VARCHAR(7),
+        score           INTEGER,
+        reward_title    VARCHAR(100),
+        announced_at    TIMESTAMP DEFAULT NOW(),
+        UNIQUE(guild_id, achievement_key, month)
+      );
+    `);
+
+    await client.query(`
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS guild_id     VARCHAR(20) DEFAULT NULL;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS active_title VARCHAR(100) DEFAULT NULL;
+    `);
+
+    await client.query(`
+      INSERT INTO achievements (key, name, description, type, category, objective_type, objective_count, title_reward, icon) VALUES
+      ('first_blood',       'Premier Sang',            'Gagner ton premier combat',                          'personal', 'combat',      'win_combat',            1,    'Guerrier en Herbe',      '🩸'),
+      ('hunter',            'Chasseur',                'Tuer 100 monstres',                                  'personal', 'combat',      'kill_monsters',         100,  NULL,                    '🗡️'),
+      ('exterminator',      'Exterminateur',           'Tuer 500 monstres',                                  'personal', 'combat',      'kill_monsters',         500,  'Fléau des Monstres',    '☠️'),
+      ('war_legend',        'Légende de Guerre',       'Tuer 1000 monstres',                                 'personal', 'combat',      'kill_monsters',         1000, 'Démon de Guerre',       '⚔️'),
+      ('boss_slayer',       'Tueur de Boss',           'Vaincre 10 boss nommés',                             'personal', 'combat',      'kill_named_boss',       10,   'Chasseur de Boss',      '👑'),
+      ('survivor',          'Survivant',               'Gagner 50 combats sans mourir',                      'personal', 'combat',      'win_no_death',          50,   NULL,                    '🛡️'),
+      ('apprentice',        'Apprenti',                'Atteindre le niveau 10',                             'personal', 'progression', 'reach_level',           10,   NULL,                    '⭐'),
+      ('veteran',           'Vétéran',                 'Atteindre le niveau 25',                             'personal', 'progression', 'reach_level',           25,   NULL,                    '🌟'),
+      ('champion',          'Champion',                'Atteindre le niveau 50',                             'personal', 'progression', 'reach_level',           50,   'Champion',              '💫'),
+      ('legend',            'Légende',                 'Atteindre le niveau 100',                            'personal', 'progression', 'reach_level',           100,  'Légende Vivante',       '🔱'),
+      ('duelist',           'Duelliste',               'Gagner 10 duels PVP',                                'personal', 'pvp',         'win_pvp',               10,   NULL,                    '🥊'),
+      ('gladiator',         'Gladiateur',              'Atteindre le rang Or en arène',                      'personal', 'pvp',         'reach_pvp_rank',        300,  'Gladiateur',            '🏟️'),
+      ('craftsman',         'Artisan',                 'Réussir 10 crafts',                                  'personal', 'craft',       'craft_success',         10,   NULL,                    '⚒️'),
+      ('master_craftsman',  'Maître Artisan',          'Réussir 50 crafts',                                  'personal', 'craft',       'craft_success',         50,   'Maître Forgeron',       '🔨'),
+      ('explorer',          'Explorateur',             'Compléter un donjon dans chaque zone',               'personal', 'exploration', 'complete_all_dungeons', 7,    'Explorateur des Abysses','🗺️'),
+      ('server_dominant',   'Serveur Dominant',        'Serveur avec le plus de monstres tués ce mois',      'server',   'competition', 'server_kills',          0,    'Conquérant du Royaume', '🌍'),
+      ('guild_legends',     'Guilde de Légendes',      'Serveur avec le niveau moyen le plus élevé',         'server',   'competition', 'server_avg_level',      0,    'Élite du Royaume',      '👑'),
+      ('abyss_conquerors',  'Conquérants des Abysses', 'Serveur avec le plus de donjons complétés',          'server',   'competition', 'server_dungeons',       0,    'Maîtres des Abysses',   '🏚️'),
+      ('royal_forge',       'Forge Royale',            'Serveur avec le plus d''items craftés',              'server',   'competition', 'server_crafts',         0,    'Artisans Royaux',       '⚙️'),
+      ('arena_champions',   'Champions de l''Arène',   'Serveur avec le plus de victoires PVP',              'server',   'competition', 'server_pvp_wins',       0,    'Champions de l''Arène', '🏆')
+      ON CONFLICT (key) DO NOTHING;
+    `);
+
     console.log("✅ Database initialized");
   } finally {
     client.release();

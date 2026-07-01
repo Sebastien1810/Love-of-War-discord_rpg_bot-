@@ -64,11 +64,15 @@ export async function execute(interaction) {
   await interaction.deferReply();
   const target = interaction.options.getUser("joueur") || interaction.user;
 
-  const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [target.id]);
+  const [{ rows }, { rows: achRows }] = await Promise.all([
+    pool.query("SELECT * FROM players WHERE user_id=$1", [target.id]),
+    pool.query("SELECT COUNT(*) FROM player_achievements WHERE user_id=$1 AND unlocked=true AND achievement_key IN (SELECT key FROM achievements WHERE type='personal')", [target.id]).catch(() => ({ rows: [{ count: 0 }] })),
+  ]);
   if (!rows.length)
     return interaction.editReply(`❌ **${target.username}** n'a pas encore de personnage.`);
 
   const p = rows[0];
+  const achCount = parseInt(achRows[0]?.count || 0);
   const cls = CLASSES[p.class];
   const country = COUNTRIES.find((c) => c.code === p.country);
 
@@ -138,7 +142,9 @@ export async function execute(interaction) {
       new TextDisplayBuilder().setContent(
         [
           `## ${cls.emoji} ${p.username} — ${cls.name} Niv.**${p.level}**`,
+          p.active_title ? `🏅 *${p.active_title}*` : '',
           `${country?.label || "🌍"} | 💀 **${p.monsters_killed}** monstres | 💰 **${p.gold.toLocaleString()}** or | 💎 **${frags}** fragments`,
+          `🏆 **${achCount}/15** succès débloqués`,
           "",
           specLine,
         ].join("\n"),

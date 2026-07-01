@@ -13,6 +13,7 @@ import {
   sendTutorialTip,
 } from '../utils/game.js';
 import { incrementQuestProgress, announceQuestCompletions } from '../utils/quests.js';
+import { checkAndUnlockAchievement, updateServerScore } from '../utils/achievements.js';
 
 export const data = new SlashCommandBuilder()
   .setName('craft')
@@ -206,6 +207,9 @@ async function fabriquer(interaction, player, itemName) {
     await interaction.editReply({ embeds: [embed] });
     const questCompletions = await incrementQuestProgress(player.user_id, 'craft_success', 1).catch(() => []);
     await announceQuestCompletions(interaction.channel, questCompletions);
+    const _gIdC = interaction.guildId;
+    await checkAndUnlockAchievement(player.user_id, 'craft_success', 1, _gIdC, interaction.channel).catch(() => {});
+    await updateServerScore(_gIdC, 'server_crafts', 1).catch(() => {});
   } else {
     // Échec — récupérer 50% des matériaux
     const recovered = [];

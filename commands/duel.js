@@ -9,6 +9,7 @@ import {
 import { pool } from '../utils/database.js';
 import { CLASSES, calcDamage, getStatBonus, sendTutorialTip } from '../utils/game.js';
 import { announceQuestCompletions } from '../utils/quests.js';
+import { checkAndUnlockAchievement, updateServerScore } from '../utils/achievements.js';
 import {
   activePvpUsers,
   pvpFights,
@@ -163,6 +164,16 @@ async function endFight(msg, fight, collector, result) {
     components: [],
   }).catch(() => {});
   await announceQuestCompletions(msg.channel, questCompletions);
+  // Succès PVP
+  if (!isDraw && winnerId) {
+    const _gIdDuel = msg.channel?.guildId;
+    await checkAndUnlockAchievement(winnerId, 'win_pvp', 1, _gIdDuel, msg.channel).catch(() => {});
+    await updateServerScore(_gIdDuel, 'server_pvp_wins', 1).catch(() => {});
+    const pvpSt = await getPvpStats(winnerId).catch(() => null);
+    if (pvpSt?.points >= 300) {
+      await checkAndUnlockAchievement(winnerId, 'reach_pvp_rank', pvpSt.points, _gIdDuel, msg.channel).catch(() => {});
+    }
+  }
 }
 
 // ─── EXECUTE ──────────────────────────────────────────────────────────────────

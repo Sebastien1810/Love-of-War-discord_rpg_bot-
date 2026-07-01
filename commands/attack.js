@@ -51,6 +51,7 @@ import {
 import { launchGroupCombat } from '../utils/group_combat.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
 import { incrementQuestProgress, resetNoDeathProgress, trackZoneExplored, announceQuestCompletions } from '../utils/quests.js';
+import { checkAndUnlockAchievement, updateServerScore, updateServerAvgLevel, resetAchievementProgress, isXpBonusActive } from '../utils/achievements.js';
 
 // ─── ANTI-DOUBLE-COMBAT ────────────────────────────────────────────────────────
 const pendingCombatUsers = new Set(); // sélection zone/mode/replay (peut être annulé)
@@ -364,7 +365,7 @@ async function processVictory(
   currentHp = null,
 ) {
   const goldMult    = extraBonuses.goldMult    || 1;
-  const xpMult      = extraBonuses.xpMult      || 1;
+  const xpMult      = (extraBonuses.xpMult || 1) * (isXpBonusActive(extraBonuses.guildId) ? 1.20 : 1.0);
   const extraLoot   = extraBonuses.extraLoot   || 0;
   const regenBonus  = extraBonuses.regenBonus  || 0;
   const goldStolen  = extraBonuses.goldStolen  || 0;
@@ -607,7 +608,7 @@ async function processVictoryMulti(state, player, userId) {
   for (let mobIdx = 0; mobIdx < state.monsters.length; mobIdx++) {
     const mob = state.monsters[mobIdx];
     const goldMult = (state.bntGoldBonus || 1) * (state.bntLootMult || 1);
-    const xpMult   = state.bntXpBonus   || 1;
+    const xpMult   = (state.bntXpBonus || 1) * (isXpBonusActive(state.guildId) ? 1.20 : 1.0);
     const penalty  = xpPenaltyMult(player.level, mob.baseRef?.min_level || 1);
     totalXp  += Math.floor((mob.xpReward || 0) * penalty * xpMult * 0.5);
     let gold = Math.floor(Math.random() * ((mob.goldMax || 20) - (mob.goldMin || 5) + 1)) + (mob.goldMin || 5);
@@ -697,9 +698,25 @@ async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatL
   await safeEdit(msg, { embeds: [e], components: [replayRow(zoneKey)], ...(sp ? { files: [sp.file] } : {}) });
   if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
   await announceQuestCompletions(msg.channel, outcome.questCompletions);
-  // Tutorial tips — victoire multi-mob
-  const _chM = msg.channel;
+  // Succès multi-mob
+  const _gIdM = msg.channel?.guildId;
+  const _chM  = msg.channel;
   const _uidM = player.user_id;
+  const _killCount = state.monsters.length;
+  await checkAndUnlockAchievement(_uidM, 'win_combat',    1,           _gIdM, _chM).catch(() => {});
+  await checkAndUnlockAchievement(_uidM, 'kill_monsters', _killCount,  _gIdM, _chM).catch(() => {});
+  await updateServerScore(_gIdM, 'server_kills', _killCount).catch(() => {});
+  if (state.monsters.some(m => m.isNamed)) await checkAndUnlockAchievement(_uidM, 'kill_named_boss', 1, _gIdM, _chM).catch(() => {});
+  if (outcome.leveledUp) {
+    await checkAndUnlockAchievement(_uidM, 'reach_level', outcome.newLevel, _gIdM, _chM).catch(() => {});
+    await updateServerAvgLevel(_gIdM).catch(() => {});
+  }
+  if (pHp > Math.floor(maxHp * 0.15)) {
+    await checkAndUnlockAchievement(_uidM, 'win_no_death', 1, _gIdM, _chM).catch(() => {});
+  } else {
+    await resetAchievementProgress(_uidM, 'survivor').catch(() => {});
+  }
+  // Tutorial tips
   await sendTutorialTip(_uidM, 'first_combat_win', _chM, "Tu as gagné ton premier combat ! Va dans **/inventory** pour gérer ton équipement, et **/ville** pour visiter les marchands.");
   if ((outcome.lootItems||[]).length) await sendTutorialTip(_uidM, 'first_loot', _chM, "Tu as obtenu un item ! Va dans **/inventory** → équipe-le pour améliorer tes stats.");
   if ((outcome.materialsDropped||[]).length) await sendTutorialTip(_uidM, 'first_material', _chM, "Tu as récupéré un matériau de craft ! Utilise **/craft** pour fabriquer des équipements.");
@@ -1442,6 +1459,7 @@ export async function execute(interaction) {
 
   let state = {
     phase: "zone",
+    guildId: interaction.guildId,
     zoneKey: null,
     monster: null,
     monsterBase: null,
@@ -2391,6 +2409,7 @@ async function runAutoFight(
       {
         regenBonus: getStatBonus(weapon, armor, 'regen', accessory),
         goldStolen,
+        guildId: state.guildId,
       },
       pHp,
     );
@@ -2448,6 +2467,22 @@ async function runAutoFight(
     state.phase = "replay";
     if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
     await announceQuestCompletions(msg.channel, outcome.questCompletions);
+    // Succès auto-fight
+    const _gIdA = state.guildId;
+    const _chA  = msg.channel;
+    await checkAndUnlockAchievement(userId, 'win_combat',    1,                _gIdA, _chA).catch(() => {});
+    await checkAndUnlockAchievement(userId, 'kill_monsters', 1,                _gIdA, _chA).catch(() => {});
+    await updateServerScore(_gIdA, 'server_kills', 1).catch(() => {});
+    if (isNamed) await checkAndUnlockAchievement(userId, 'kill_named_boss', 1, _gIdA, _chA).catch(() => {});
+    if (outcome.leveledUp) {
+      await checkAndUnlockAchievement(userId, 'reach_level', outcome.newLevel, _gIdA, _chA).catch(() => {});
+      await updateServerAvgLevel(_gIdA).catch(() => {});
+    }
+    if (pHp > Math.floor(maxHp * 0.15)) {
+      await checkAndUnlockAchievement(userId, 'win_no_death', 1, _gIdA, _chA).catch(() => {});
+    } else {
+      await resetAchievementProgress(userId, 'survivor').catch(() => {});
+    }
     return safeEdit(msg, {
       embeds: [embed],
       components: [replayRow(state.zoneKey)],
@@ -3652,9 +3687,24 @@ async function showVictory(
   });
   if (outcome.leveledUp) await checkSkillChoiceUnlock(player, outcome.newLevel, msg.channel).catch(() => {});
   await announceQuestCompletions(msg.channel, outcome.questCompletions);
-  // Tutorial tips — victoire interactive (un seul mob)
-  const _chI = msg.channel;
+  // Succès interactive solo
+  const _gIdI = msg.channel?.guildId;
+  const _chI  = msg.channel;
   const _uidI = player.user_id;
+  await checkAndUnlockAchievement(_uidI, 'win_combat',    1,                _gIdI, _chI).catch(() => {});
+  await checkAndUnlockAchievement(_uidI, 'kill_monsters', 1,                _gIdI, _chI).catch(() => {});
+  await updateServerScore(_gIdI, 'server_kills', 1).catch(() => {});
+  if (state.isNamedMonster) await checkAndUnlockAchievement(_uidI, 'kill_named_boss', 1, _gIdI, _chI).catch(() => {});
+  if (outcome.leveledUp) {
+    await checkAndUnlockAchievement(_uidI, 'reach_level', outcome.newLevel, _gIdI, _chI).catch(() => {});
+    await updateServerAvgLevel(_gIdI).catch(() => {});
+  }
+  if (pHp > Math.floor(maxHp * 0.15)) {
+    await checkAndUnlockAchievement(_uidI, 'win_no_death', 1, _gIdI, _chI).catch(() => {});
+  } else {
+    await resetAchievementProgress(_uidI, 'survivor').catch(() => {});
+  }
+  // Tutorial tips
   await sendTutorialTip(_uidI, 'first_combat_win', _chI, "Tu as gagné ton premier combat ! Va dans **/inventory** pour gérer ton équipement, et **/ville** pour visiter les marchands.");
   if (outcome.lootItem) await sendTutorialTip(_uidI, 'first_loot', _chI, "Tu as obtenu un item ! Va dans **/inventory** → équipe-le pour améliorer tes stats.");
   if (outcome.materialDropped) await sendTutorialTip(_uidI, 'first_material', _chI, "Tu as récupéré un matériau de craft ! Utilise **/craft** pour fabriquer des équipements.");

@@ -22,6 +22,7 @@ import { activeCombatUsers, rollLootForVictory, rollDungeonBossLoot } from './at
 import { activePvpUsers } from '../utils/pvp.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
 import { incrementQuestProgress, announceQuestCompletions } from '../utils/quests.js';
+import { checkAndUnlockAchievement, updateServerScore } from '../utils/achievements.js';
 
 export const data = new SlashCommandBuilder()
   .setName('donjon')
@@ -226,6 +227,21 @@ async function completeDungeon(msg, state, player, config, zone) {
   await msg.edit({ embeds: [embed], components: [] }).catch(() => {});
   const questCompletions = await incrementQuestProgress(userId, 'complete_dungeon', 1).catch(() => []);
   await announceQuestCompletions(msg.channel, questCompletions);
+  // Succès et scores serveur
+  const _gIdD = msg.channel?.guildId;
+  await updateServerScore(_gIdD, 'server_dungeons', 1).catch(() => {});
+  // Vérifie si toutes les zones ont été complétées (7 donjons différents)
+  const { rows: compRows } = await pool.query(
+    `SELECT COUNT(DISTINCT d.zone_key) as count
+     FROM dungeon_cooldowns dc
+     JOIN dungeons d ON d.id = dc.dungeon_id
+     WHERE dc.user_id = $1`,
+    [userId]
+  ).catch(() => ({ rows: [{ count: 0 }] }));
+  const completedCount = parseInt(compRows[0]?.count || 0);
+  if (completedCount >= 7) {
+    await checkAndUnlockAchievement(userId, 'complete_all_dungeons', 7, _gIdD, msg.channel).catch(() => {});
+  }
 }
 
 // ─── DONJON DE GROUPE ─────────────────────────────────────────────────────────
@@ -360,9 +376,18 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
       rewardText += '\n⏰ Cooldown : 15 minutes avant de pouvoir y retourner.';
       await msg.edit({ content: rewardText, components: [] }).catch(() => {});
       const allCompletions = [];
+      const _gIdGD = msg.channel?.guildId;
       for (const m of members) {
         const c = await incrementQuestProgress(m.user_id, 'complete_dungeon', 1).catch(() => []);
         allCompletions.push(...c);
+        await updateServerScore(_gIdGD, 'server_dungeons', 1).catch(() => {});
+        const { rows: gCompRows } = await pool.query(
+          `SELECT COUNT(DISTINCT d.zone_key) as count FROM dungeon_cooldowns dc JOIN dungeons d ON d.id=dc.dungeon_id WHERE dc.user_id=$1`,
+          [m.user_id]
+        ).catch(() => ({ rows: [{ count: 0 }] }));
+        if (parseInt(gCompRows[0]?.count || 0) >= 7) {
+          await checkAndUnlockAchievement(m.user_id, 'complete_all_dungeons', 7, _gIdGD, msg.channel).catch(() => {});
+        }
       }
       await announceQuestCompletions(msg.channel, allCompletions);
     } else {

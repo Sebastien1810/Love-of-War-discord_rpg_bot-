@@ -7,6 +7,7 @@ import cron from 'node-cron';
 import { initDatabase, pool } from './utils/database.js';
 import { farmCycle } from './utils/npc_adventurers.js';
 import { ensurePlayerQuests } from './utils/quests.js';
+import { announceMonthlyWinners } from './utils/achievements.js';
 
 dotenv.config();
 
@@ -133,5 +134,15 @@ cron.schedule('0 0 * * 1', async () => {
     console.log(`[QUESTS] Reset hebdomadaire — ${rowCount} quête(s) expirée(s) supprimée(s)`);
   } catch (err) {
     console.error('[QUESTS] Erreur reset hebdomadaire:', err.message);
+  }
+});
+
+// ─── SUCCÈS INTER-SERVEUR — annonce le 1er de chaque mois à 20h ──────────────
+cron.schedule('0 20 1 * *', async () => {
+  try {
+    console.log('[MONTHLY_WINNERS] Lancement annonce mensuelle…');
+    await announceMonthlyWinners(client);
+  } catch (err) {
+    console.error('[MONTHLY_WINNERS] Erreur:', err.message);
   }
 });

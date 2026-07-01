@@ -602,6 +602,7 @@ async function processVictoryMulti(state, player, userId) {
   const { weapon, armor, accessory } = state;
   let totalXp = 0, totalGold = 0;
   const lootItems = [];
+  const materialsDropped = [];
   const MULTI_MULTS = [1.0, 0.6, 0.3];
   for (let mobIdx = 0; mobIdx < state.monsters.length; mobIdx++) {
     const mob = state.monsters[mobIdx];
@@ -620,6 +621,20 @@ async function processVictoryMulti(state, player, userId) {
     }
     if (mob.isNamed && mob.baseRef?.id) {
       pool.query("UPDATE monsters SET monster_xp=monster_xp+1,monster_level=monster_level+1 WHERE id=$1", [mob.baseRef.id]).catch(() => {});
+    }
+    // Drop matériau (baseName = nom sans label de variante, correspondant aux clés de MONSTER_MATERIALS)
+    const matName = MONSTER_MATERIALS[mob.baseName];
+    if (matName && Math.random() < 0.40) {
+      const matResult = await pool.query('SELECT id FROM materials WHERE name = $1', [matName]);
+      if (matResult.rows.length) {
+        await pool.query(
+          `INSERT INTO player_materials (user_id, material_id, quantity)
+           VALUES ($1, $2, 1)
+           ON CONFLICT (user_id, material_id) DO UPDATE SET quantity = player_materials.quantity + 1`,
+          [userId, matResult.rows[0].id]
+        );
+        if (!materialsDropped.includes(matName)) materialsDropped.push(matName);
+      }
     }
   }
   for (let i = 0; i < (state.bntExtraLoot || 0); i++) await rollLootForVictory(state.zoneKey, false, null, userId, 1.0, false);
@@ -652,7 +667,7 @@ async function processVictoryMulti(state, player, userId) {
     ...await trackZoneExplored(userId, state.zoneKey).catch(() => []),
   ];
 
-  return { xpEarned: totalXp, goldEarned: netGold, lootItem: lootItems[0]||null, lootItems, leveledUp, newLevel, specUnlocked, fragsBonus: 0, questCompletions };
+  return { xpEarned: totalXp, goldEarned: netGold, lootItem: lootItems[0]||null, lootItems, leveledUp, newLevel, specUnlocked, fragsBonus: 0, materialsDropped, questCompletions };
 }
 
 async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey) {
@@ -674,6 +689,7 @@ async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatL
     e.addFields({ name: '⚔️ Monstres vaincus', value: state.monsters.map(m => `${m.emoji} ~~${m.name}~~`).join(' | ').slice(0, 1024) });
   }
   if (lootLines.length) e.addFields({ name: '🎁 Butin', value: lootLines.join('\n\n').slice(0, 1024) });
+  if ((outcome.materialsDropped||[]).length) e.addFields({ name: '🧪 Matériaux', value: outcome.materialsDropped.map(m => `**${m}** obtenu !`).join('\n'), inline: true });
   if (outcome.leveledUp) e.addFields({ name: '⬆️', value: `Niveau **${outcome.newLevel}** !` });
   if (outcome.specUnlocked) e.addFields({ name: '⚡', value: `Utilisez \`/specialize\` — palier **${outcome.specUnlocked}** !` });
   const sp = getMonsterSprite(state.monsters[0]?.baseName);
@@ -686,6 +702,7 @@ async function showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatL
   const _uidM = player.user_id;
   await sendTutorialTip(_uidM, 'first_combat_win', _chM, "Tu as gagné ton premier combat ! Va dans **/inventory** pour gérer ton équipement, et **/ville** pour visiter les marchands.");
   if ((outcome.lootItems||[]).length) await sendTutorialTip(_uidM, 'first_loot', _chM, "Tu as obtenu un item ! Va dans **/inventory** → équipe-le pour améliorer tes stats.");
+  if ((outcome.materialsDropped||[]).length) await sendTutorialTip(_uidM, 'first_material', _chM, "Tu as récupéré un matériau de craft ! Utilise **/craft** pour fabriquer des équipements.");
   if (outcome.leveledUp && outcome.newLevel === 5) await sendTutorialTip(_uidM, 'level_5_tip', _chM, "Tu grandis ! À niveau 10, tu pourras choisir une **spécialisation** qui définira ton style de combat. Continue à combattre !");
   if (outcome.leveledUp && outcome.newLevel === 10) await sendTutorialTip(_uidM, 'reached_level_10', _chM, "Niveau 10 atteint ! Utilise **/specialize** pour choisir ta spécialisation — Paladin, Berserker, Nécromancien et bien d'autres t'attendent !");
 }
@@ -948,6 +965,10 @@ function computeSkillDamage(
   if (skillId === "bnt_6") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "bnt_7") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "bnt_ult") { if (Math.random() < (pow.instakillChance || 0.25)) return mHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 5)); }
+
+  // Compétences actives sans dommages directs (effets gérés dans applySkillSideEffects)
+  if (skillId === "brd_choice_24b") return 0;
+  if (skillId === "rng_choice_21a") return 0;
 
   return calcDamage(atk, mDef, { ignoreDef });
 }

@@ -332,11 +332,14 @@ export function getPlayerSkills(playerClass, level, skillSpecs = {}, specializat
     }
   }
   const extra = [];
-  const tree = SPEC_TREE[playerClass] || {};
-  for (const tier of SPEC_TIERS) {
-    if (tier > level) break;
-    const node = tree[tier];
-    if (node?.type === "unlock") extra.push(node.skill);
+  // Le Forgeur n'hérite pas de l'arbre de sa classe de base — il n'utilise que ses propres sorts
+  if (specialization !== 'forgeur') {
+    const tree = SPEC_TREE[playerClass] || {};
+    for (const tier of SPEC_TIERS) {
+      if (tier > level) break;
+      const node = tree[tier];
+      if (node?.type === "unlock") extra.push(node.skill);
+    }
   }
   return [...base, ...specSkills, ...extra];
 }

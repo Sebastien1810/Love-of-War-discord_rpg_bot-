@@ -1,3 +1,5 @@
+// NE PAS EXÉCUTER EN PRODUCTION — utiliser uniquement database.js (initDatabase)
+// Ce script de migration est obsolète et peut créer des incohérences (ex. noms de monstres sans accents).
 import pg from 'pg';
 import dotenv from 'dotenv';
 dotenv.config();

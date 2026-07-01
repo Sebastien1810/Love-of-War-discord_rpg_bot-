@@ -554,6 +554,10 @@ function handleMobHpZero(mHp, state, combatLog, isNecro) {
   if (mob && (mHp <= 0 || !mob.alive) && mob.alive) {
     mob.alive = false; mob.hp = 0;
     combatLog.push(`💀 **${mob.name}** est vaincu !`);
+    if ((state.itemSoulHarvest || 0) > 0) {
+      state.pHp = Math.min(state.pHp + state.itemSoulHarvest, state.maxHp);
+      combatLog.push(`⚫ Moisson d'Âmes — +${state.itemSoulHarvest} HP !`);
+    }
     if (isNecro && !mob.soulAbsorbed) {
       mob.soulAbsorbed = true;
       state.necSouls = Math.min(10, (state.necSouls || 0) + 1);
@@ -581,6 +585,10 @@ function checkMobDeath(mob, state, combatLog, isNecro = false) {
   mob.hp = 0;
   mob.alive = false;
   if (combatLog) combatLog.push(`💀 **${mob.name}** est vaincu !`);
+  if ((state.itemSoulHarvest || 0) > 0) {
+    state.pHp = Math.min(state.pHp + state.itemSoulHarvest, state.maxHp);
+    if (combatLog) combatLog.push(`⚫ Moisson d'Âmes — +${state.itemSoulHarvest} HP !`);
+  }
   if (isNecro && !mob.soulAbsorbed) {
     mob.soulAbsorbed = true;
     state.necSouls = Math.min(10, (state.necSouls || 0) + 1);
@@ -982,6 +990,48 @@ function computeSkillDamage(
   if (skillId === "bnt_6") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "bnt_7") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "bnt_ult") { if (Math.random() < (pow.instakillChance || 0.25)) return mHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 5)); }
+
+  // ── SORTS DE REMPLACEMENT ────────────────────────────────────────────────────
+  // PALADIN
+  if (skillId === 'pal_r1') return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * 2.0);
+  if (skillId === 'pal_r2') return 0;
+  if (skillId === 'pal_r3') return 0;
+  // BERSERKER
+  if (skillId === 'brs_r1') return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * 3.0);
+  if (skillId === 'brs_r2') return 0;
+  if (skillId === 'brs_r3') return 0;
+  // CHEVALIER DE LA MORT
+  if (skillId === 'dk_r1') return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * 2.5);
+  if (skillId === 'dk_r2') return 0;
+  if (skillId === 'dk_r3') return 0;
+  // NÉCROMANCIEN
+  if (skillId === 'nec_r1') return calcDamage(atk, mDef, { ignoreDef: ignoreDef + 50 });
+  if (skillId === 'nec_r2') return Math.floor(mHp * 0.25);
+  if (skillId === 'nec_r3') return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * 2.5);
+  // ÉLÉMENTALISTE
+  if (skillId === 'ele_r1') return calcDamage(atk, mDef, { ignoreDef: ignoreDef + 40 });
+  if (skillId === 'ele_r2') return Math.floor(mHp * 0.25);
+  if (skillId === 'ele_r3') return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * 3.0);
+  // BARDE
+  if (skillId === 'brd_r1') return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * 2.0);
+  if (skillId === 'brd_r2') return Math.floor(mHp * 0.20);
+  if (skillId === 'brd_r3') return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * 2.5);
+  // ASSASSIN
+  if (skillId === 'ass_r1') return calcDamage(atk, mDef, { ignoreDef: ignoreDef + 40, isCrit: true, critMult: 2.5 });
+  if (skillId === 'ass_r2') return calcDamage(atk, mDef, { ignoreDef: ignoreDef + 30 });
+  if (skillId === 'ass_r3') { let d = 0; for (let h = 0; h < 3; h++) d += calcDamage(Math.floor(atk * 0.8), mDef, { ignoreDef, isCrit: true, critMult: 2.0 }); return d; }
+  // RÔDEUR
+  if (skillId === 'rng_r1') { let d = calcDamage(atk, mDef, { ignoreDef, isCrit: true, critMult: 2.0 }); if (state?.wolfActive) d += Math.floor(atk * (state.wolfAtk || 0.25)); return d; }
+  if (skillId === 'rng_r2') return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === 'rng_r3') { let d = 0; for (let h = 0; h < 2; h++) d += calcDamage(Math.floor(atk * 0.9), mDef, { ignoreDef }); if (state?.wolfActive) d += Math.floor(atk * (state.wolfAtk || 0.25)) * 2; return d; }
+  // CHASSEUR DE PRIMES
+  if (skillId === 'bnt_r1') return calcDamage(atk, mDef, { ignoreDef, isCrit: true, critMult: 2.0 });
+  if (skillId === 'bnt_r2') return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === 'bnt_r3') { let d = 0; for (let h = 0; h < 3; h++) d += calcDamage(Math.floor(atk * 0.7), mDef, { ignoreDef }); return d; }
+  // FORGEUR
+  if (skillId === 'for_r1') return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * 2.0) + (state?.forTurrets?.length || 0) * 15;
+  if (skillId === 'for_r2') return calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === 'for_r3') return 0;
 
   // Compétences actives sans dommages directs (effets gérés dans applySkillSideEffects)
   if (skillId === "brd_choice_24b") return 0;
@@ -1391,6 +1441,80 @@ function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     } else desc += `🏰 Emplacements pleins — Golem Colossal annulé ! `;
   }
 
+  // ── SORTS DE REMPLACEMENT ────────────────────────────────────────────────────
+  // PALADIN
+  if (skillId === 'pal_r1') { const h = Math.floor(pdmg * 0.15); state.pHp = Math.min(state.pHp + h, state.maxHp); desc += `✨ ×2 + Soin +${h} HP ! `; }
+  if (skillId === 'pal_r2') { state.mAtk = Math.floor(state.mAtk * 0.60); const tm = state.monsters?.[state.targetIndex]; if (tm) tm.atk = state.mAtk; state.immuneTurns = 1; desc += `📯 ATK monstre -40% + Immunité 1 tour ! `; }
+  if (skillId === 'pal_r3') { state.absorbTurns = 1; state.absorbPct = 80; const h = Math.floor(state.maxHp * 0.15); state.pHp = Math.min(state.pHp + h, state.maxHp); desc += `🛡️ Absorption 80% + Soin +${h} HP ! `; }
+  // BERSERKER
+  if (skillId === 'brs_r1') { const sd = Math.floor(state.maxHp * 0.08); state.pHp = Math.max(1, state.pHp - sd); desc += `💢 ×3 dégâts (-${sd} HP) ! `; }
+  if (skillId === 'brs_r2') { state.mAtk = Math.floor(state.mAtk * 0.50); const tm = state.monsters?.[state.targetIndex]; if (tm) tm.atk = state.mAtk; state.brsRageAtkBonus = 50; state.brsRageTurns = 3; desc += `😤 ATK monstre -50% + ATK +50% (3 tours) ! `; }
+  if (skillId === 'brs_r3') { state.dmgReducePct = 70; state.dmgReduceTurns = 2; desc += `🪨 Peau de Roc — dégâts -70% (2 tours) ! `; }
+  // CHEVALIER DE LA MORT
+  if (skillId === 'dk_r1') { state.poisonTurns = 3; state.poisonDmg = Math.floor(15 * (1 + (state.itemPoisonBoost || 0) / 100)); desc += `💀 ×2.5 + Poison ${state.poisonDmg}/tour (3 tours) ! `; }
+  if (skillId === 'dk_r2') { state.mAtk = Math.floor(state.mAtk * 0.65); const tm2 = state.monsters?.[state.targetIndex]; if (tm2) { tm2.atk = state.mAtk; tm2.def = Math.floor(tm2.def * 0.80); } state.mDef = Math.floor(state.mDef * 0.80); desc += `🌑 ATK monstre -35% + DEF -20% ! `; }
+  if (skillId === 'dk_r3') { state.dkConvertPct = 50; state.dkConvertTurns = 3; desc += `🩸 Armure de Sang — 50% dégâts → soin (3 tours) ! `; }
+  // NÉCROMANCIEN
+  if (skillId === 'nec_r1') { state.poisonTurns = 2; state.poisonDmg = Math.floor(10 * (1 + (state.itemPoisonBoost || 0) / 100)); desc += `🖤 Ignore 50% DEF + Poison nécrotique ${state.poisonDmg}/tour (2 tours) ! `; }
+  if (skillId === 'nec_r2') {
+    state.pHp = Math.min(state.pHp + pdmg, state.maxHp);
+    if (Array.isArray(state.necUndeads)) {
+      const MAX = state.necMaxUndead || 3;
+      if (state.necUndeads.length < MAX) {
+        const sMult = state.necEliteSummons ? 1.8 : 1;
+        state.necUndeads.push({ role: 'skeleton', atk: Math.floor((state.baseAtk || 10) * 0.20 * sMult), hp: 50, maxHp: 50, shieldReady: true, shieldCount: 1 });
+        desc += `💀 Drain 25% HP (+${pdmg}) + Squelette invoqué (${state.necUndeads.length}/${MAX}) ! `;
+      } else desc += `💀 Drain 25% HP (+${pdmg}) [Armée pleine] ! `;
+    } else desc += `💀 Drain 25% HP (+${pdmg}) ! `;
+  }
+  if (skillId === 'nec_r3') {
+    if (Array.isArray(state.necUndeads) && state.necUndeads.length > 0) {
+      const aliveMobs = state.monsters?.filter(m => m.alive) || [];
+      let aoeTotal = 0;
+      for (const u of state.necUndeads) {
+        for (const mob of aliveMobs) {
+          const dmgU = u.atk || 0;
+          mob.hp = Math.max(0, mob.hp - dmgU);
+          if (mob.hp <= 0 && mob.alive) mob.alive = false;
+          aoeTotal += dmgU;
+        }
+      }
+      state.mHp = state.monsters?.[state.targetIndex]?.hp ?? state.mHp;
+      desc += `☠️ Explosion AoE ×2.5 + Armée (${aoeTotal} supp.) ! `;
+    } else desc += `☠️ Explosion Cadavérique AoE ×2.5 ! `;
+  }
+  // ÉLÉMENTALISTE
+  if (skillId === 'ele_r1') { state.eleBurnTurns = 2; state.eleBurnDmg = Math.floor(15 * (1 + (state.itemElementalAmp || 0) / 100)); desc += `🔥 Ignore 40% DEF + Brûlure ${state.eleBurnDmg}/tour (2 tours) ! `; }
+  if (skillId === 'ele_r2') { state.pHp = Math.min(state.pHp + pdmg, state.maxHp); desc += `💜 Drain 25% HP (+${pdmg}) ! `; }
+  if (skillId === 'ele_r3') { const sd = Math.floor(state.maxHp * 0.08); state.pHp = Math.max(1, state.pHp - sd); desc += `⚡ ×3 ignore DEF (-${sd} HP) ! `; }
+  // BARDE
+  if (skillId === 'brd_r1') { state.brdAtkBuff = (state.brdAtkBuff || 0) + 20; state.brdAtkBuffTurns = 1; state.brdAtkBuffMaxTurns = 1; desc += `🎵 ×2 dégâts + ATK +20% ce tour ! `; }
+  if (skillId === 'brd_r2') { state.pHp = Math.min(state.pHp + pdmg, state.maxHp); state.mAtk = Math.floor(state.mAtk * 0.70); const tmBrd = state.monsters?.[state.targetIndex]; if (tmBrd) tmBrd.atk = state.mAtk; desc += `🎶 Drain 20% HP (+${pdmg}) + ATK -30% ! `; }
+  if (skillId === 'brd_r3') { state.brdAtkBuff = (state.brdAtkBuff || 0) + 30; state.brdAtkBuffTurns = 2; state.brdAtkBuffMaxTurns = 2; desc += `🎺 ×2.5 dégâts + ATK +30% (2 tours) ! `; }
+  // ASSASSIN
+  if (skillId === 'ass_r1') desc += `🗡️ Lame Rapide — Crit ×2.5 ignore 40% DEF ! `;
+  if (skillId === 'ass_r2') { state.poisonTurns = 3; state.poisonDmg = Math.floor(25 * (1 + (state.itemPoisonBoost || 0) / 100)); desc += `☠️ Poison ${state.poisonDmg}/tour (3 tours) ! `; }
+  if (skillId === 'ass_r3') desc += `⚔️ Barrage ×3 crits 80% ATK ! `;
+  // RÔDEUR
+  if (skillId === 'rng_r1') { desc += `🎯 Crit ×2.0${state.wolfActive ? ' + Loup attaque' : ''} ! `; }
+  if (skillId === 'rng_r2') { state.poisonTurns = 4; state.poisonDmg = Math.floor(15 * (1 + (state.itemPoisonBoost || 0) / 100)); if (state.wolfActive) { const h = Math.floor(state.maxHp * 0.08); state.pHp = Math.min(state.pHp + h, state.maxHp); desc += `🌿 Poison ${state.poisonDmg}/tour (4 tours) + Soin +${h} HP (Loup) ! `; } else desc += `🌿 Poison ${state.poisonDmg}/tour (4 tours) ! `; }
+  if (skillId === 'rng_r3') { desc += `🐾 2 flèches 90% ATK${state.wolfActive ? ' + Loup ×2' : ''} ! `; }
+  // CHASSEUR DE PRIMES
+  if (skillId === 'bnt_r1') { state.bntGoldBonus = Math.max(state.bntGoldBonus || 1, 1.25); state.bntXpBonus = Math.max(state.bntXpBonus || 1, 1.25); desc += `🎯 Crit ×2.0 + Gold/XP +25% ! `; }
+  if (skillId === 'bnt_r2') { state.poisonTurns = 3; state.poisonDmg = Math.floor(12 * (1 + (state.itemPoisonBoost || 0) / 100)); state.mDef = Math.floor(state.mDef * 0.80); const tmBnt = state.monsters?.[state.targetIndex]; if (tmBnt) tmBnt.def = state.mDef; desc += `💰 Poison ${state.poisonDmg}/tour (3 tours) + DEF -20% ! `; }
+  if (skillId === 'bnt_r3') desc += `🏹 3 frappes 70% ATK ! `;
+  // FORGEUR
+  if (skillId === 'for_r1') desc += `🔧 ×2 dégâts + ${(state.forTurrets?.length || 0) * 15} bonus tourelles ! `;
+  if (skillId === 'for_r2') { const turrets = state.forTurrets?.length || 0; state.poisonTurns = 3; state.poisonDmg = Math.floor((8 + turrets * 4) * (1 + (state.itemPoisonBoost || 0) / 100)); desc += `💣 Gaz Toxique — Poison ${state.poisonDmg}/tour (3 tours) ! `; }
+  if (skillId === 'for_r3') {
+    state.absorbTurns = 1; state.absorbPct = 50;
+    if (Array.isArray(state.forTurrets) && state.forTurrets.length < (state.forMaxTurrets || 5)) {
+      const miniAtk = Math.floor((state.baseAtk || 10) * 0.15 * (1 + (state.itemTurretPower || 0) / 100));
+      state.forTurrets.push({ atk: miniAtk, atkMult: 1 });
+      desc += `🛡️ Absorption 50% + Mini-tourelle (ATK:${miniAtk}) ! `;
+    } else desc += `🛡️ Absorption 50% du prochain coup ! `;
+  }
+
   // ── CHOIX ACTIFS BARDE ─────────────────────────────────────────────────────
   if (skillId === 'brd_choice_24b') {
     state.monsterSkipTurns = Math.max(state.monsterSkipTurns, 1) + 1;
@@ -1542,6 +1666,17 @@ export async function execute(interaction) {
     itemAbsorbUsed: false,
     itemPoisonApplied: false, // poison item (1×/combat)
     absorbPct: 60,         // absorb % du skill w3
+    // Effets items spécialisés (initialisés dans startCombat)
+    itemPoisonBoost: 0,
+    itemSummonPower: 0,
+    itemElementalAmp: 0,
+    itemAdaptiveArmor: 0,
+    itemHealPower: 0,
+    itemCritDev: 0,
+    itemTurretPower: 0,
+    itemRageFuel: 0,
+    itemSoulHarvest: 0,
+    itemManaShield: 0,
     bntGoldBonus: 1,       // bounty gold mult
     bntXpBonus: 1,
     bntExtraLoot: 0,
@@ -1740,6 +1875,16 @@ async function startCombat(state, msg, player, mode) {
     atk: baseAtk,
     def: baseDef,
     maxHp,
+    poisonBoost,
+    summonPower,
+    elementalAmp,
+    adaptiveArmor,
+    healPower,
+    critDevastation,
+    turretPower,
+    rageFuel,
+    soulHarvest,
+    manaShield,
   } = computeStats(player, weapon, armor, accessory);
   let pDef = baseDef;
   if (base.trait === "def_reduce" || extraTraits.includes("def_reduce"))
@@ -1921,6 +2066,17 @@ async function startCombat(state, msg, player, mode) {
       itemAbsorbUsed: false,
       itemPoisonApplied: false,
       absorbPct: 60,
+      // Effets d'items spécialisés
+      itemPoisonBoost:   poisonBoost   || 0,
+      itemSummonPower:   summonPower   || 0,
+      itemElementalAmp:  elementalAmp  || 0,
+      itemAdaptiveArmor: adaptiveArmor || 0,
+      itemHealPower:     healPower     || 0,
+      itemCritDev:       critDevastation || 0,
+      itemTurretPower:   turretPower   || 0,
+      itemRageFuel:      rageFuel      || 0,
+      itemSoulHarvest:   soulHarvest   || 0,
+      itemManaShield:    manaShield    || 0,
       bntGoldBonus: 1,
       bntXpBonus: 1,
       bntExtraLoot: 0,

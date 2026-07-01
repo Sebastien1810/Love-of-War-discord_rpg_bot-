@@ -246,6 +246,62 @@ export const SKILLS = {
   ],
 };
 
+// ─── SORTS DE REMPLACEMENT ────────────────────────────────────────────────────
+// Remplacent les sorts de base (w1/w2/w3, m1/m2/m3, a1/a2/a3) une fois spécialisé.
+// 3 sorts par spécialisation × 10 spécialisations = 30 sorts.
+export const REPLACEMENT_SKILLS = {
+  paladin: [
+    { id: 'pal_r1', name: 'Frappe de Lumière',     emoji: '✨', unlockLevel: 1,  cooldownTurns: 3, desc: '2× dégâts + soin 15% des dégâts infligés.' },
+    { id: 'pal_r2', name: 'Cri Sacré',             emoji: '📯', unlockLevel: 8,  cooldownTurns: 4, desc: 'ATK monstre -40% + immunité 1 tour.' },
+    { id: 'pal_r3', name: 'Égide de Foi',          emoji: '🛡️', unlockLevel: 15, cooldownTurns: 5, desc: 'Absorbe 80% dégâts ce tour + soin 15% HP max.' },
+  ],
+  berserker: [
+    { id: 'brs_r1', name: 'Frappe Dévastatrice',   emoji: '💢', unlockLevel: 1,  cooldownTurns: 3, desc: '3× dégâts, te blesse de 8% HP max.' },
+    { id: 'brs_r2', name: 'Rugissement de Guerre', emoji: '😤', unlockLevel: 8,  cooldownTurns: 4, desc: 'ATK monstre -50% + ta propre ATK +50% (3 tours).' },
+    { id: 'brs_r3', name: 'Peau de Roc',           emoji: '🪨', unlockLevel: 15, cooldownTurns: 5, desc: 'Dégâts reçus -70% pendant 2 tours.' },
+  ],
+  dk: [
+    { id: 'dk_r1', name: 'Frappe Corrompue',       emoji: '💀', unlockLevel: 1,  cooldownTurns: 3, desc: '2.5× dégâts + poison 15/tour (3 tours).' },
+    { id: 'dk_r2', name: 'Cri des Damnés',         emoji: '🌑', unlockLevel: 8,  cooldownTurns: 4, desc: 'ATK monstre -35% + DEF monstre -20%.' },
+    { id: 'dk_r3', name: 'Armure de Sang',         emoji: '🩸', unlockLevel: 15, cooldownTurns: 5, desc: '50% des dégâts reçus convertis en soin (3 tours).' },
+  ],
+  necro: [
+    { id: 'nec_r1', name: 'Toucher de Nécromancie', emoji: '🖤', unlockLevel: 1,  cooldownTurns: 3, desc: 'Ignore 50% DEF + poison nécrotique 10/tour (2 tours).' },
+    { id: 'nec_r2', name: 'Drain des Morts',        emoji: '💀', unlockLevel: 8,  cooldownTurns: 4, desc: 'Draine 25% HP actuels + invoque 1 squelette.' },
+    { id: 'nec_r3', name: 'Explosion Cadavérique',  emoji: '☠️', unlockLevel: 15, cooldownTurns: 5, desc: '2.5× ATK AoE + invocations attaquent ce tour.' },
+  ],
+  elementalist: [
+    { id: 'ele_r1', name: 'Projectile de Plasma',  emoji: '🔥', unlockLevel: 1,  cooldownTurns: 3, desc: 'Ignore 40% DEF + brûlure 15/tour (2 tours).' },
+    { id: 'ele_r2', name: 'Drain Élémentaire',     emoji: '💜', unlockLevel: 8,  cooldownTurns: 4, desc: 'Draine 25% HP actuels + soin du même montant.' },
+    { id: 'ele_r3', name: 'Éclair Suprême',        emoji: '⚡', unlockLevel: 15, cooldownTurns: 5, desc: '3× dégâts ignore DEF, coûte 8% HP max.' },
+  ],
+  bard: [
+    { id: 'brd_r1', name: 'Note Explosive',        emoji: '🎵', unlockLevel: 1,  cooldownTurns: 3, desc: '2× dégâts + ATK +20% ce tour.' },
+    { id: 'brd_r2', name: 'Mélodie Affaiblissante',emoji: '🎶', unlockLevel: 8,  cooldownTurns: 4, desc: 'Draine 20% HP + ATK monstre -30%.' },
+    { id: 'brd_r3', name: 'Crescendo Arcanique',   emoji: '🎺', unlockLevel: 15, cooldownTurns: 5, desc: '2.5× dégâts + ATK buff +30% pendant 2 tours.' },
+  ],
+  assassin: [
+    { id: 'ass_r1', name: 'Lame Rapide',           emoji: '🗡️', unlockLevel: 1,  cooldownTurns: 3, desc: 'Crit garanti ×2.5, ignore 40% DEF.' },
+    { id: 'ass_r2', name: 'Lancer Empoisonné',     emoji: '☠️', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 25/tour (3 tours), ignore 30% DEF.' },
+    { id: 'ass_r3', name: 'Barrage de Lames',      emoji: '⚔️', unlockLevel: 15, cooldownTurns: 5, desc: '3 frappes à 80% ATK, toutes critiques.' },
+  ],
+  ranger: [
+    { id: 'rng_r1', name: 'Tir de Traque',         emoji: '🎯', unlockLevel: 1,  cooldownTurns: 3, desc: 'Crit ×2.0 + loup attaque aussi ce tour.' },
+    { id: 'rng_r2', name: 'Flèche Sauvage',        emoji: '🌿', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 15/tour (4 tours) + soin 8% HP si loup actif.' },
+    { id: 'rng_r3', name: 'Salve de Meute',        emoji: '🐾', unlockLevel: 15, cooldownTurns: 5, desc: '2 flèches 90% ATK + loup attaque 2×.' },
+  ],
+  bounty: [
+    { id: 'bnt_r1', name: 'Tir Marqué',            emoji: '🎯', unlockLevel: 1,  cooldownTurns: 3, desc: 'Crit ×2.0 + Gold/XP +25% ce combat.' },
+    { id: 'bnt_r2', name: 'Fléchette Toxique',     emoji: '💰', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 12/tour (3 tours) + DEF monstre -20%.' },
+    { id: 'bnt_r3', name: 'Tir Répétitif',         emoji: '🏹', unlockLevel: 15, cooldownTurns: 5, desc: '3 frappes à 70% ATK.' },
+  ],
+  forgeur: [
+    { id: 'for_r1', name: 'Frappe de Forge',       emoji: '🔧', unlockLevel: 1,  cooldownTurns: 3, desc: '2× dégâts + 15 dmg bonus par tourelle active.' },
+    { id: 'for_r2', name: 'Gaz Toxique',           emoji: '💣', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 8/tour (3 tours), amplifié par tourelles actives.' },
+    { id: 'for_r3', name: 'Bouclier de Débris',    emoji: '🛡️', unlockLevel: 15, cooldownTurns: 5, desc: 'Absorbe 50% dégâts ce tour + déploie une mini-tourelle.' },
+  ],
+};
+
 // ─── ARBRE DE SPÉCIALISATION (choices Niv.20-100 existants, inchangés) ────────
 export const SPEC_TREE = {
   warrior: {
@@ -324,7 +380,13 @@ export function getPendingSpecs(playerClass, level, skillSpecs) {
 }
 
 export function getPlayerSkills(playerClass, level, skillSpecs = {}, specialization = null) {
-  const base = (SKILLS[playerClass] || []).filter((s) => s.unlockLevel <= level);
+  // Sorts de remplacement si spécialisé — remplacent les sorts de base de la classe
+  let base;
+  if (specialization && REPLACEMENT_SKILLS[specialization]) {
+    base = REPLACEMENT_SKILLS[specialization].filter(s => s.unlockLevel <= level);
+  } else {
+    base = (SKILLS[playerClass] || []).filter((s) => s.unlockLevel <= level);
+  }
   const specSkills = [];
   if (specialization && SPEC_SKILLS[specialization]) {
     for (const sk of SPEC_SKILLS[specialization]) {
@@ -784,6 +846,17 @@ export const EFFECTS = {
   absorb:         { label: "Absorption",        desc: (v) => `Réduit les dégâts reçus de ${v}% une fois/combat` },
   enrage_self:    { label: "Frénésie",          desc: (v) => `ATK +${v}% quand HP < 30%` },
   crit_reduction: { label: "Anti-Crit",         desc: (v) => `Réduit les coups critiques reçus de ${v}%` },
+  // ── Effets spécialisations (Niv.10+) ───────────────────────────────────────
+  poison_boost:     { label: "Venin Amplifié",           desc: (v) => `Dégâts de poison +${v}%` },
+  summon_power:     { label: "Maîtrise des Invocations", desc: (v) => `ATK invocations +${v}%` },
+  elemental_amp:    { label: "Amplification Élémentaire",desc: (v) => `Sorts élémentaires +${v}% dégâts` },
+  adaptive_armor:   { label: "Armure Adaptative",        desc: (v) => `DEF +${v}% quand HP < 50%` },
+  heal_power:       { label: "Touche Guérisseuse",       desc: (v) => `Tous les soins +${v}%` },
+  crit_devastation: { label: "Dévastation Critique",     desc: (v) => `Multiplicateur de critique +${v}%` },
+  turret_power:     { label: "Surcharge Mécanique",      desc: (v) => `ATK tourelles +${v}%` },
+  rage_fuel:        { label: "Carburant de Rage",        desc: (v) => `Réduit CD aléatoire de ${v} tour(s) par frappe` },
+  soul_harvest:     { label: "Moisson d'Âmes",           desc: (v) => `+${v} HP soignés par kill` },
+  mana_shield:      { label: "Bouclier de Mana",         desc: (v) => `25% chance d'absorber ${v}% des dégâts reçus` },
 };
 
 export const TRAITS = {
@@ -993,7 +1066,17 @@ export function computeStats(player, weapon, armor, accessory = null) {
       + n(weapon?.hp_bonus)    + n(weapon?.rolled_hp)
       + n(armor?.hp_bonus)     + n(armor?.rolled_hp)
       + n(accessory?.hp_bonus) + n(accessory?.rolled_hp),
-    critReduction: Math.min(effectSum('crit_reduction'), 60),
+    critReduction:   Math.min(effectSum('crit_reduction'), 60),
+    poisonBoost:     effectSum('poison_boost'),
+    summonPower:     effectSum('summon_power'),
+    elementalAmp:    effectSum('elemental_amp'),
+    adaptiveArmor:   effectSum('adaptive_armor'),
+    healPower:       effectSum('heal_power'),
+    critDevastation: effectSum('crit_devastation'),
+    turretPower:     effectSum('turret_power'),
+    rageFuel:        effectSum('rage_fuel'),
+    soulHarvest:     effectSum('soul_harvest'),
+    manaShield:      effectSum('mana_shield'),
   };
 }
 

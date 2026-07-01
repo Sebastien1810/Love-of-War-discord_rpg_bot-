@@ -525,6 +525,56 @@ export async function initDatabase() {
       `);
     }
 
+    // ─── ITEMS SPÉCIALISATIONS (idempotent) ──────────────────────────────────
+    const { rows: specItemCheck } = await client.query(
+      "SELECT 1 FROM items WHERE name = 'Marteau Sacré'"
+    );
+    if (!specItemCheck.length) {
+      await client.query(`
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_key) VALUES
+        -- Paladin (heal_power)
+        ('Marteau Sacré',             'weapon',    'epic',      38,  0,   0,  'heal_power',      20, 'castle'),
+        ('Bouclier du Paladin',       'armor',     'epic',       0, 40,  60,  'heal_power',      15, 'castle'),
+        ('Relique de Lumière',        'accessory', 'rare',       0, 10,  25,  'heal_power',      10, 'ruins'),
+        -- Berserker (rage_fuel)
+        ('Hache de Frénésie',         'weapon',    'epic',      50,  0,   0,  'rage_fuel',        1, 'castle'),
+        ('Médaillon du Berserker',    'accessory', 'rare',      12,  0,   0,  'rage_fuel',        1, 'ruins'),
+        ('Armure de Rage',            'armor',     'epic',       0, 25,  40,  'rage_fuel',        1, 'castle'),
+        -- Chevalier de la Mort (poison_boost + soul_harvest)
+        ('Lame Maudite du DK',        'weapon',    'epic',      42,  0,   0,  'poison_boost',    30, 'castle'),
+        ('Suaire Ténébreux',          'armor',     'epic',       0, 28,  50,  'soul_harvest',    30, 'castle'),
+        ('Anneau des Damnés',         'accessory', 'rare',       8,  0,  15,  'soul_harvest',    20, 'ruins'),
+        -- Nécromancien (summon_power)
+        ('Grimoire Nécrotique',       'weapon',    'epic',      32,  0,   0,  'summon_power',    25, 'castle'),
+        ('Linceul Invocateur',        'armor',     'epic',       0, 20,  45,  'summon_power',    20, 'castle'),
+        ('Fémur Runique',             'accessory', 'rare',       0,  0,  20,  'summon_power',    10, 'ruins'),
+        -- Élémentaliste (elemental_amp)
+        ('Sceptre Élémentaire',       'weapon',    'epic',      36,  0,   0,  'elemental_amp',   25, 'castle'),
+        ('Robe des Éléments',         'armor',     'epic',       0, 15,  40,  'elemental_amp',   20, 'castle'),
+        ('Gemme Élémentaire',         'accessory', 'rare',       8,  0,   0,  'elemental_amp',   12, 'ruins'),
+        -- Barde (heal_power + mana_shield)
+        ('Luth des Guerriers',        'weapon',    'rare',      22,  0,   0,  'heal_power',      12, 'ruins'),
+        ('Habit Bardique',            'armor',     'rare',       0, 14,  30,  'mana_shield',     15, 'ruins'),
+        ('Plectre Enchanté',          'accessory', 'common',     8,  0,   0,  'heal_power',       6, 'forest'),
+        -- Assassin (crit_devastation)
+        ('Stylet de l''Ombre',        'weapon',    'epic',      38,  0,   0,  'crit_devastation',25, 'castle'),
+        ('Masque de l''Assassin',     'armor',     'rare',       0, 18,  30,  'crit_devastation',15, 'ruins'),
+        ('Bague du Sicaire',          'accessory', 'rare',      10,  0,   0,  'crit_devastation',10, 'ruins'),
+        -- Rôdeur (summon_power + adaptive_armor)
+        ('Arc de la Forêt Ancienne',  'weapon',    'epic',      34,  0,   0,  'summon_power',    20, 'castle'),
+        ('Cape Sauvage',              'armor',     'epic',       0, 20,  50,  'adaptive_armor',  20, 'castle'),
+        ('Amulette du Loup Alpha',    'accessory', 'rare',       0,  0,  25,  'summon_power',    12, 'ruins'),
+        -- Chasseur de Primes (crit_devastation + mana_shield)
+        ('Arbalète de Chasseur',      'weapon',    'epic',      36,  0,   0,  'crit_devastation',20, 'castle'),
+        ('Armure du Mercenaire',      'armor',     'rare',       0, 18,  35,  'mana_shield',     15, 'ruins'),
+        ('Médaillon de Prime',        'accessory', 'rare',       8,  0,  10,  'mana_shield',     10, 'ruins'),
+        -- Forgeur (turret_power)
+        ('Clé à Molette Runique',     'weapon',    'epic',      32,  0,   0,  'turret_power',    30, 'castle'),
+        ('Armure Mécanique Lourde',   'armor',     'epic',       0, 38,  40,  'turret_power',    20, 'castle'),
+        ('Module Amélioré',           'accessory', 'rare',      10,  0,   0,  'turret_power',    15, 'ruins')
+      `);
+    }
+
     // ─── SEED DONJONS (idempotent) ────────────────────────────────────────────
     const { rows: dungeonCount } = await client.query("SELECT COUNT(*) FROM dungeons");
     if (parseInt(dungeonCount[0].count) === 0) {

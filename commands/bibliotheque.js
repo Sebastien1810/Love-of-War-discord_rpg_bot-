@@ -5,7 +5,7 @@ import {
   ThumbnailBuilder, SeparatorBuilder,
 } from 'discord.js';
 import { pool } from '../utils/database.js';
-import { SPRITES, getSpriteAttachment, TRAITS, MONSTER_MATERIALS, SPEC_SKILLS, RECIPES } from '../utils/game.js';
+import { SPRITES, getSpriteAttachment, TRAITS, MONSTER_MATERIALS, SPEC_SKILLS, REPLACEMENT_SKILLS, RECIPES } from '../utils/game.js';
 
 function getEldricDialogue(player) {
   if (player.level >= 50) return "Impressionnant. Peu atteignent ton niveau. Mais même toi, tu as encore des choses à apprendre.";
@@ -225,9 +225,13 @@ function buildSpecGuideContainer(player, userId) {
   const branches = SPEC_GUIDE[player.class] || [];
   const className = { warrior: 'Guerrier', mage: 'Mage', archer: 'Archer' }[player.class] || player.class;
 
-  const branchLines = branches.map(b =>
-    `**${b.name} ${b.emoji}**\n✅ ${b.pros}\n⚠️ ${b.cons}`,
-  ).join('\n\n');
+  const branchLines = branches.map(b => {
+    const replSkills = (REPLACEMENT_SKILLS[b.key] || [])
+      .map(s => `${s.emoji} **${s.name}** *(Niv.${s.unlockLevel})* — ${s.desc}`)
+      .join('\n');
+    return `**${b.name} ${b.emoji}**\n✅ ${b.pros}\n⚠️ ${b.cons}` +
+      (replSkills ? `\n*Sorts de remplacement :*\n${replSkills}` : '');
+  }).join('\n\n');
 
   const text = `⚡ **Guide des Spécialisations — ${className}**\n\n` +
     `**Eldric :** *"Tu es prêt à choisir ta voie. Voici ce que je sais de chacune :"*\n\n` +
@@ -255,11 +259,22 @@ function buildSpecDetailContainer(player, userId) {
     ? skills.map(s => `${s.emoji} **${s.name}** *(Niv.${s.unlockLevel})* — ${s.desc}`).join('\n')
     : 'Aucun sort de spécialisation débloqué pour l\'instant.';
 
+  const replSkillsAll = REPLACEMENT_SKILLS[player.specialization] || [];
+  const replUnlocked = replSkillsAll.filter(s => s.unlockLevel <= player.level);
+  const replLocked   = replSkillsAll.filter(s => s.unlockLevel >  player.level);
+  const replLines = [
+    ...replUnlocked.map(s => `${s.emoji} **${s.name}** *(Niv.${s.unlockLevel})* — ${s.desc}`),
+    ...replLocked.map(s => `🔒 ~~${s.name}~~ *(débloqué au Niv.${s.unlockLevel})*`),
+  ].join('\n');
+
   const text = branch
     ? `⚡ **Ta voie — ${branch.name} ${branch.emoji}**\n\n` +
       `✅ ${branch.pros}\n⚠️ ${branch.cons}\n\n` +
-      `📜 **Sorts débloqués (Niv.${player.level}) :**\n${skillLines}`
-    : `⚡ **Ta voie — ${player.specialization}**\n\n📜 **Sorts débloqués (Niv.${player.level}) :**\n${skillLines}`;
+      (replLines ? `🗡️ **Sorts de remplacement :**\n${replLines}\n\n` : '') +
+      `📜 **Sorts de spécialisation débloqués (Niv.${player.level}) :**\n${skillLines}`
+    : `⚡ **Ta voie — ${player.specialization}**\n\n` +
+      (replLines ? `🗡️ **Sorts de remplacement :**\n${replLines}\n\n` : '') +
+      `📜 **Sorts débloqués (Niv.${player.level}) :**\n${skillLines}`;
 
   return new ContainerBuilder()
     .setAccentColor(0x3498db)

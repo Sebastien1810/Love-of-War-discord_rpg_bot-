@@ -25,7 +25,7 @@ const CATEGORIES = [
       '`/attack` — Partir au combat. Choisis ta zone et ton mode (auto ou interactif).\n' +
       '`/profile` — Voir ton profil, tes stats et ton équipement actuel.\n' +
       '`/myprofile` — Version rapide de ton profil.\n' +
-      '`/inventaire` — Gérer ton inventaire, équiper des items, voir tes matériaux.',
+      '`/inventory` — Gérer ton inventaire, équiper des items, voir tes matériaux.',
   },
   {
     id: 'progression',

@@ -14,10 +14,17 @@ export async function execute(interaction) {
   if (rows.length) return interaction.reply({ content: '⚔️ Vous avez déjà un personnage ! Utilisez `/profile` pour le voir.', ephemeral: true });
 
   // Step 1 — Class selection
+  const loreText =
+    '*Il y a des siècles, les dieux ont abandonné ce monde.\n' +
+    'Ce qu\'ils ont laissé derrière eux : des ruines, des monstres,\n' +
+    'et des légendes oubliées.\n' +
+    'Tu es l\'une d\'elles — tu l\'ignores encore.\n' +
+    'Il est temps de leur rappeler ton nom.*';
+
   const classEmbed = new EmbedBuilder()
     .setTitle('⚔️ Choisissez votre classe !')
     .setColor(0xc9a84c)
-    .setDescription('Votre personnage est unique et permanent. Choisissez avec soin.')
+    .setDescription(`${loreText}\n\nVotre personnage est unique et permanent. Choisissez avec soin.`)
     .addFields(
       { name: `${CLASSES.warrior.emoji} Guerrier`, value: `${CLASSES.warrior.description}\n❤️ **${CLASSES.warrior.base.hp}** HP | ⚔️ **${CLASSES.warrior.base.atk}** ATK | 🛡️ **${CLASSES.warrior.base.def}** DEF`, inline: false },
       { name: `${CLASSES.mage.emoji} Mage`,        value: `${CLASSES.mage.description}\n❤️ **${CLASSES.mage.base.hp}** HP | ⚔️ **${CLASSES.mage.base.atk}** ATK | 🛡️ **${CLASSES.mage.base.def}** DEF`,    inline: false },

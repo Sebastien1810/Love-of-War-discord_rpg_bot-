@@ -193,6 +193,15 @@ async function completeDungeon(msg, state, player, config, zone) {
 
   // Sauvegarde XP, gold et HP — level up géré via processLevelUp (harmonisé avec le solo)
   const result = processLevelUp(player, xpGained);
+
+  // Level up sans être à HP pleins → préserve le % de vie sur le nouveau max
+  // (pas de changement si pas de level up : state.playerHp reste tel quel).
+  let newHp = state.playerHp;
+  if (result.leveledUp) {
+    const hpPercent = Math.max(0, Math.min(1, state.playerHp / state.playerMaxHp));
+    newHp = Math.max(1, Math.floor(result.max_hp * hpPercent));
+  }
+
   await pool.query(
     `UPDATE players SET
       hp     = GREATEST(1, $1::integer),
@@ -203,7 +212,7 @@ async function completeDungeon(msg, state, player, config, zone) {
       max_hp = $6::integer,
       gold   = GREATEST(0, gold::integer + $7::integer)
      WHERE user_id = $8`,
-    [state.playerHp, result.xp, result.level, result.atk, result.def, result.max_hp, goldGained, userId]
+    [newHp, result.xp, result.level, result.atk, result.def, result.max_hp, goldGained, userId]
   );
 
   // Cooldown 15 minutes
@@ -359,6 +368,13 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
         if (!memberPlayer) continue;
         const result = processLevelUp(memberPlayer, xp);
 
+        // Level up sans être à HP pleins → préserve le % de vie sur le nouveau max
+        let newHp = ms?.hp ?? 1;
+        if (result.leveledUp && ms?.maxHp) {
+          const hpPercent = Math.max(0, Math.min(1, ms.hp / ms.maxHp));
+          newHp = Math.max(1, Math.floor(result.max_hp * hpPercent));
+        }
+
         await pool.query(
           `UPDATE players SET
             hp     = $1::integer,
@@ -369,7 +385,7 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
             max_hp = $6::integer,
             gold   = GREATEST(0, gold::integer + $7::integer)
            WHERE user_id = $8`,
-          [ms?.hp ?? 1, result.xp, result.level, result.atk, result.def, result.max_hp, gold, m.user_id]
+          [newHp, result.xp, result.level, result.atk, result.def, result.max_hp, gold, m.user_id]
         );
         const { rows: itemRows } = await pool.query('SELECT * FROM items WHERE name = $1', [config.exclusive_item]);
         let itemText = '';

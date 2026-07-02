@@ -429,6 +429,13 @@ async function processVictory(
   let hpAfter;
   if (wasFullHp && leveledUp) {
     hpAfter = newMaxHp;
+  } else if (leveledUp) {
+    // Level up en cours de combat sans être à HP pleins → préserve le % de vie
+    // (pas la valeur absolue) sur le nouveau max, pour éviter l'incohérence
+    // "HP bas par rapport au nouveau max" une fois au sanctuaire.
+    const oldRealMaxHp = realMaxHp || player.max_hp;
+    const hpPercent = Math.max(0, Math.min(1, hpNow / oldRealMaxHp));
+    hpAfter = Math.min(Math.max(1, Math.floor(newMaxHp * hpPercent)) + regenBonus, newMaxHp);
   } else {
     hpAfter = Math.min(Math.max(1, hpNow) + regenBonus, newMaxHp);
   }
@@ -663,7 +670,16 @@ async function processVictoryMulti(state, player, userId) {
   const regenBonus = getStatBonus(weapon, armor, 'regen', accessory);
   const hpNow = Math.max(0, state.pHp || 1);
   const wasFullHp = hpNow >= (state.maxHp || player.max_hp);
-  const hpAfter = wasFullHp && leveledUp ? newMaxHp : Math.min(Math.max(1, hpNow) + regenBonus, newMaxHp);
+  let hpAfter;
+  if (wasFullHp && leveledUp) {
+    hpAfter = newMaxHp;
+  } else if (leveledUp) {
+    const oldRealMaxHp = state.maxHp || player.max_hp;
+    const hpPercent = Math.max(0, Math.min(1, hpNow / oldRealMaxHp));
+    hpAfter = Math.min(Math.max(1, Math.floor(newMaxHp * hpPercent)) + regenBonus, newMaxHp);
+  } else {
+    hpAfter = Math.min(Math.max(1, hpNow) + regenBonus, newMaxHp);
+  }
   const netGold = Math.max(0, totalGold - (state.goldStolen || 0));
   const killCount = state.monsters.length;
   console.log(`[DEBUG HP] multi-mob hpNow=${hpNow} newMaxHp=${newMaxHp} hpAfter=${hpAfter}`);

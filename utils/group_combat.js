@@ -235,9 +235,20 @@ async function endGroupCombat(state, group, client) {
       if (!p) continue;
 
       const result = processLevelUp(p, shareXp);
+
+      // Level up sans être à HP pleins → préserve le % de vie sur le nouveau max
+      // (jamais d'augmentation automatique des HP si pas de level up).
+      let newHp = p.hp;
+      if (result.leveledUp) {
+        const { weapon, armor, accessory } = await fetchEquipped(p);
+        const oldRealMaxHp = computeStats(p, weapon, armor, accessory).maxHp;
+        const hpPercent = Math.max(0, Math.min(1, p.hp / oldRealMaxHp));
+        newHp = Math.max(1, Math.floor(result.max_hp * hpPercent));
+      }
+
       await pool.query(
         `UPDATE players SET
-          hp     = GREATEST(1, LEAST(hp::integer, $1::integer)),
+          hp     = GREATEST(1, $1::integer),
           xp     = $2::integer,
           level  = $3::integer,
           atk    = $4::integer,
@@ -245,7 +256,7 @@ async function endGroupCombat(state, group, client) {
           max_hp = $6::integer,
           gold   = GREATEST(0, gold::integer + $7::integer)
          WHERE user_id = $8`,
-        [result.max_hp, result.xp, result.level, result.atk, result.def, result.max_hp, shareGold, m.user_id]
+        [newHp, result.xp, result.level, result.atk, result.def, result.max_hp, shareGold, m.user_id]
       );
       for (const [matName, qty] of matEntries) {
         const matResult = await pool.query('SELECT id FROM materials WHERE name = $1', [matName]);

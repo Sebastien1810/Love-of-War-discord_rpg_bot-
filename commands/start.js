@@ -10,8 +10,9 @@ export async function execute(interaction) {
   const userId = interaction.user.id;
   const username = interaction.user.username;
 
-  const { rows } = await pool.query('SELECT user_id FROM players WHERE user_id=$1', [userId]);
-  if (rows.length) return interaction.reply({ content: '⚔️ Vous avez déjà un personnage ! Utilisez `/profile` pour le voir.', ephemeral: true });
+  const { rows } = await pool.query('SELECT user_id, class FROM players WHERE user_id=$1', [userId]);
+  if (rows.length && rows[0].class) return interaction.reply({ content: '⚔️ Vous avez déjà un personnage ! Utilisez `/profile` pour le voir.', ephemeral: true });
+  const hasExistingRow = rows.length > 0; // ligne conservée par /adminreset, classe à NULL — on choisit une nouvelle classe sans recréer la ligne
 
   // Step 1 — Class selection
   const loreText =
@@ -70,10 +71,19 @@ export async function execute(interaction) {
       const cls = CLASSES[selectedClass];
 
       const profName = PROFESSIONS[selectedClass]?.name || null;
-      await pool.query(`
-        INSERT INTO players (user_id, username, class, country, hp, max_hp, atk, def, xp_next, profession, craft_level, craft_xp)
-        VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 100, $8, 1, 0)
-      `, [userId, username, selectedClass, countryCode, cls.base.hp, cls.base.atk, cls.base.def, profName]);
+      if (hasExistingRow) {
+        await pool.query(`
+          UPDATE players SET
+            username=$2, class=$3, country=$4, hp=$5, max_hp=$5, atk=$6, def=$7,
+            xp_next=100, profession=$8, craft_level=1, craft_xp=0
+          WHERE user_id=$1
+        `, [userId, username, selectedClass, countryCode, cls.base.hp, cls.base.atk, cls.base.def, profName]);
+      } else {
+        await pool.query(`
+          INSERT INTO players (user_id, username, class, country, hp, max_hp, atk, def, xp_next, profession, craft_level, craft_xp)
+          VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 100, $8, 1, 0)
+        `, [userId, username, selectedClass, countryCode, cls.base.hp, cls.base.atk, cls.base.def, profName]);
+      }
 
       const successEmbed = new EmbedBuilder()
         .setTitle(`${cls.emoji} Bienvenue, ${username} le ${cls.name} !`)

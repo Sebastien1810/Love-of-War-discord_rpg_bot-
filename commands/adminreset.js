@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } from 'discord.js';
 import { pool } from '../utils/database.js';
-import { CLASSES, PROFESSIONS } from '../utils/game.js';
+import { CLASSES } from '../utils/game.js';
 
 export const data = new SlashCommandBuilder()
   .setName('adminreset')
@@ -41,7 +41,7 @@ export async function execute(interaction) {
       'Seront effacés : inventaires, matériaux, stats et historique PVP, cooldowns de donjon, ' +
       'progression des quêtes, achats boutique, annonces marché, fragments, groupes, maîtrise des sorts, ' +
       'succès et titres.\n\n' +
-      'Chaque joueur repart niveau 1 (classe et pays conservés).\n' +
+      'Chaque joueur repart niveau 1, **sans classe** — il devra refaire `/start` pour la choisir (pays conservé).\n' +
       'Les PNJ aventuriers (Aldric, Seïla, Morvyn) ne sont **pas** affectés.\n\n' +
       '**Cette action est irréversible.**'
     )
@@ -113,20 +113,23 @@ async function runGlobalReset() {
     const { rows: players } = await client.query('SELECT user_id, class FROM players');
 
     for (const { user_id, class: cls } of players) {
+      // La classe redevient NULL — le joueur doit refaire /start pour la choisir.
+      // hp/atk/def gardent une valeur (contrainte NOT NULL) dérivée de l'ancienne
+      // classe ; /start les écrasera de toute façon au moment du nouveau choix.
       const base = CLASSES[cls]?.base || CLASSES.warrior.base;
-      const profession = PROFESSIONS[cls]?.name || null;
       await client.query(`
         UPDATE players SET
           level=1, xp=0, xp_next=100, gold=0,
+          class=NULL,
           hp=$2, max_hp=$2, atk=$3, def=$4,
           monsters_killed=0, attacks_used=0, last_attack_reset=NOW(),
           equipped_weapon=NULL, equipped_armor=NULL, equipped_accessory=NULL,
           specialization=NULL, spec_chosen=false, skill_specs='{}', skill_choices='{}',
-          profession=$5, craft_level=1, craft_xp=0,
+          profession=NULL, craft_level=1, craft_xp=0,
           tutorial_flags='{}', active_title=NULL,
           last_daily=NULL, last_gold_heal=NULL, last_free_heal=NULL, last_zoltan_nego=NULL
         WHERE user_id=$1
-      `, [user_id, base.hp, base.atk, base.def, profession]);
+      `, [user_id, base.hp, base.atk, base.def]);
     }
 
     await client.query('COMMIT');

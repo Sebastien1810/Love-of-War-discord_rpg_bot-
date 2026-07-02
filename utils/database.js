@@ -278,6 +278,9 @@ export async function initDatabase() {
       ALTER TABLE inventory ADD COLUMN IF NOT EXISTS quantity        INTEGER     NOT NULL DEFAULT 1;
     `);
 
+    // ─── /adminreset — permet class=NULL le temps que le joueur refasse /start ─
+    await client.query(`ALTER TABLE players ALTER COLUMN class DROP NOT NULL;`);
+
     // ─── ITEMS — autoriser le type 'consumable' (potions) ─────────────────────
     await client.query(`
       ALTER TABLE items DROP CONSTRAINT IF EXISTS items_type_check;

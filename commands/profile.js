@@ -77,7 +77,7 @@ export async function execute(interaction) {
   const [{ rows }, { rows: achRows }, { rows: topSortRows }] = await Promise.all([
     pool.query("SELECT * FROM players WHERE user_id=$1", [target.id]),
     pool.query("SELECT COUNT(*) FROM player_achievements WHERE user_id=$1 AND unlocked=true AND achievement_key IN (SELECT key FROM achievements WHERE type='personal')", [target.id]).catch(() => ({ rows: [{ count: 0 }] })),
-    pool.query("SELECT skill_id, uses, mastery_level FROM spell_mastery WHERE user_id=$1 ORDER BY uses DESC LIMIT 3", [target.id]).catch(() => ({ rows: [] })),
+    pool.query("SELECT skill_id, uses, mastery_level FROM spell_mastery WHERE user_id=$1 AND mastery_level >= 2 ORDER BY uses DESC LIMIT 3", [target.id]).catch(() => ({ rows: [] })),
   ]);
   if (!rows.length)
     return interaction.editReply(`❌ **${target.username}** n'a pas encore de personnage.`);

@@ -1,11 +1,21 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool, getPlayer } from "../utils/database.js";
-import { hpBar } from "../utils/game.js";
+import { hpBar, computeStats } from "../utils/game.js";
 
 const HEAL_COOLDOWN_MS = 3600000; // 1 heure
 
 function healCost(missingHp) {
   return Math.max(10, Math.floor(missingHp * 0.8));
+}
+
+async function fetchInvItem(invId) {
+  if (!invId) return null;
+  const { rows } = await pool.query(
+    `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+     FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1`,
+    [invId],
+  );
+  return rows[0] || null;
 }
 
 function formatMs(ms) {
@@ -26,13 +36,20 @@ export async function execute(interaction) {
   if (!player || !player.class)
     return interaction.editReply("⚔️ Tu n'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !");
 
+  const [weapon, armor, accessory] = await Promise.all([
+    fetchInvItem(player.equipped_weapon),
+    fetchInvItem(player.equipped_armor),
+    fetchInvItem(player.equipped_accessory),
+  ]);
+  const { maxHp: realMaxHp } = computeStats(player, weapon, armor, accessory);
+
   // HP deja pleins
-  if (player.hp >= player.max_hp) {
+  if (player.hp >= realMaxHp) {
     return interaction.editReply(
       "Vos HP sont deja au maximum — **" +
         player.hp +
         "/" +
-        player.max_hp +
+        realMaxHp +
         "**\nPas besoin de vous soigner !",
     );
   }
@@ -51,7 +68,7 @@ export async function execute(interaction) {
     );
   }
 
-  const missingHp = player.max_hp - player.hp;
+  const missingHp = realMaxHp - player.hp;
   const cost = healCost(missingHp);
 
   // Pas assez d'or
@@ -73,19 +90,19 @@ export async function execute(interaction) {
 
   // Soin
   await pool.query(
-    "UPDATE players SET hp=max_hp, gold=gold-$1, last_gold_heal=NOW() WHERE user_id=$2",
-    [cost, userId],
+    "UPDATE players SET hp=$1, gold=gold-$2, last_gold_heal=NOW() WHERE user_id=$3",
+    [realMaxHp, cost, userId],
   );
 
   const embed = new EmbedBuilder()
     .setTitle("Soin complet !")
     .setColor(0x2ecc71)
     .setDescription(
-      hpBar(player.max_hp, player.max_hp) +
+      hpBar(realMaxHp, realMaxHp) +
         " **" +
-        player.max_hp +
+        realMaxHp +
         "/" +
-        player.max_hp +
+        realMaxHp +
         "** HP",
     )
     .addFields(

@@ -4,7 +4,26 @@ import {
   ThumbnailBuilder, SeparatorBuilder,
 } from 'discord.js';
 import { pool } from '../utils/database.js';
-import { SPRITES, getSpriteAttachment, sendTutorialTip } from '../utils/game.js';
+import { SPRITES, getSpriteAttachment, sendTutorialTip, computeStats } from '../utils/game.js';
+
+async function fetchInvItem(invId) {
+  if (!invId) return null;
+  const { rows } = await pool.query(
+    `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+     FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1`,
+    [invId],
+  );
+  return rows[0] || null;
+}
+
+async function getRealMaxHp(player) {
+  const [weapon, armor, accessory] = await Promise.all([
+    fetchInvItem(player.equipped_weapon),
+    fetchInvItem(player.equipped_armor),
+    fetchInvItem(player.equipped_accessory),
+  ]);
+  return computeStats(player, weapon, armor, accessory).maxHp;
+}
 
 const FREE_HEAL_DAILY_LIMIT = 20;
 const POTIONS = {
@@ -151,19 +170,21 @@ export async function execute(interaction) {
     }
 
     if (id === 'sera_rest') {
-      if (player.hp >= player.max_hp) {
+      const realMaxHp = await getRealMaxHp(player);
+      if (player.hp >= realMaxHp) {
         await interaction.editReply({ ...F, components: [BC(player, "Tu es déjà en pleine forme. Garde ton énergie.")] });
         return;
       }
-      await pool.query('UPDATE players SET hp=max_hp WHERE user_id=$1', [userId]);
-      const healed = player.max_hp - player.hp;
-      await interaction.editReply({ ...F, components: [BC({ ...player, hp: player.max_hp }, `Repose-toi ici. Je veille sur toi. ✨ +**${healed}** HP restaurés !`)] });
+      const healed = realMaxHp - player.hp;
+      await pool.query('UPDATE players SET hp=$1 WHERE user_id=$2', [realMaxHp, userId]);
+      await interaction.editReply({ ...F, components: [BC({ ...player, hp: realMaxHp }, `Repose-toi ici. Je veille sur toi. ✨ +**${healed}** HP restaurés !`)] });
       return;
     }
 
     // ─── SOIN GRATUIT (jusqu'à 20×/jour, reset à minuit) ────────────────────
     if (id === 'sera_heal') {
-      if (player.hp >= player.max_hp) {
+      const realMaxHp = await getRealMaxHp(player);
+      if (player.hp >= realMaxHp) {
         await interaction.editReply({ ...F, components: [BC(player, "Tu es déjà en pleine forme. Garde ton or.")] });
         return;
       }
@@ -178,19 +199,19 @@ export async function execute(interaction) {
         return;
       }
 
-      const healed = player.max_hp - player.hp;
+      const healed = realMaxHp - player.hp;
       const { rows: healRows } = await pool.query(
         `UPDATE players SET
-           hp = max_hp,
+           hp = $2,
            free_heal_count = CASE WHEN last_free_heal = CURRENT_DATE THEN free_heal_count + 1 ELSE 1 END,
            last_free_heal = CURRENT_DATE
          WHERE user_id=$1
          RETURNING free_heal_count`,
-        [userId],
+        [userId, realMaxHp],
       );
       const newCount = healRows[0]?.free_heal_count || usedToday + 1;
       await sendTutorialTip(userId, 'first_heal', i.channel, `Seraphina peut te soigner gratuitement jusqu'à ${FREE_HEAL_DAILY_LIMIT} fois par jour ! Pense à revenir chaque jour.`).catch(() => {});
-      await interaction.editReply({ ...F, components: [BC({ ...player, hp: player.max_hp }, `✨ Soin gratuit. **+${healed}** HP restaurés ! *(${newCount}/${FREE_HEAL_DAILY_LIMIT} aujourd'hui)*`)] });
+      await interaction.editReply({ ...F, components: [BC({ ...player, hp: realMaxHp }, `✨ Soin gratuit. **+${healed}** HP restaurés ! *(${newCount}/${FREE_HEAL_DAILY_LIMIT} aujourd'hui)*`)] });
       return;
     }
 

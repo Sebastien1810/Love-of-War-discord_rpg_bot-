@@ -781,11 +781,12 @@ export function getNamedBossLoot(zone) {
 
 // ─── VARIANTES ────────────────────────────────────────────────────────────────
 export const VARIANTS = [
-  { key: "normal",   label: null,       hpMult: 1.0, atkMult: 1.0, defMult: 1.0, lootBonus: 0,    xpMult: 1.0, chance: 0.55 },
-  { key: "enraged",  label: "Enragé",   hpMult: 0.8, atkMult: 1.4, defMult: 0.8, lootBonus: 0.05, xpMult: 1.2, chance: 0.20 },
-  { key: "colossal", label: "Colossal", hpMult: 1.8, atkMult: 0.8, defMult: 1.2, lootBonus: 0.15, xpMult: 1.5, chance: 0.15 },
-  { key: "swift",    label: "Rapide",   hpMult: 0.6, atkMult: 1.2, defMult: 0.7, lootBonus: 0,    xpMult: 1.1, chance: 0.07 },
-  { key: "ancient",  label: "Ancien",   hpMult: 1.3, atkMult: 1.3, defMult: 1.3, lootBonus: 0.25, xpMult: 2.0, chance: 0.03 },
+  { key: "normal",   label: null,        hpMult: 1.00, atkMult: 1.00, defMult: 1.00, lootBonus: 0,    xpMult: 1.0, chance: 0.50 },
+  { key: "enraged",  label: "Enragé",    hpMult: 1.00, atkMult: 1.40, defMult: 1.00, lootBonus: 0.05, xpMult: 1.2, chance: 0.20 },
+  { key: "mystique", label: "Mystique",  hpMult: 1.00, atkMult: 1.00, defMult: 1.40, lootBonus: 0.08, xpMult: 1.3, chance: 0.08 },
+  { key: "colossal", label: "Colossal",  hpMult: 1.80, atkMult: 1.15, defMult: 1.00, lootBonus: 0.15, xpMult: 1.5, chance: 0.10 },
+  { key: "swift",    label: "Rapide",    hpMult: 1.00, atkMult: 1.30, defMult: 0.85, lootBonus: 0,    xpMult: 1.1, chance: 0.08 },
+  { key: "ancient",  label: "Ancien",    hpMult: 1.40, atkMult: 1.25, defMult: 1.25, lootBonus: 0.25, xpMult: 2.0, chance: 0.04 },
 ];
 
 export const ELITE_VARIANTS = [

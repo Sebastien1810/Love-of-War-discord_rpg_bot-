@@ -758,6 +758,51 @@ export async function initDatabase() {
       WHERE rebalanced = false OR rebalanced IS NULL
     `);
 
+    // ─── MIGRATION 2 — RÉÉQUILIBRE CIBLÉ (challengeant mais faisable) ────────
+    await client.query(`ALTER TABLE monsters ADD COLUMN IF NOT EXISTS rebalanced2 BOOLEAN DEFAULT false`);
+    await client.query(`
+      UPDATE monsters SET rebalanced2 = true, hp = v.hp, atk = v.atk, def = v.def
+      FROM (VALUES
+        ('Rat des Égouts',          100,  20,  8),
+        ('Gobelin',                 115,  22,  9),
+        ('Loup Sauvage',            130,  25,  9),
+        ('Bandit',                  145,  26, 10),
+        ('Squelette',               155,  27, 11),
+        ('Sanglier Enragé',         175,  29, 11),
+        ('Orc Pillard',             200,  32, 12),
+        ('Araignée Géante',         220,  33, 13),
+        ('Fantôme',                 250,  38, 14),
+        ('Minotaure',               285,  42, 15),
+        ('Sorcière',                315,  44, 16),
+        ('Vampire',                 355,  46, 18),
+        ('Golem de Pierre',         440,  48, 24),
+        ('Nécromancien',            390,  52, 19),
+        ('Troll des Cavernes',      490,  53, 22),
+        ('Manticore',               510,  60, 20),
+        ('Chevalier Noir',          555,  66, 26),
+        ('Liche Ancienne',          625,  72, 28),
+        ('Banshee',                 590,  74, 26),
+        ('Wyrm des Abysses',        720,  78, 31),
+        ('Géant de Givre',          790,  83, 33),
+        ('Gardien des Flammes',     810,  92, 36),
+        ('Dragon Rouge',            960, 108, 40),
+        ('Dragon de l''Ombre',     1020, 113, 42),
+        ('Hydre',                  1110, 118, 44),
+        ('Dragon Ancien',          1200, 128, 47),
+        ('Ombre Dévorante',        1220, 132, 49),
+        ('Titan de Cristal',       1420, 143, 56),
+        ('Esprit du Chaos',        1510, 153, 53),
+        ('Seigneur des Abysses',   1660, 162, 61),
+        ('Archidémon',             1800, 174, 64),
+        ('Spectre du Vide',        1810, 176, 66),
+        ('Colosse Éternel',        2120, 187, 73),
+        ('Seigneur du Néant',      2360, 202, 79),
+        ('Dieu de la Destruction', 2600, 220, 84)
+      ) AS v(name, hp, atk, def)
+      WHERE monsters.name = v.name
+        AND (monsters.rebalanced2 = false OR monsters.rebalanced2 IS NULL)
+    `).catch(e => console.warn('[DB] rebalanced2 skip:', e.message));
+
     // ─── SUCCÈS & TITRES ──────────────────────────────────────────────────────
     await client.query(`
       CREATE TABLE IF NOT EXISTS achievements (

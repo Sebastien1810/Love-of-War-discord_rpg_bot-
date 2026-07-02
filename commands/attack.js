@@ -502,6 +502,8 @@ async function processVictory(
 // ─── MULTI-MOB HELPERS ───────────────────────────────────────────────────────
 
 function generateMonstersForInteractive(zone, dbRows, count, playerLevel) {
+  // Réduction stats individuelles en multi-mobs : 2 mobs ×0.80, 3 mobs ×0.65
+  const mobStatMult = count === 1 ? 1.0 : count === 2 ? 0.80 : 0.65;
   const result = [];
   for (let i = 0; i < count; i++) {
     const base = dbRows[Math.floor(Math.random() * dbRows.length)];
@@ -512,9 +514,9 @@ function generateMonstersForInteractive(zone, dbRows, count, playerLevel) {
     if (isNamed && monsterLevel > 1) {
       scaled = { ...base, ...getNamedMonsterStats(base, monsterLevel) };
     }
-    const hp  = Math.max(1, Math.floor(parseInt(scaled.hp  || 50) * variant.hpMult));
-    const atk = Math.max(1, Math.floor(parseInt(scaled.atk || 10) * variant.atkMult));
-    const def = Math.max(0, Math.floor(parseInt(scaled.def ||  5) * variant.defMult));
+    const hp  = Math.max(1, Math.floor(parseInt(scaled.hp  || 50) * variant.hpMult  * mobStatMult));
+    const atk = Math.max(1, Math.floor(parseInt(scaled.atk || 10) * variant.atkMult * mobStatMult));
+    const def = Math.max(0, Math.floor(parseInt(scaled.def ||  5) * variant.defMult * mobStatMult));
     const variantLabel = variant.label ? ` [${variant.label}]` : '';
     result.push({
       id: i,

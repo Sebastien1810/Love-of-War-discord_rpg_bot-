@@ -2146,6 +2146,7 @@ async function startCombat(state, msg, player, mode) {
     Object.assign(state, {
       phase: "combat_interactive",
       userId,
+      username: player.username,
       skillPage: 0,
       // Multi-mobs
       monsters: generatedMobs,
@@ -2881,70 +2882,132 @@ function buildCombatEmbed(state, spriteFilename = null) {
     mHp, monsterMaxHp, pHp, maxHp, combatLog, turn,
     familiarTurns, immuneTurns, monsterSkipTurns, isNamedMonster, monsterLevel,
   } = state;
+
+  // ── Ligne joueur ──────────────────────────────────────────────────────────
+  const playerLine = `❤️ **${state.username || 'Vous'}** ${hpBar(pHp, maxHp)} ${pHp}/${maxHp}`;
+
+  // ── États joueur (filtrés par spé) ────────────────────────────────────────
+  const resistStr = cls?.name === "Guerrier" && (state.resistanceStacks || 0) > 0
+    ? `🛡️ Résistance ${"█".repeat(state.resistanceStacks)}${"░".repeat(5 - state.resistanceStacks)} (${state.resistanceStacks}/5 +${state.resistanceStacks * 3}% DEF)` : "";
+  const playerStates = [
+    state.poisonTurns > 0 ? `☠️ Poison (${state.poisonTurns})` : "",
+    (state.burnTurns > 0 || state.eleBurnTurns > 0)
+      ? `🔥 Brûlure (${Math.max(state.burnTurns || 0, state.eleBurnTurns || 0)})` : "",
+    immuneTurns > 0 ? `🛡️ Immunité (${immuneTurns})` : "",
+    familiarTurns > 0 ? `🔯 Familier (${familiarTurns})` : "",
+    state.brdAtkBuff > 0 && state.brdAtkBuffTurns > 0
+      ? `⚡ ATK +${state.brdAtkBuff}% (${state.brdAtkBuffTurns})` : "",
+    state.brsRageTurns > 0
+      ? `😤 Rage +${state.brsRageAtkBonus}% (${state.brsRageTurns})` : "",
+    state.brsFrenzyStacks > 0 && state.brsRageStack
+      ? `🩸 Frénésie ×${state.brsFrenzyStacks}` : "",
+    resistStr,
+    state.absorbTurns > 0 ? `🌟 Bouclier (${state.absorbTurns})` : "",
+    state.dmgReduceTurns > 0 ? `🔰 Réduction -${state.dmgReducePct}% (${state.dmgReduceTurns})` : "",
+    state.assEvadePending ? `👤 Esquive prête` : "",
+  ].filter(Boolean).join(" | ");
+
+  // ── Infos globales monstres ───────────────────────────────────────────────
   const traitStr = traitInfo?.label ? `⚠️ **${traitInfo.label}** — *${traitInfo.desc}*` : "";
   const namedStr = isNamedMonster ? `✦ Monstre Nommé Niv.**${monsterLevel}**` : "";
-  const resistStr = state.cls?.name === "Guerrier" && (state.resistanceStacks || 0) > 0
-    ? `🛡️ Résistance : ${"█".repeat(state.resistanceStacks)}${"░".repeat(5 - state.resistanceStacks)} (${state.resistanceStacks}/5 — +${state.resistanceStacks * 3}% DEF)` : "";
-  const statusStr = [
-    familiarTurns > 0 ? `🔯 Familier (${familiarTurns})` : "",
-    immuneTurns > 0 ? `🛡️ Immunité (${immuneTurns})` : "",
+  const globalMobStates = [
     monsterSkipTurns > 0 ? `⏳ Gelé (${monsterSkipTurns})` : "",
-    state.poisonTurns > 0 ? `🕸️ Poison (${state.poisonTurns})` : "",
-    state.burnTurns > 0 ? `🔥 Brûlure (${state.burnTurns})` : "",
-    resistStr,
+    state.monsterBlindTurns > 0 ? `👁️ Aveuglé (${state.monsterBlindTurns})` : "",
   ].filter(Boolean).join(" | ");
 
   // ── Section monstres ──────────────────────────────────────────────────────
-  let monsterLines = [];
+  const monsterSection = [];
+  if (namedStr) monsterSection.push(namedStr);
+  if (traitStr) monsterSection.push(traitStr);
+
   if (monsters?.length > 1) {
-    // Multi-mobs
     for (const mob of monsters) {
-      const isTarget = mob.id === (targetIndex ?? 0) && mob.alive;
       if (mob.alive) {
-        monsterLines.push(
-          `${isTarget ? '◄ ' : '  '}${mob.emoji} **${mob.name}** ❤️ ${hpBar(mob.hp, mob.maxHp)} ${mob.hp}/${mob.maxHp}${isTarget ? ' ◄ CIBLE' : ''}`,
-        );
+        const isTarget = mob.id === (targetIndex ?? 0);
+        const targetMark = isTarget ? ' **◄ CIBLE**' : '';
+        monsterSection.push(`${mob.emoji} **${mob.name}** ${hpBar(mob.hp, mob.maxHp, 8)} ${mob.hp}/${mob.maxHp}${targetMark}`);
+        const mobStates = [
+          mob.bleedTurns > 0 ? `🩸 Saignement (${mob.bleedTurns})` : "",
+          mob.cursed ? `🟣 Maudit` : "",
+          mob.skipNextTurn ? `😱 Terrorisé` : "",
+          (mob.silenced || mob.silenceTurns > 0) ? `🔇 Silencié (${mob.silenceTurns || 1})` : "",
+          mob.dominated ? `👑 Dominé` : "",
+        ].filter(Boolean).join(" | ");
+        if (mobStates) monsterSection.push(`  ↳ ${mobStates}`);
       } else {
-        monsterLines.push(`  ~~${mob.emoji} ${mob.name}~~ 💀`);
+        monsterSection.push(`~~${mob.emoji} ${mob.name}~~ 💀`);
       }
     }
+    if (globalMobStates) monsterSection.push(globalMobStates);
   } else {
-    // Mono-mob (ou multi-mob avec 1 seul restant)
     const m = monsters?.[0] ?? monster;
-    const hp  = monsters?.[0]?.hp  ?? mHp;
+    const hp = monsters?.[0]?.hp ?? mHp;
     const maxH = monsters?.[0]?.maxHp ?? monsterMaxHp;
-    const skillStr = m.skill_name ? `⚡ **${m.skill_name}** (CD:${m.skill_cooldown})` : "";
-    monsterLines = [
-      `${m.emoji}${variantLabel} **${m.name}** ❤️ ${hpBar(hp, maxH)} ${hp}/${maxH}`,
-      namedStr, traitStr, skillStr,
-    ];
+    if (m.skill_name) monsterSection.push(`⚡ **${m.skill_name}** (CD:${m.skill_cooldown})`);
+    monsterSection.push(`${m.emoji}${variantLabel} **${m.name}** ${hpBar(hp, maxH, 8)} ${hp}/${maxH}`);
+    const mono = monsters?.[0];
+    const mobStates = [
+      mono?.bleedTurns > 0 ? `🩸 Saignement (${mono.bleedTurns})` : "",
+      mono?.cursed ? `🟣 Maudit` : "",
+      mono?.skipNextTurn ? `😱 Terrorisé` : "",
+      (mono?.silenced || mono?.silenceTurns > 0) ? `🔇 Silencié (${mono.silenceTurns || 1})` : "",
+      mono?.dominated ? `👑 Dominé` : "",
+      globalMobStates,
+    ].filter(Boolean).join(" | ");
+    if (mobStates) monsterSection.push(mobStates);
   }
 
-  // ── Armée nécromancien ────────────────────────────────────────────────────
-  const necroLines = [];
-  if ((state.necUndeads?.length || 0) > 0) {
+  // ── Sections conditionnelles (Armée / Tourelles / Loup / Éléments) ────────
+  const conditionalSections = [];
+
+  if ((state.necUndeads?.length || 0) > 0 || (state.necSouls || 0) > 0) {
     const UNDEAD_LABEL = {
-      skeleton: '🦴 Squelette',  dead_archer: '🏹 Archer Mort',
-      black_knight: '⚫ Chevalier Noir', minor_lich: '💀 Liche',
-      lord_of_dead: '👑 Seigneur',
+      perm_skeleton:    '🦴 Squelette Gardien',
+      skeleton:         '🦴 Squelette',
+      skeleton_warrior: '🦴 Squelette Guerrier',
+      dead_archer:      '🏹 Archer Mort',
+      dead_archer_fast: '🏹 Archer Rapide',
+      black_knight:     '⚫ Chevalier Noir',
+      minor_lich:       '💀 Liche Mineure',
+      lord_of_dead:     '👑 Seigneur des Morts',
     };
-    for (const u of state.necUndeads) {
-      necroLines.push(`${UNDEAD_LABEL[u.role]||u.role} — ATK:${u.atk}${u.shieldReady ? ' 🛡️shield' : ''}${u.debuffPct ? ` -${Math.round(u.debuffPct*100)}%ATK/DEF` : ''}`);
-    }
-  }
-  if ((state.necSouls || 0) > 0) {
-    necroLines.push(`💀 Âmes : ${state.necSouls}/10 → +${state.necSouls * 5}% ATK`);
+    const necLines = (state.necUndeads || []).map(u =>
+      `${UNDEAD_LABEL[u.role] || u.role} ATK:${u.atk}${u.shieldReady ? ' 🛡️' : ''}${u.debuffPct ? ` -${Math.round(u.debuffPct * 100)}%` : ''}`
+    );
+    if ((state.necSouls || 0) > 0) necLines.push(`💀 Âmes ${state.necSouls}/10 +${state.necSouls * 5}% ATK`);
+    conditionalSections.push(`🧟 **Armée :** ${necLines.join(' | ')}`);
   }
 
+  if ((state.forTurrets?.length || 0) > 0) {
+    const parts = state.forTurrets.map((t, i) =>
+      `${t.role === 'colossus' ? '🤖 Golem' : `🔧 T${i + 1}`} ATK:${t.atk}`
+    );
+    conditionalSections.push(`🏭 **Tourelles (${state.forTurrets.length}/${state.forMaxTurrets || 5}) :** ${parts.join(' | ')}`);
+  }
+
+  if (state.wolfActive) {
+    const wolfPct = Math.round((state.wolfAtk || 0.25) * 100);
+    const furyStr = state.wolfFuryTurns > 0 ? ` 🔥 Fureur ×${state.wolfFuryMult} (${state.wolfFuryTurns})` : '';
+    conditionalSections.push(`🐺 **Loup :** ${wolfPct}% ATK/tour${furyStr}`);
+  }
+
+  const eleActive = [
+    state.eleFireActive ? `🔥 Feu (${state.eleFireTurns})` : '',
+    state.eleIceActive ? `🧊 Glace (${state.eleIceTurns})` : '',
+    state.eleLightningActive ? `⚡ Foudre (${state.eleLightningTurns})` : '',
+  ].filter(Boolean);
+  if (eleActive.length) conditionalSections.push(`🌀 **Éléments :** ${eleActive.join(' | ')}`);
+
+  // ── Composition description ───────────────────────────────────────────────
+  const SEP = "────────────────────";
   const desc = [
-    `${cls.emoji} **Vous** ❤️ ${hpBar(pHp, maxHp)} ${pHp}/${maxHp}`,
-    monsters?.length > 1 ? namedStr : "",
-    monsters?.length > 1 ? traitStr : "",
-    ...monsterLines,
-    statusStr,
-    necroLines.length ? `\n**🧟 Armée :** ${necroLines.join(' | ')}` : "",
-    "━━━━━━━━━━━━━━━━━━━━━━",
-    combatLog.slice(-3).join("\n") || "…",
+    playerLine,
+    playerStates || null,
+    ...monsterSection,
+    conditionalSections.length ? SEP : null,
+    ...conditionalSections,
+    SEP,
+    combatLog.slice(-4).map(l => `• ${l}`).join("\n") || "…",
   ].filter(Boolean).join("\n");
 
   const embed = new EmbedBuilder()
@@ -3965,7 +4028,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (state.wolfActive && state.rngWildRegen) pHp = Math.min(pHp + Math.floor(maxHp * 0.05), maxHp);
   }
 
-  combatLog.push(`Tour ${state.turn} — ${turnDesc}Vous **${pdmg}** | ${mAtkLabel}`);
+  const _dmgPart = pdmg > 0 ? `Vous **${pdmg}** | ` : '';
+  combatLog.push(`Tour ${state.turn} — ${turnDesc}${_dmgPart}${mAtkLabel}`.replace(/\s*\|\s*$/, '').trimEnd());
   for (const id of Object.keys(skillCooldowns)) if (skillCooldowns[id] > 0) skillCooldowns[id]--;
   // Élémentaliste elemental_conduit : décrémenter un cooldown aléatoire
   if (state.eleConduit) {

@@ -3427,10 +3427,15 @@ async function handleCombatTurn(btn, state, msg, player) {
       state.poisonDmg = Math.max(state.poisonDmg || 0, Math.floor(monsterMaxHp * 0.05));
     }
     state.lastPdmg = pdmg;
+    console.log(`[DIAG] ATK BASIQUE: pdmg=${pdmg} atk=${atk} mDef=${mDef} isCrit=${isCrit}`);
     turnDesc += isCrit ? "💥 CRITIQUE — " : "";
   } else if (btn.customId.startsWith("atk_sk_")) {
     const skId = parseSkillIdFromCustomId(btn.customId, 'atk', userId);
+    console.log(`[DIAG] customId brut: ${btn.customId}`);
+    console.log(`[DIAG] skillId parsé: ${skId}`);
+    console.log(`[DIAG] availSkills IDs: ${availSkills.map(s=>s.id).join(',')}`);
     const sk = availSkills.find((s) => s.id === skId);
+    console.log(`[DIAG] sk trouvé: ${!!sk} | cd: ${skillCooldowns[skId]}`);
     const ultExhaustedCheck = state.ultUsed || (state.ultUsesRemaining !== undefined && state.ultUsesRemaining <= 0);
     if (
       !sk ||
@@ -3480,6 +3485,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       'for_rep1','for_rep2','for_rep3','for_rep4','for_rep5',
       'pal_r3',
     ]);
+    console.log(`[DIAG] pdmg après computeSkillDamage: ${pdmg} | inZeroDmg: ${ZERO_DMG_SKILLS.has(skId)}`);
     if (ZERO_DMG_SKILLS.has(skId)) { pdmg = 0; }
     // rng_5 : instinct de chasse — loup frappe en critique ce tour
     if (skId === 'rng_5' && state.wolfActive) {
@@ -3632,6 +3638,7 @@ async function handleCombatTurn(btn, state, msg, player) {
   // Cible marquée : +15% dégâts permanent ce combat
   if (state.markedTarget && state.markedBonus > 0 && pdmg > 0) pdmg = Math.floor(pdmg * (1 + state.markedBonus));
   const pdmgEff = Math.floor(pdmg * (1 - effectResist) * ((statusTgt?.cursed && statusTgt?.curseDmgMult) ? statusTgt.curseDmgMult : 1));
+  console.log(`[DIAG] pdmg final: ${pdmg} | pdmgEff: ${pdmgEff} | mHp avant: ${mHp} | atk: ${atk} | mDef: ${mDef}`);
   // Trait counter : le monstre riposte si les dégâts > 30
   if ((base.trait === 'counter' || extraTraits?.includes('counter')) && pdmgEff > 30 && mHp > 0) {
     const counterDmg = Math.max(1, Math.floor(calcDamage(mAtk, pDef) * 0.6));

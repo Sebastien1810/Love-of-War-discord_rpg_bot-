@@ -3211,11 +3211,19 @@ async function handleCombatTurn(btn, state, msg, player) {
     const barRegen = Math.floor(maxHp * 0.05);
     pHp = Math.min(pHp + barRegen, maxHp);
     state.barRegenTurns--;
-    combatLog.push(`🎻 Mélodie Guerrière — +${barRegen} HP`);
+    combatLog.push(`🎻 **${_player}** — Mélodie Guerrière +${barRegen} HP`);
   }
 
   let pdmg = 0,
     turnDesc = "";
+
+  // Helpers logs lisibles
+  const _player = state.username || 'Vous';
+  const _UNDEAD_LABEL = {
+    perm_skeleton: 'Squelette Gardien', skeleton: 'Squelette', skeleton_warrior: 'Squelette Guerrier',
+    dead_archer: 'Archer Mort', dead_archer_fast: 'Archer Rapide',
+    black_knight: 'Chevalier Noir', minor_lich: 'Liche Mineure', lord_of_dead: 'Seigneur des Morts',
+  };
 
   // ── Nécromancien — invocations (Lien des Morts) ──────────────────────────────
   if (Array.isArray(state.necUndeads) && state.necUndeads.length > 0) {
@@ -3251,7 +3259,7 @@ async function handleCombatTurn(btn, state, msg, player) {
           tgtMob.atk = Math.max(1, Math.floor(tgtMob.atk * (1 - debP)));
           tgtMob.def = Math.max(0, Math.floor(tgtMob.def * (1 - debP)));
           mAtk = tgtMob.atk; mDef = tgtMob.def;
-          combatLog.push(`💀 **Liche Mineure** curse — ATK↓ DEF↓`);
+          combatLog.push(`🟣 **Liche Mineure** maudit **${tgtMob.name}** — ATK↓ DEF↓`);
         }
         // Status effects par type d'invocation
         if (tgtMob && tgtMob.alive) {
@@ -3276,8 +3284,9 @@ async function handleCombatTurn(btn, state, msg, player) {
           mHp = tgtMob.hp;
           if (tgtMob.hp <= 0) checkMobDeath(tgtMob, state, combatLog, true);
         } else { mHp = Math.max(0, mHp - udmg); }
-        const roleName = { skeleton:'Squelette', skeleton_warrior:'Squelette Guerrier', dead_archer:'Archer Mort', dead_archer_fast:'Archer Rapide', black_knight:'Chevalier Noir', minor_lich:'Liche', lord_of_dead:'Seigneur des Morts' }[u.role] || u.role;
-        combatLog.push(`💀 **${roleName}** — **${udmg}** dmg`);
+        const roleName = _UNDEAD_LABEL[u.role] || u.role;
+        const _tgtNecro = tgtMob?.name || state.monsterBase?.name || 'Monstre';
+        combatLog.push(`🦴 **${roleName}** → **${_tgtNecro}** — **${udmg}** dégâts`);
         // Lien de Vie — soin
         if (state.necLifeLink) { pHp = Math.min(pHp + Math.floor(maxHp * 0.05), maxHp); }
       }
@@ -3320,7 +3329,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (state.wolfExtraTurns > 0) state.wolfExtraTurns--;
     if (state.wolfFuryTurns > 0) state.wolfFuryTurns--;
     state.wolfCritThisTurn = false; state.wolfTripleThisTurn = false;
-    combatLog.push(`Tour ${state.turn} 🐺 Loup x${totalWolves} — **${wolfDmg}** dmg`);
+    const _wolfTgt = state.monsters?.[state.targetIndex]?.name || state.monsterBase?.name || 'Monstre';
+    combatLog.push(`🐺 **Loup**${totalWolves > 1 ? ` ×${totalWolves}` : ''} → **${_wolfTgt}** — **${wolfDmg}** dégâts`);
   }
   // ── Forgeur de Combat — tourelles et bombes ───────────────────────────────
   if (player.specialization === 'forgeur') {
@@ -3343,7 +3353,10 @@ async function handleCombatTurn(btn, state, msg, player) {
         }
       }
     }
-    if (state.forTurrets.length > 0) combatLog.push(`Tour ${state.turn} 🔧 Tourelles ×${state.forTurrets.length}${attackTimes>1?' (×2)':''} — attaque`);
+    if (state.forTurrets.length > 0) {
+      const _forTgt = tgtFor?.name || state.monsterBase?.name || 'Monstre';
+      combatLog.push(`🔧 **Tourelles** ×${state.forTurrets.length}${attackTimes > 1 ? ' (salve)' : ''} → **${_forTgt}**`);
+    }
     // Bombes à retardement
     for (const bomb of state.forBombTicks) bomb.turns--;
     const explodingBombs = state.forBombTicks.filter(b => b.turns <= 0);
@@ -3369,7 +3382,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     mHp -= selfDmg;
     if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = Math.max(0, mHp);
     state.brdSelfDmgTurns--;
-    combatLog.push(`Tour ${state.turn} 😵 Discorde${state.brdCursedSymphony ? ' [Symphonie Maudite]' : ''} — Monstre -**${selfDmg}** HP`);
+    const _discTgt = state.monsters?.[state.targetIndex]?.name || base.name || 'Monstre';
+    combatLog.push(`😵 **${_discTgt}** — Discorde${state.brdCursedSymphony ? ' [Maudite]' : ''} -**${selfDmg}** HP`);
   }
   // ── DK armure de ténèbres — check en attente d'application côté monstre ──
   // (appliqué lors de l'attaque monstre plus bas)
@@ -3380,7 +3394,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     mHp -= fDmg;
     if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = Math.max(0, mHp);
     state.familiarTurns--;
-    combatLog.push(`Tour ${state.turn} 🔯 Familier x${familiarCount} — **${fDmg}** dmg`);
+    const _famTgt = state.monsters?.[state.targetIndex]?.name || state.monsterBase?.name || 'Monstre';
+    combatLog.push(`🔯 **Familier**${familiarCount > 1 ? ` ×${familiarCount}` : ''} → **${_famTgt}** — **${fDmg}** dégâts`);
     if (mHp <= 0) {
       const dr = handleMobHpZero(mHp, state, combatLog, player.specialization === 'necro');
       if (dr.allDead) {
@@ -3414,7 +3429,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         components: [replayRow(zoneKey)],
       });
     }
-    combatLog.push(`Tour ${state.turn} — 🏃 Fuite échouée !`);
+    combatLog.push(`🏃 Fuite échouée !`);
     state.combatLog = combatLog; state.processing = false;
     state.skillPage = 0;
     return safeEdit(msg, {
@@ -3579,14 +3594,14 @@ async function handleCombatTurn(btn, state, msg, player) {
     const healAmt = Math.floor(maxHp * 0.30 * (state.palHealBoost ? 1.30 : 1));
     pHp = Math.min(pHp + healAmt, maxHp);
     state.palAutoHealUsed = true;
-    combatLog.push(`Tour ${state.turn} 💊 Auto-Soin — +${healAmt} HP`);
+    combatLog.push(`💊 **${_player}** — Auto-Soin +${healAmt} HP`);
   }
   // Barde soothing_melody : soin automatique sous 40% HP
   if (state.brdSoothingMelody && !state.brdMelodyUsed && pHp / maxHp <= 0.40) {
     const melodyAmt = Math.floor(maxHp * 0.30 * (state.palHealBoost ? 1.30 : 1));
     pHp = Math.min(pHp + melodyAmt, maxHp);
     state.brdMelodyUsed = true;
-    combatLog.push(`Tour ${state.turn} 💚 Mélodie Apaisante — +${melodyAmt} HP`);
+    combatLog.push(`💚 **${_player}** — Mélodie Apaisante +${melodyAmt} HP`);
   }
   // Élémentaliste brûlure spécifique
   if (state.eleBurnTurns > 0) {
@@ -3594,6 +3609,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     mHp -= eleDmg;
     if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = Math.max(0, mHp);
     state.eleBurnTurns--;
+    const _eleBTgt = state.monsters?.[state.targetIndex]?.name || state.monsterBase?.name || 'Monstre';
+    combatLog.push(`🔥 **${_eleBTgt}** — brûlure élémentaire **${eleDmg}** dégâts (${state.eleBurnTurns} restant${state.eleBurnTurns !== 1 ? 's' : ''})`);
   }
   // Assassin ombre jumelle : double les dégâts
   if (state.assDoubleTurns > 0 && pdmg > 0) { pdmg *= 2; state.assDoubleTurns--; }
@@ -3611,18 +3628,24 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.itemPoisonApplied = true;
   }
   if (poisonTurns > 0) {
-    mHp -= Math.floor(poisonDmg * (1 - effectResist));
+    const _poisonHit = Math.floor(poisonDmg * (1 - effectResist));
+    mHp -= _poisonHit;
     mHp = Math.max(0, mHp);
     if (state.monsters?.[state.targetIndex]?.alive) state.monsters[state.targetIndex].hp = mHp;
     state.poisonTurns--;
+    const _poisTgt = state.monsters?.[state.targetIndex]?.name || state.monsterBase?.name || 'Monstre';
+    combatLog.push(`☠️ **${_poisTgt}** — poison **${_poisonHit}** dégâts (${state.poisonTurns} tour${state.poisonTurns !== 1 ? 's' : ''} restant${state.poisonTurns !== 1 ? 's' : ''})`);
     // DK poison_kill_heal : flag si le poison tue
     if (state.dkPoisonKillHeal && mHp <= 0) state.dkPoisonKillFlag = true;
   }
   if (burnTurns > 0) {
-    mHp -= Math.floor(burnDmg * (1 - effectResist));
+    const _burnHit = Math.floor(burnDmg * (1 - effectResist));
+    mHp -= _burnHit;
     mHp = Math.max(0, mHp);
     if (state.monsters?.[state.targetIndex]?.alive) state.monsters[state.targetIndex].hp = mHp;
     state.burnTurns--;
+    const _burnTgt = state.monsters?.[state.targetIndex]?.name || state.monsterBase?.name || 'Monstre';
+    combatLog.push(`🔥 **${_burnTgt}** — brûlure **${_burnHit}** dégâts (${state.burnTurns} tour${state.burnTurns !== 1 ? 's' : ''} restant${state.burnTurns !== 1 ? 's' : ''})`);
   }
   // ── Status effects sur le mob cible (saignement, malédiction) ────────────────
   const statusTgt = state.monsters?.[state.targetIndex];
@@ -3631,7 +3654,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       statusTgt.hp = Math.max(0, statusTgt.hp - (statusTgt.bleedDmg || 10));
       mHp = statusTgt.hp;
       statusTgt.bleedTurns--;
-      combatLog.push(`Tour ${state.turn} 🩸 Saignement — **${statusTgt.bleedDmg || 10}** dmg`);
+      combatLog.push(`🩸 **${statusTgt.name || 'Monstre'}** — saignement **${statusTgt.bleedDmg || 10}** dégâts (${statusTgt.bleedTurns} restant${statusTgt.bleedTurns !== 1 ? 's' : ''})`);
     }
     if (statusTgt.cursed && (statusTgt.curseTurns || 0) > 0) {
       statusTgt.curseTurns--;
@@ -3667,7 +3690,8 @@ async function handleCombatTurn(btn, state, msg, player) {
   if ((base.trait === 'counter' || extraTraits?.includes('counter')) && pdmgEff > 30 && mHp > 0) {
     const counterDmg = Math.max(1, Math.floor(calcDamage(mAtk, pDef) * 0.6));
     pHp -= counterDmg;
-    combatLog.push(`Tour ${state.turn} ⚔️ **Contre-Attaque** — **${counterDmg}** dmg`);
+    const _ctrName = state.monsters?.[state.targetIndex]?.name || base.name || 'Monstre';
+    combatLog.push(`⚔️ **${_ctrName}** contre-attaque → **${_player}** — **${counterDmg}** dégâts`);
   }
   mHp -= pdmgEff;
 
@@ -3682,7 +3706,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         if (!eleAoeHitAll && (skIdUsed === 'ele_2' || skIdUsed === 'ele_7') && Math.random() < 0.20) continue;
         mob.hp = Math.max(0, mob.hp - pdmgEff);
         if (mob.hp <= 0) { mob.alive = false; combatLog.push(`💥 AoE → **${mob.name}** — vaincu !`); }
-        else combatLog.push(`💥 AoE → **${mob.name}** — **${pdmgEff}** dmg`);
+        else combatLog.push(`💥 AoE → **${mob.name}** — **${pdmgEff}** dégâts`);
       }
     }
   }
@@ -3693,7 +3717,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (mob.alive && mob.id !== (state.targetIndex ?? 0)) {
         mob.hp = Math.max(0, mob.hp - whirlDmg);
         if (mob.hp <= 0) { mob.alive = false; combatLog.push(`🌪️ Tourbillon → **${mob.name}** — vaincu !`); }
-        else combatLog.push(`🌪️ Tourbillon → **${mob.name}** — **${whirlDmg}** dmg`);
+        else combatLog.push(`🌪️ Tourbillon → **${mob.name}** — **${whirlDmg}** dégâts`);
       }
     }
   }
@@ -3708,7 +3732,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     mHp = Math.floor(monsterMaxHp * 0.3);
     if (state.monsters?.[state.targetIndex]) { state.monsters[state.targetIndex].hp = mHp; state.monsters[state.targetIndex].alive = true; }
     state.resurrected = true;
-    combatLog.push(`Tour ${state.turn} — ☠️ **Résurrection monstre !**`);
+    combatLog.push(`☠️ **Résurrection !** ${state.monsterBase?.name || 'Monstre'} revient à ${mHp} HP`);
   }
 
   // ── PNJ allié attaque ─────────────────────────────────────────────────────
@@ -3730,7 +3754,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       const pkHeal = Math.floor(maxHp * 0.30 * (state.dkDarkLord ? 1.40 : 1));
       pHp = Math.min(pHp + pkHeal, maxHp);
       state.dkPoisonKillFlag = false;
-      combatLog.push(`Tour ${state.turn} ☠️ Drain par le Poison — +${pkHeal} HP !`);
+      combatLog.push(`☠️ **${_player}** draine par le Poison — +${pkHeal} HP !`);
     }
     // DK soul_harvest : immunité 1 tour au kill
     if (state.dkSoulHarvest) { state.immuneTurns = Math.max(state.immuneTurns || 0, 1); immuneTurns = state.immuneTurns; }
@@ -3743,7 +3767,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         const chainTgt = otherMobs[Math.floor(Math.random() * otherMobs.length)];
         const chainDmg = Math.floor(baseAtk * 0.50);
         chainTgt.hp = Math.max(0, chainTgt.hp - chainDmg);
-        combatLog.push(`Tour ${state.turn} 💥 Explosion en Chaîne → ${chainTgt.name} — **${chainDmg}** dmg !`);
+        combatLog.push(`💥 Explosion en Chaîne → **${chainTgt.name}** — **${chainDmg}** dégâts`);
       }
     }
     // Bounty reinforced_contract : elite kill → +1 loot
@@ -3778,7 +3802,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       pHp = Math.floor(maxHp * 0.40 * (state.palHealBoost ? 1.30 : 1));
       state.palResurrectUsed = (state.palResurrectUsed || 0) + 1;
       state.palResurrected = true;
-      combatLog.push(`Tour ${state.turn} — 🕊️ **Résurrection Divine !** +${pHp} HP (${state.palResurrectUsed}/${state.palResurrectCount})`);
+      combatLog.push(`🕊️ **${_player}** — Résurrection Divine ! +${pHp} HP (${state.palResurrectUsed}/${state.palResurrectCount})`);
     }
   }
 
@@ -3788,15 +3812,16 @@ async function handleCombatTurn(btn, state, msg, player) {
   const effectivePDef = Math.floor(pDef * resistanceBonus);
 
   // ── Attaque monstre(s) ─────────────────────────────────────────────────────
-  let mdmg = 0, mAtkLabel = "";
+  let mdmg = 0;
   if (monsterSkipTurns > 0) {
-    monsterSkipTurns--; state.monsterSkipTurns = monsterSkipTurns; mAtkLabel = " ⏳[Tous gelés]";
+    monsterSkipTurns--; state.monsterSkipTurns = monsterSkipTurns;
   } else {
     // Itération sur tous les mobs vivants (multi-mob)
     const attackingMobs = state.monsters ? state.monsters.filter(m => m.alive) : [{ atk: mAtk, def: mDef, hp: mHp, maxHp: monsterMaxHp, trait: base.trait, skillName: base.skill_name, skillDmgMult: base.skill_dmg_mult, skillCooldown: base.skill_cooldown, currentSkillCd: monsterSkillCd, emoji: base.emoji||'👹', name: base.name, isProxy: true }];
     for (const mob of attackingMobs) {
+      const _mName = mob.name || base.name || 'Monstre';
       // Terror (Chevalier Noir) — 20% chance skip
-      if (!mob.isProxy && mob.skipNextTurn) { mob.skipNextTurn = false; mAtkLabel += `${mob.emoji} ⚡[Terreur — raté] | `; continue; }
+      if (!mob.isProxy && mob.skipNextTurn) { mob.skipNextTurn = false; combatLog.push(`😱 **${_mName}** — sous Terreur, rate ce tour`); continue; }
       // Domination (Seigneur des Morts) — attaque un allié aléatoire
       if (!mob.isProxy && mob.dominated && state.monsters) {
         mob.dominated = false;
@@ -3806,7 +3831,7 @@ async function handleCombatTurn(btn, state, msg, player) {
           const selfHit = Math.max(1, Math.floor(mob.atk * 0.5));
           victim.hp = Math.max(0, victim.hp - selfHit);
           if (victim.hp <= 0) checkMobDeath(victim, state, combatLog, player.specialization === 'necro');
-          mAtkLabel += `${mob.emoji} 😵[Dominé — frappe ${victim.name} ${selfHit}] | `;
+          combatLog.push(`👑 **${_mName}** (Dominé) → **${victim.name}** — **${selfHit}** dégâts`);
           continue;
         }
       }
@@ -3845,38 +3870,29 @@ async function handleCombatTurn(btn, state, msg, player) {
           state.assEvadeCharges = (state.assEvadeCharges || 1) - 1;
           if ((state.assEvadeCharges || 0) <= 0) state.assEvadePending = false;
         }
-        const esquiveLabel = `${mob.isProxy ? base.emoji : mob.emoji} [💨 Esquive+Contre ${counter}] **0**`;
-        if (!mob.isProxy) mAtkLabel += `${esquiveLabel} | `;
-        else mAtkLabel = esquiveLabel;
+        combatLog.push(`💨 **${_player}** esquive **${_mName}** et contre — **${counter}** dégâts`);
         continue;
       }
       // Assassin sharp_reflexes : 15% chance esquive passive
       if (state.assSharpReflexes && Math.random() < 0.15) {
-        const esquivePassiveLabel = `${mob.isProxy ? base.emoji : mob.emoji} [👁️ Esquive Passive] **0**`;
-        if (!mob.isProxy) mAtkLabel += `${esquivePassiveLabel} | `;
-        else mAtkLabel = esquivePassiveLabel;
+        combatLog.push(`👁️ **${_player}** esquive **${_mName}** (Réflexes Aiguisés)`);
         continue;
       }
       // Ranger wolf_intercept : 20% chance d'interception si loup actif
       if (state.rngWolfIntercept && state.wolfActive && Math.random() < 0.20) {
-        const interceptLabel = `${mob.isProxy ? base.emoji : mob.emoji} [🐺 Loup Intercepte] **0**`;
-        if (!mob.isProxy) mAtkLabel += `${interceptLabel} | `;
-        else mAtkLabel = interceptLabel;
+        combatLog.push(`🐺 **Loup** intercepte **${_mName}**`);
         continue;
       }
       // Barde stage_presence : 25% chance mob rate
       if (state.brdStagePresence && Math.random() < 0.25) {
-        const stageLabel = `${mob.isProxy ? base.emoji : mob.emoji} [🌟 Raté] **0**`;
-        if (!mob.isProxy) mAtkLabel += `${stageLabel} | `;
-        else mAtkLabel = stageLabel;
+        combatLog.push(`🌟 **${_mName}** rate (Présence Scénique)`);
         continue;
       }
       // Aveugle (Lumière Aveuglante / pal_3) : 50% chance de rater
       if (state.monsterBlindTurns > 0) {
         if (mob.isProxy) state.monsterBlindTurns--; // décrémenter une seule fois (proxy = mob unique)
         if (Math.random() < 0.50) {
-          const bLabel = `${mob.isProxy ? base.emoji : mob.emoji} 👁️ [Aveuglé — raté] **0**`;
-          if (!mob.isProxy) mAtkLabel += `${bLabel} | `; else mAtkLabel = bLabel;
+          combatLog.push(`👁️ **${_mName}** rate (Aveuglé)`);
           continue;
         }
       }
@@ -3922,7 +3938,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         tankSkel.shieldCount = (tankSkel.shieldCount || 1) - 1;
         if (tankSkel.shieldCount <= 0) tankSkel.shieldReady = false;
         tankSkel.hp = Math.max(0, tankSkel.hp - mobMdmg);
-        combatLog.push(`🦴 **${tankSkel.role === 'skeleton_warrior' ? 'Squelette Guerrier' : 'Squelette'}** absorbe le coup (${mobMdmg} dmg)${tankSkel.hp <= 0 ? ' — détruit' : ''}`);
+        combatLog.push(`🦴 **${_UNDEAD_LABEL[tankSkel.role] || tankSkel.role}** absorbe **${mobMdmg}** dégâts pour **${_player}**${tankSkel.hp <= 0 ? ' — détruit' : ''}`);
         if (tankSkel.hp <= 0) {
           // Squelette Guerrier riposte
           if (tankSkel.role === 'skeleton_warrior') {
@@ -3931,7 +3947,8 @@ async function handleCombatTurn(btn, state, msg, player) {
               state.monsters[state.targetIndex].hp = Math.max(0, state.monsters[state.targetIndex].hp - riposte);
               mHp = state.monsters[state.targetIndex].hp;
             }
-            combatLog.push(`🦴 **Squelette Guerrier** riposte — **${riposte}** dmg !`);
+            const _rpTgt = state.monsters?.[state.targetIndex]?.name || state.monsterBase?.name || 'Monstre';
+            combatLog.push(`🦴 **Squelette Guerrier** → **${_rpTgt}** riposte — **${riposte}** dégâts !`);
           }
           const wasAlive = state.necUndeads.includes(tankSkel);
           state.necUndeads = state.necUndeads.filter(u => u !== tankSkel);
@@ -3960,7 +3977,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       const permSkel = state.necUndeads?.find(u => u.role === 'perm_skeleton' && u.hp > 0);
       if (permSkel && Math.random() < (permSkel.shieldChance || 0.30) && mobMdmg > 0) {
         permSkel.hp = Math.max(0, permSkel.hp - mobMdmg);
-        combatLog.push(`🦴 Squelette Permanent absorbe (${mobMdmg} dmg)${permSkel.hp <= 0 ? ' — détruit' : ''}`);
+        combatLog.push(`🦴 **Squelette Gardien** absorbe **${mobMdmg}** dégâts pour **${_player}**${permSkel.hp <= 0 ? ' — détruit' : ''}`);
         if (permSkel.hp <= 0) {
           state.necUndeads = state.necUndeads.filter(u => u !== permSkel);
           state.necDeathBonus = (state.necDeathBonus || 0) + 1;
@@ -3988,8 +4005,9 @@ async function handleCombatTurn(btn, state, msg, player) {
         const d2 = Math.max(1, calcDamage(mobAtk, pDef)); pHp -= d2; mobMdmg += d2;
       }
       pHp -= mobMdmg; mdmg += mobMdmg;
-      if (!mob.isProxy) mAtkLabel += `${mob.emoji}${mobLabel} **${mobMdmg}** | `;
-      else mAtkLabel = `${base.emoji}${mobLabel} **${mobMdmg}**`;
+      const _mobLogTag = mobLabel.trim() ? ` ${mobLabel.trim()}` : '';
+      if (mobMdmg > 0) combatLog.push(`${mob.emoji} **${_mName}** → **${_player}** — **${mobMdmg}** dégâts${_mobLogTag}`);
+      else if (_mobLogTag) combatLog.push(`${mob.emoji} **${_mName}** → **${_player}** — Bloqué${_mobLogTag}`);
       if (isWarriorClass && mobMdmg > 0 && immuneTurns <= 0) {
         if ((state.resistanceStacks||0) < (state.maxResistanceStacks||5)) state.resistanceStacks = (state.resistanceStacks||0)+1;
       }
@@ -4002,7 +4020,8 @@ async function handleCombatTurn(btn, state, msg, player) {
           const tgtCC = state.monsters?.[state.targetIndex];
           if (tgtCC && tgtCC.alive) { tgtCC.hp = Math.max(0, tgtCC.hp - ccDmg); mHp = tgtCC.hp; }
           else mHp = Math.max(0, mHp - ccDmg);
-          combatLog.push(`Tour ${state.turn} ⚡ Contre-Crit — **${ccDmg}** dmg !`);
+          const _ccTgt = state.monsters?.[state.targetIndex]?.name || state.monsterBase?.name || 'Monstre';
+          combatLog.push(`⚡ **${_player}** contre-crit **${_ccTgt}** — **${ccDmg}** dégâts !`);
         }
       }
       // Bounty survival_instinct : 20% chance de survivre
@@ -4011,7 +4030,6 @@ async function handleCombatTurn(btn, state, msg, player) {
       }
       if (pHp <= 0) break;
     }
-    mAtkLabel = mAtkLabel.replace(/\| $/, '');
     // Total évasion : clear assEvadePending après la boucle complète
     if (state.assTotalEvasion && state.assEvadePending) {
       state.assEvadeCharges = (state.assEvadeCharges || 1) - 1;
@@ -4028,8 +4046,24 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (state.wolfActive && state.rngWildRegen) pHp = Math.min(pHp + Math.floor(maxHp * 0.05), maxHp);
   }
 
-  const _dmgPart = pdmg > 0 ? `Vous **${pdmg}** | ` : '';
-  combatLog.push(`Tour ${state.turn} — ${turnDesc}${_dmgPart}${mAtkLabel}`.replace(/\s*\|\s*$/, '').trimEnd());
+  // ── Log joueur (action + dégâts) ─────────────────────────────────────────
+  {
+    const _tgtNow = state.monsters?.[state.targetIndex] || state.monsterBase;
+    const _tgtNameNow = _tgtNow?.name || 'Monstre';
+    if (btn.customId.startsWith('atk_sk_')) {
+      // Sort : "✨ player utilise emoji **Nom** — effets"
+      const _td = turnDesc.trimEnd().replace(/\s*—\s*$/, '');
+      if (_td) combatLog.push(`✨ **${_player}** utilise ${_td}`);
+      if (pdmg > 0) combatLog.push(`⚔️ **${_player}** → **${_tgtNameNow}** — **${pdmg}** dégâts`);
+    } else if (btn.customId === `atk_basic_${userId}`) {
+      if (pdmg > 0) {
+        const _crit = turnDesc.includes('CRITIQUE') ? ' 💥' : '';
+        const _dbl  = turnDesc.includes('Double Frappe') ? ' (Double Frappe)' : '';
+        const _dec  = turnDesc.includes('DÉCAPITATION') ? ' 🗡️' : '';
+        combatLog.push(`⚔️ **${_player}** → **${_tgtNameNow}** — **${pdmg}** dégâts${_crit}${_dbl}${_dec}`);
+      }
+    }
+  }
   for (const id of Object.keys(skillCooldowns)) if (skillCooldowns[id] > 0) skillCooldowns[id]--;
   // Élémentaliste elemental_conduit : décrémenter un cooldown aléatoire
   if (state.eleConduit) {
@@ -4050,9 +4084,9 @@ async function handleCombatTurn(btn, state, msg, player) {
 
   // ── Survie passifs (bastion, dark_rebirth, familier indestructible) ──────────
   if (pHp <= 0) {
-    if (state.palBastion && !state.palBastionUsed) { pHp = 1; state.palBastionUsed = true; combatLog.push(`Tour ${state.turn} 🏰 Bastion — mort évitée à 1 HP !`); }
-    else if (state.dkDarkRebirth && !state.dkRebirthUsed && Math.random() < 0.40) { pHp = Math.floor(maxHp * 0.20); state.dkRebirthUsed = true; combatLog.push(`Tour ${state.turn} 🌀 Renaissance Sombre — revient à ${pHp} HP !`); }
-    else if (state.rngIndestructible && state.wolfActive && !state.rngFamilierUsed) { pHp = 1; state.rngFamilierUsed = true; combatLog.push(`Tour ${state.turn} 🐺 Familier Indestructible — mort empêchée !`); }
+    if (state.palBastion && !state.palBastionUsed) { pHp = 1; state.palBastionUsed = true; combatLog.push(`🏰 **${_player}** — Bastion, mort évitée à 1 HP !`); }
+    else if (state.dkDarkRebirth && !state.dkRebirthUsed && Math.random() < 0.40) { pHp = Math.floor(maxHp * 0.20); state.dkRebirthUsed = true; combatLog.push(`🌀 **${_player}** — Renaissance Sombre, revient à ${pHp} HP !`); }
+    else if (state.rngIndestructible && state.wolfActive && !state.rngFamilierUsed) { pHp = 1; state.rngFamilierUsed = true; combatLog.push(`🐺 **${_player}** — Familier Indestructible, mort empêchée !`); }
   }
   if (pHp <= 0) {
     state.phase = "replay"; state.pHp = 0;

@@ -802,7 +802,7 @@ function initCooldowns(skills) {
 }
 
 // ─── CALCUL DÉGÂTS SKILL ─────────────────────────────────────────────────────
-function computeSkillDamage(
+export function computeSkillDamage(
   skillId,
   pow,
   atk,
@@ -890,7 +890,7 @@ function computeSkillDamage(
   // ── BERSERKER ────────────────────────────────────────────────────────────────
   if (skillId === "brs_1") return 0;
   if (skillId === "brs_2") return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (pow.mult || 2));
-  if (skillId === "brs_3") return 0; // 3 frappes séparées dans applySkillSideEffects avec checkMobDeath entre chaque
+  // brs_3 : dégâts calculés dans le bloc "Skills avec dégâts spéciaux" ci-dessous (3 × 80% ATK)
   if (skillId === "brs_4") return 0;
   if (skillId === "brs_5") { const lost = 1 - mHp / monsterMaxHp; return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * (1 + lost) * (pow.factor || 1.5)); }
   if (skillId === "brs_6") { let d = 0; const n = pow.hits || 5; for (let h = 0; h < n; h++) d += calcDamage(Math.floor(atk * (0.6 + Math.random() * 0.9)), mDef, { ignoreDef }); return d; }
@@ -911,14 +911,12 @@ function computeSkillDamage(
   if (skillId === "nec_1") return 0;
   if (skillId === "nec_2") return 0;
   if (skillId === "nec_3") return 0;
-  if (skillId === "nec_4") return 0;
-  if (skillId === "nec_dmg1") return 0;
+  // nec_4, nec_dmg1 : dégâts calculés dans le bloc "Skills avec dégâts spéciaux" ci-dessous
   if (skillId === "nec_poison1") return 0;
   if (skillId === "nec_5") return 0;
-  if (skillId === "nec_6") return 0;
+  // nec_6, nec_dmg2 : dégâts calculés dans le bloc "Skills avec dégâts spéciaux" ci-dessous
   if (skillId === "nec_7") return 0;
   if (skillId === "nec_poison2") return 0;
-  if (skillId === "nec_dmg2") return 0;
   if (skillId === "nec_ult") return 0;
   if (skillId === "nec_choice_18a") return 0;
   if (skillId === "nec_choice_21a") return 0;
@@ -929,7 +927,7 @@ function computeSkillDamage(
   if (skillId === "for_3") return 0;
   if (skillId === "for_4") return 0;
   if (skillId === "for_5") return 0;
-  if (skillId === "for_ult") return 0;
+  // for_ult : dégâts calculés dans le bloc "Skills avec dégâts spéciaux" ci-dessous
   if (skillId === "for_choice_21a") return 0;
   if (skillId === "for_choice_24a") return 0;
 
@@ -1077,7 +1075,7 @@ function computeSkillDamage(
 }
 
 // ─── EFFETS SECONDAIRES SKILL ─────────────────────────────────────────────────
-function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
+export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   let desc = "";
   if (skillId === "w2") {
     state.mAtk = Math.floor(state.mAtk * (1 - pow.atkReduce / 100));

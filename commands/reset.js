@@ -120,6 +120,7 @@ export async function execute(interaction) {
 
     if (phase === "confirm" && btn.customId === "reset_confirm2") {
       await pool.query("DELETE FROM inventory WHERE user_id=$1", [userId]);
+      await pool.query("DELETE FROM spell_mastery WHERE user_id=$1", [userId]);
       await pool.query("DELETE FROM players WHERE user_id=$1", [userId]);
       phase = "class";
 

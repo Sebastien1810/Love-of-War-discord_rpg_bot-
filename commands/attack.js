@@ -47,9 +47,12 @@ import {
   rollItemRarityWithVariant,
   getNamedBossLoot,
   sendTutorialTip,
+  MASTERY_MULTIPLIERS,
+  MASTERY_NAMES,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
+import { incrementSpellUse } from '../utils/mastery.js';
 import { incrementQuestProgress, resetNoDeathProgress, trackZoneExplored, announceQuestCompletions } from '../utils/quests.js';
 import { checkAndUnlockAchievement, updateServerScore, updateServerAvgLevel, resetAchievementProgress, isXpBonusActive } from '../utils/achievements.js';
 
@@ -1798,6 +1801,7 @@ export async function execute(interaction) {
     isNamedMonster: false,
     extraSkills: [],
     monsterLevel: 1,
+    masteryMap: {},
     // Spec states
     absorbTurns: 0,        // paladin absorb shield
     palResurrected: false, // paladin pal_6
@@ -2122,6 +2126,21 @@ async function startCombat(state, msg, player, mode) {
       extraTraits,
     );
   } else {
+    // Mode interactif : chargement de la maîtrise des sorts
+    const masteryRows = await pool.query(
+      'SELECT skill_id, uses, mastery_level FROM spell_mastery WHERE user_id = $1',
+      [userId]
+    );
+    const masteryMap = {};
+    for (const row of masteryRows.rows) {
+      const lvl = parseInt(row.mastery_level) - 1;
+      masteryMap[row.skill_id] = {
+        uses: parseInt(row.uses),
+        level: lvl,
+        multiplier: MASTERY_MULTIPLIERS[lvl] || 1.0,
+      };
+    }
+
     // Mode interactif : génération multi-mobs
     const mobCount = rollMobCount(state.zoneKey);
     const generatedMobs = generateMonstersForInteractive(state.zoneKey, monsters, mobCount, player.level);
@@ -2346,6 +2365,7 @@ async function startCombat(state, msg, player, mode) {
       mDefDebuffPct: 0,
       mDefPreDebuff: 0,
       barRegenTurns: 0,
+      masteryMap,
     });
     applyPassiveSkillChoices(player, state);
     if (generatedMobs.length > 1) {
@@ -3032,7 +3052,7 @@ function effectiveSkillCooldowns(state) {
 
 function buildCombatRow(state) {
   const { availSkills, monsters, targetIndex, userId } = state;
-  const rows = buildSkillButtons(availSkills, effectiveSkillCooldowns(state), userId, state.skillPage || 0, 'atk');
+  const rows = buildSkillButtons(availSkills, effectiveSkillCooldowns(state), userId, state.skillPage || 0, 'atk', state.masteryMap || {});
 
   rows.push(
     new ActionRowBuilder().addComponents(
@@ -3537,6 +3557,9 @@ async function handleCombatTurn(btn, state, msg, player) {
       const totalWolves = 1 + (state.wolfExtraTurns > 0 ? (state.wolfExtraCount || 0) : 0);
       pdmg = Math.floor(atk * (state.wolfAtk || 0.25)) * totalWolves * 3;
     }
+    // Multiplicateur de maîtrise du sort
+    const _mastMult = state.masteryMap?.[skId]?.multiplier ?? 1.0;
+    if (_mastMult > 1.0 && pdmg > 0) pdmg = Math.floor(pdmg * _mastMult);
     state.mAtk = mAtk;
     state.pHp = pHp;
     state.mHp = mHp;
@@ -4064,6 +4087,19 @@ async function handleCombatTurn(btn, state, msg, player) {
       }
     }
   }
+  // ── Tracking maîtrise des sorts ───────────────────────────────────────────
+  if (skIdUsed) {
+    incrementSpellUse(userId, skIdUsed).then(({ uses, level: newMastLevel }) => {
+      const prevMastLevel = state.masteryMap[skIdUsed]?.level ?? 0;
+      state.masteryMap[skIdUsed] = { uses, level: newMastLevel, multiplier: MASTERY_MULTIPLIERS[newMastLevel] };
+      if (newMastLevel > prevMastLevel) {
+        const _sk = availSkills.find(s => s.id === skIdUsed);
+        const _bonus = Math.round(MASTERY_MULTIPLIERS[newMastLevel] * 100 - 100);
+        msg.channel?.send(`✨ **Maîtrise améliorée !** **${state.username || player.username}** maîtrise mieux **${_sk?.name || skIdUsed}** — Niveau **${MASTERY_NAMES[newMastLevel]}** ★${newMastLevel + 1} (+${_bonus}% efficacité) !`).catch(() => {});
+      }
+    }).catch(() => {});
+  }
+
   for (const id of Object.keys(skillCooldowns)) if (skillCooldowns[id] > 0) skillCooldowns[id]--;
   // Élémentaliste elemental_conduit : décrémenter un cooldown aléatoire
   if (state.eleConduit) {

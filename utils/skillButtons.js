@@ -5,23 +5,26 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 // Page N : 4 sorts + navigation (précédent / suivant)
 // Utilisé par attack.js (prefix 'atk'), group_combat.js (prefix 'gc') et donjon.js (prefix 'dng'/'gdj').
 
-function addSkillButton(row, skill, cooldowns, userId, customPrefix) {
+function addSkillButton(row, skill, cooldowns, userId, customPrefix, masteryMap = {}) {
   const cd = cooldowns[skill.id] || 0;
-  const label = skill.name.length > 18
-    ? skill.name.substring(0, 15) + '...'
+  const mastery = masteryMap[skill.id];
+  const mastStar = mastery && mastery.level > 0 ? ` ★${mastery.level + 1}` : '';
+  const maxNameLen = mastStar ? 16 : 18;
+  const label = skill.name.length > maxNameLen
+    ? skill.name.substring(0, maxNameLen - 3) + '...'
     : skill.name;
   const cdLabel = cd === Infinity ? ' (utilisé)' : cd > 0 ? ` (${cd})` : '';
 
   row.addComponents(
     new ButtonBuilder()
       .setCustomId(`${customPrefix}_sk_${skill.id}_${userId}`)
-      .setLabel(`${skill.emoji ? skill.emoji + ' ' : ''}${label}${cdLabel}`)
+      .setLabel(`${skill.emoji ? skill.emoji + ' ' : ''}${label}${mastStar}${cdLabel}`)
       .setStyle(cd > 0 ? ButtonStyle.Secondary : ButtonStyle.Danger)
       .setDisabled(cd > 0)
   );
 }
 
-export function buildSkillButtons(skills, cooldowns, userId, currentPage = 0, customPrefix = 'attack') {
+export function buildSkillButtons(skills, cooldowns, userId, currentPage = 0, customPrefix = 'attack', masteryMap = {}) {
   const rows = [];
 
   // Trie les sorts : disponibles en premier
@@ -44,7 +47,7 @@ export function buildSkillButtons(skills, cooldowns, userId, currentPage = 0, cu
 
     const pageSkills = sortedSkills.slice(0, 3);
     for (const skill of pageSkills) {
-      addSkillButton(skillRow, skill, cooldowns, userId, customPrefix);
+      addSkillButton(skillRow, skill, cooldowns, userId, customPrefix, masteryMap);
     }
 
     if (sortedSkills.length > 3) {
@@ -65,7 +68,7 @@ export function buildSkillButtons(skills, cooldowns, userId, currentPage = 0, cu
   const pageSkills = sortedSkills.slice(startIdx, startIdx + 4);
 
   for (const skill of pageSkills) {
-    addSkillButton(skillRow, skill, cooldowns, userId, customPrefix);
+    addSkillButton(skillRow, skill, cooldowns, userId, customPrefix, masteryMap);
   }
 
   rows.push(skillRow);

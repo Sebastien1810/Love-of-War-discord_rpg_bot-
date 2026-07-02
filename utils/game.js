@@ -1490,6 +1490,31 @@ export function pickNpcAlly(playerClass) {
   return allies[playerClass] || allies.warrior;
 }
 
+// ─── MAÎTRISE DES SORTS ───────────────────────────────────────────────────────
+export const MASTERY_THRESHOLDS  = [0, 50, 150, 300, 500];
+export const MASTERY_MULTIPLIERS = [1.0, 1.10, 1.20, 1.35, 1.50];
+export const MASTERY_NAMES       = ['Débutant', 'Apprenti', 'Adepte', 'Expert', 'Maître'];
+
+export function getMasteryLevel(uses) {
+  for (let i = MASTERY_THRESHOLDS.length - 1; i >= 0; i--) {
+    if (uses >= MASTERY_THRESHOLDS[i]) return i;
+  }
+  return 0;
+}
+
+export function getMasteryMultiplier(uses) {
+  return MASTERY_MULTIPLIERS[getMasteryLevel(uses)];
+}
+
+export function getMasteryProgress(uses) {
+  const level = getMasteryLevel(uses);
+  if (level >= 4) return { level: 4, uses, next: null, progress: 100 };
+  const current = MASTERY_THRESHOLDS[level];
+  const next    = MASTERY_THRESHOLDS[level + 1];
+  const progress = Math.floor(((uses - current) / (next - current)) * 100);
+  return { level, uses, next, progress };
+}
+
 // ─── TUTORIEL NOUVEAUX JOUEURS ────────────────────────────────────────────────
 export async function sendTutorialTip(userId, flag, channel, message) {
   try {

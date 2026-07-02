@@ -714,6 +714,18 @@ export async function initDatabase() {
       ALTER TABLE player_quests ADD COLUMN IF NOT EXISTS progress_data JSONB DEFAULT '{}';
     `);
 
+    // ─── MAÎTRISE DES SORTS ────────────────────────────────────────────────────
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS spell_mastery (
+        id            SERIAL PRIMARY KEY,
+        user_id       VARCHAR(20),
+        skill_id      VARCHAR(50),
+        uses          INTEGER DEFAULT 0,
+        mastery_level INTEGER DEFAULT 1,
+        UNIQUE(user_id, skill_id)
+      );
+    `);
+
     const { rows: questCount } = await client.query('SELECT COUNT(*) FROM quests');
     if (parseInt(questCount[0].count) === 0) {
       await client.query(`

@@ -23,6 +23,8 @@ import {
   getPlayerSkills,
   formatItemEffects,
   computeStats,
+  MASTERY_NAMES,
+  getPlayerSkillsWithChoices,
 } from "../utils/game.js";
 
 const SPEC_TO_SPRITE_KEY = {
@@ -64,9 +66,10 @@ export async function execute(interaction) {
   await interaction.deferReply();
   const target = interaction.options.getUser("joueur") || interaction.user;
 
-  const [{ rows }, { rows: achRows }] = await Promise.all([
+  const [{ rows }, { rows: achRows }, { rows: topSortRows }] = await Promise.all([
     pool.query("SELECT * FROM players WHERE user_id=$1", [target.id]),
     pool.query("SELECT COUNT(*) FROM player_achievements WHERE user_id=$1 AND unlocked=true AND achievement_key IN (SELECT key FROM achievements WHERE type='personal')", [target.id]).catch(() => ({ rows: [{ count: 0 }] })),
+    pool.query("SELECT skill_id, uses, mastery_level FROM spell_mastery WHERE user_id=$1 ORDER BY uses DESC LIMIT 3", [target.id]).catch(() => ({ rows: [] })),
   ]);
   if (!rows.length)
     return interaction.editReply(`❌ **${target.username}** n'a pas encore de personnage.`);
@@ -191,6 +194,22 @@ export async function execute(interaction) {
         new TextDisplayBuilder().setContent(chunk),
       );
     }
+  }
+
+  if (topSortRows.length) {
+    const allSkills = getPlayerSkillsWithChoices(p);
+    const skillNameMap = Object.fromEntries(allSkills.map(s => [s.id, s]));
+    const topSortsStr = topSortRows.map(row => {
+      const lvl = parseInt(row.mastery_level) - 1;
+      const sk = skillNameMap[row.skill_id];
+      const name = sk ? `${sk.emoji} ${sk.name}` : row.skill_id;
+      return `${name} ★${lvl + 1}`;
+    }).join('  ');
+    container
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(`📚 **Sorts maîtrisés :** ${topSortsStr}`),
+      );
   }
 
   container.addTextDisplayComponents(

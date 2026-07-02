@@ -6,7 +6,7 @@ import {
   ButtonStyle,
   ComponentType,
 } from "discord.js";
-import { pool } from "../utils/database.js";
+import { pool, getPlayer } from "../utils/database.js";
 import { RARITY, EFFECTS, PROFESSIONS, getProfessionXpRequired, sendTutorialTip } from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
@@ -49,13 +49,9 @@ export async function execute(interaction) {
   await interaction.deferReply({ ephemeral: true });
   const userId = interaction.user.id;
 
-  const { rows: pRows } = await pool.query(
-    "SELECT * FROM players WHERE user_id=$1",
-    [userId],
-  );
-  if (!pRows.length)
-    return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
-  let player = pRows[0];
+  let player = await getPlayer(userId);
+  if (!player || !player.class)
+    return interaction.editReply("⚔️ Tu n'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !");
 
   // Récupérer fragments
   const { rows: fragRows } = await pool.query(

@@ -10,7 +10,7 @@ import {
   AttachmentBuilder,
   MessageFlags,
 } from "discord.js";
-import { pool } from "../utils/database.js";
+import { pool, getPlayer } from "../utils/database.js";
 import {
   CLASSES,
   RARITY,
@@ -64,6 +64,14 @@ export const data = new SlashCommandBuilder()
 
 export async function execute(interaction) {
   await interaction.deferReply();
+
+  const self = await getPlayer(interaction.user.id);
+  if (!self || !self.class) {
+    return interaction.editReply({
+      content: '⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !',
+    });
+  }
+
   const target = interaction.options.getUser("joueur") || interaction.user;
 
   const [{ rows }, { rows: achRows }, { rows: topSortRows }] = await Promise.all([

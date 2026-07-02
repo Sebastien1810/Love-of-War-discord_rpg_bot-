@@ -2,7 +2,7 @@ import {
   SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder,
   ButtonStyle, ComponentType,
 } from 'discord.js';
-import { pool } from '../utils/database.js';
+import { pool, getPlayer } from '../utils/database.js';
 import { ensurePlayerQuests, getActiveQuests, claimQuest } from '../utils/quests.js';
 
 export const data = new SlashCommandBuilder()
@@ -65,8 +65,8 @@ export async function execute(interaction) {
   await interaction.deferReply();
   const userId = interaction.user.id;
 
-  const { rows } = await pool.query('SELECT 1 FROM players WHERE user_id=$1', [userId]);
-  if (!rows.length) return interaction.editReply('❌ Pas de personnage. Utilisez `/start` !');
+  const player = await getPlayer(userId);
+  if (!player || !player.class) return interaction.editReply('⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !');
 
   // Assigne automatiquement les quêtes manquantes avant affichage.
   await ensurePlayerQuests(userId);

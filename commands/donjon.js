@@ -548,8 +548,8 @@ export async function execute(interaction) {
   const sub = interaction.options.getSubcommand();
 
   const player = await fetchPlayer(userId);
-  if (!player) {
-    return interaction.editReply({ content: '❌ Utilise **/start** pour créer un personnage !' });
+  if (!player || !player.class) {
+    return interaction.editReply({ content: '⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !' });
   }
 
   // ── LISTE ──────────────────────────────────────────────────────────────────

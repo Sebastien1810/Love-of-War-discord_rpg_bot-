@@ -6,7 +6,7 @@ import {
   ButtonStyle,
   ComponentType,
 } from "discord.js";
-import { pool } from "../utils/database.js";
+import { pool, getPlayer } from "../utils/database.js";
 import { RARITY } from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
@@ -29,21 +29,12 @@ export async function execute(interaction) {
     return interaction.editReply("❌ Vous ne pouvez pas trader avec un bot.");
 
   // Vérifier les deux joueurs
-  const { rows: sRows } = await pool.query(
-    "SELECT * FROM players WHERE user_id=$1",
-    [senderId],
-  );
-  const { rows: tRows } = await pool.query(
-    "SELECT * FROM players WHERE user_id=$1",
-    [target.id],
-  );
-  if (!sRows.length)
-    return interaction.editReply("❌ Vous n'avez pas de personnage.");
-  if (!tRows.length)
-    return interaction.editReply("❌ Ce joueur n'a pas de personnage.");
-
-  const sender = sRows[0];
-  const receiver = tRows[0];
+  const sender = await getPlayer(senderId);
+  const receiver = await getPlayer(target.id);
+  if (!sender || !sender.class)
+    return interaction.editReply("⚔️ Tu n'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !");
+  if (!receiver || !receiver.class)
+    return interaction.editReply("❌ Ce joueur n'a pas de personnage valide.");
 
   // Vérifier trade actif
   const { rows: existing } = await pool.query(

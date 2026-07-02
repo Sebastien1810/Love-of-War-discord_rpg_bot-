@@ -6,7 +6,7 @@ import {
   ButtonStyle,
   ComponentType,
 } from 'discord.js';
-import { pool } from '../utils/database.js';
+import { pool, getPlayer } from '../utils/database.js';
 import { hpBar } from '../utils/game.js';
 import { activeCombatUsers } from './attack.js';
 import crypto from 'crypto';
@@ -47,9 +47,9 @@ export async function execute(interaction) {
   const userId = interaction.user.id;
   const sub = interaction.options.getSubcommand();
 
-  const { rows: pRows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [userId]);
-  if (!pRows.length) {
-    return interaction.editReply({ content: '❌ Tu n\'as pas encore de personnage. Utilise **/start** !' });
+  const player = await getPlayer(userId);
+  if (!player || !player.class) {
+    return interaction.editReply({ content: '⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !' });
   }
 
   const { rows: currentGroupRows } = await pool.query(

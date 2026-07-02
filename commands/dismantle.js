@@ -6,7 +6,7 @@ import {
   ButtonStyle,
   ComponentType,
 } from "discord.js";
-import { pool } from "../utils/database.js";
+import { pool, getPlayer } from "../utils/database.js";
 import { RARITY } from "../utils/game.js";
 
 const FRAG_YIELD = { common: 1, rare: 3, epic: 8, legendary: 20 };
@@ -21,13 +21,9 @@ export async function execute(interaction) {
   await interaction.deferReply({ flags: 64 });
   const userId = interaction.user.id;
 
-  const { rows: pRows } = await pool.query(
-    "SELECT * FROM players WHERE user_id=$1",
-    [userId],
-  );
-  if (!pRows.length)
-    return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
-  const player = pRows[0];
+  const player = await getPlayer(userId);
+  if (!player || !player.class)
+    return interaction.editReply("⚔️ Tu n'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !");
 
   // ✅ FIX: Cast explicite en INTEGER pour éviter l'erreur operator does not exist
   const equippedIds = [

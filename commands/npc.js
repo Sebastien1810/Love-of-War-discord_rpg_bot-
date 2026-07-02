@@ -7,7 +7,7 @@ import {
   ButtonStyle,
   ComponentType,
 } from 'discord.js';
-import { pool } from '../utils/database.js';
+import { pool, getPlayer } from '../utils/database.js';
 import { CLASSES, SPEC_BRANCHES, SPRITES, getSpriteAttachment, calcDamage } from '../utils/game.js';
 import { activePvpUsers, processPvpTurn, buildPvpEmbed } from '../utils/pvp.js';
 import {
@@ -365,6 +365,12 @@ async function startNpcDuel(interaction, msg, npcId, npc) {
 // ─── EXECUTE ──────────────────────────────────────────────────────────────────
 export async function execute(interaction) {
   await interaction.deferReply();
+
+  const player = await getPlayer(interaction.user.id);
+  if (!player || !player.class) {
+    return interaction.editReply('⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !');
+  }
+
   const sub   = interaction.options.getSubcommand();
   const npcId = interaction.options.getString('aventurier');
   const cfg   = NPC_CONFIG[npcId];

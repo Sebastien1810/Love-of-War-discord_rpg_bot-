@@ -1714,8 +1714,8 @@ export async function execute(interaction) {
   await interaction.deferReply();
   const userId = interaction.user.id;
   let player = await getPlayer(userId);
-  if (!player)
-    return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
+  if (!player || !player.class)
+    return interaction.editReply("⚔️ Tu n'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !");
   if (player.hp <= 0)
     return interaction.editReply("❌ Tu es trop blessé pour combattre ! Soigne-toi au `/sanctuaire` d'abord.");
   if (activeCombatUsers.has(userId))

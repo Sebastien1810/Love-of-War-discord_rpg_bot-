@@ -6,7 +6,7 @@ import {
   ButtonStyle,
   ComponentType,
 } from 'discord.js';
-import { pool } from '../utils/database.js';
+import { pool, getPlayer } from '../utils/database.js';
 import { getPlayerTitles, setActiveTitle } from '../utils/achievements.js';
 
 export const data = new SlashCommandBuilder()
@@ -248,6 +248,10 @@ async function showClassement(interaction) {
 
 export async function execute(interaction) {
   await interaction.deferReply();
+  const player = await getPlayer(interaction.user.id);
+  if (!player || !player.class) {
+    return interaction.editReply('⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !');
+  }
   const sub = interaction.options.getSubcommand();
   if (sub === 'voir')        return showSucces(interaction);
   if (sub === 'titres')      return showTitres(interaction);

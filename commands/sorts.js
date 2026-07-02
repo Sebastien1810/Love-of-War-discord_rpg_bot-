@@ -1,5 +1,5 @@
 import { SlashCommandBuilder, EmbedBuilder } from 'discord.js';
-import { pool } from '../utils/database.js';
+import { pool, getPlayer } from '../utils/database.js';
 import {
   CLASSES,
   SPEC_BRANCHES,
@@ -25,11 +25,9 @@ export async function execute(interaction) {
   await interaction.deferReply({ ephemeral: true });
   const userId = interaction.user.id;
 
-  const { rows } = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
-  if (!rows.length)
-    return interaction.editReply('❌ Pas de personnage. Utilisez `/start` !');
-
-  const player = rows[0];
+  const player = await getPlayer(userId);
+  if (!player || !player.class)
+    return interaction.editReply('⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !');
   const cls = CLASSES[player.class];
 
   // Récupérer les maîtrises existantes

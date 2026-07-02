@@ -898,3 +898,8 @@ export async function initDatabase() {
     client.release();
   }
 }
+
+export async function getPlayer(userId) {
+  const { rows } = await pool.query("SELECT * FROM players WHERE user_id=$1", [userId]);
+  return rows[0] || null;
+}

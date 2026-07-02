@@ -98,7 +98,7 @@ export async function execute(interaction) {
     pool.query('SELECT * FROM players WHERE user_id=$1', [userId]),
     pool.query('SELECT amount FROM fragments WHERE user_id=$1', [userId]),
   ]);
-  if (!pRows[0]) return interaction.editReply({ content: '❌ Pas de personnage — utilise `/start` !' });
+  if (!pRows[0] || !pRows[0].class) return interaction.editReply({ content: '⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !' });
   let player = pRows[0];
   let frags = fRows[0]?.amount || 0;
 

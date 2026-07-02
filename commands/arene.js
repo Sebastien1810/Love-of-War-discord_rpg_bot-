@@ -222,7 +222,7 @@ export async function execute(interaction) {
   const userId = interaction.user.id;
 
   const { rows } = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
-  if (!rows[0]) return interaction.editReply('❌ Pas de personnage — utilise `/start` !');
+  if (!rows[0] || !rows[0].class) return interaction.editReply('⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !');
   const player = rows[0];
 
   const stats = await getPvpStats(userId);

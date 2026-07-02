@@ -1,5 +1,5 @@
 import { SlashCommandBuilder, EmbedBuilder } from 'discord.js';
-import { pool } from '../utils/database.js';
+import { pool, getPlayer } from '../utils/database.js';
 import { PROFESSIONS } from '../utils/game.js';
 
 const RARITY_EMOJI = {
@@ -17,10 +17,8 @@ export async function execute(interaction) {
   await interaction.deferReply();
   const userId = interaction.user.id;
 
-  const { rows: playerRows } = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
-  if (!playerRows.length) return interaction.editReply('❌ Pas de personnage. Utilisez `/start` !');
-
-  const player = playerRows[0];
+  const player = await getPlayer(userId);
+  if (!player || !player.class) return interaction.editReply('⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !');
   const prof = PROFESSIONS[player.specialization || player.class];
 
   const { rows } = await pool.query(

@@ -194,8 +194,8 @@ export async function execute(interaction) {
     pool.query('SELECT * FROM players WHERE user_id=$1', [cId]),
     pool.query('SELECT * FROM players WHERE user_id=$1', [dId]),
   ]);
-  if (!cRows[0]) return interaction.editReply('❌ Pas de personnage — utilise `/start` !');
-  if (!dRows[0]) return interaction.editReply(`❌ **${target.username}** n'a pas de personnage.`);
+  if (!cRows[0] || !cRows[0].class) return interaction.editReply('⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !');
+  if (!dRows[0] || !dRows[0].class) return interaction.editReply(`❌ **${target.username}** n'a pas de personnage valide.`);
 
   const challenger = cRows[0];
   if (mise > 0 && challenger.gold < mise)

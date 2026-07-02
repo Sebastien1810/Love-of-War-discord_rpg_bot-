@@ -17,6 +17,7 @@ import {
   calcDamage,
   MONSTER_MATERIALS,
   RARITY,
+  processLevelUp,
 } from './game.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from './skillButtons.js';
 
@@ -229,13 +230,22 @@ async function endGroupCombat(state, group, client) {
 
     let rewardLines = '';
     for (const m of state.members) {
+      const { rows: freshRows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [m.user_id]);
+      const p = freshRows[0];
+      if (!p) continue;
+
+      const result = processLevelUp(p, shareXp);
       await pool.query(
         `UPDATE players SET
-          hp   = GREATEST(1, LEAST(hp::integer, max_hp::integer)),
-          xp   = GREATEST(0, xp::integer + $1::integer),
-          gold = GREATEST(0, gold::integer + $2::integer)
-         WHERE user_id = $3`,
-        [shareXp, shareGold, m.user_id]
+          hp     = GREATEST(1, LEAST(hp::integer, $1::integer)),
+          xp     = $2::integer,
+          level  = $3::integer,
+          atk    = $4::integer,
+          def    = $5::integer,
+          max_hp = $6::integer,
+          gold   = GREATEST(0, gold::integer + $7::integer)
+         WHERE user_id = $8`,
+        [result.max_hp, result.xp, result.level, result.atk, result.def, result.max_hp, shareGold, m.user_id]
       );
       for (const [matName, qty] of matEntries) {
         const matResult = await pool.query('SELECT id FROM materials WHERE name = $1', [matName]);
@@ -249,6 +259,9 @@ async function endGroupCombat(state, group, client) {
         }
       }
       rewardLines += `**${m.username}** : +${shareXp} XP | +${shareGold} 💰\n`;
+      if (result.leveledUp) {
+        rewardLines += `⭐ **${m.username}** passe au niveau **${result.levelsGained[result.levelsGained.length - 1]}** !\n`;
+      }
     }
 
     let matLine = matEntries.length

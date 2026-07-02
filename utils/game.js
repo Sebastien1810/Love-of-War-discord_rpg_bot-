@@ -908,6 +908,45 @@ export function statGainOnLevelUp(cls) {
   );
 }
 
+// Alias — certains appelants (groupe/donjon/daily/quêtes) référencent ce nom.
+// Retourne exactement les mêmes gains que statGainOnLevelUp pour rester cohérent
+// avec la progression solo (attack.js).
+export function getLevelUpStats(cls) {
+  return statGainOnLevelUp(cls);
+}
+
+// Calcule XP/niveau/stats après un gain d'XP — fonction pure, ne touche PAS la DB.
+// Utilisée pour harmoniser le level-up entre combat de groupe, donjon, daily et
+// quêtes avec la logique déjà en place en solo (même xpForNextLevel/statGainOnLevelUp).
+export function processLevelUp(player, xpGained) {
+  let currentXp = parseInt(player.xp, 10) + parseInt(xpGained, 10);
+  let currentLevel = parseInt(player.level, 10);
+  let currentAtk = parseInt(player.atk, 10);
+  let currentDef = parseInt(player.def, 10);
+  let currentMaxHp = parseInt(player.max_hp, 10);
+  const levelsGained = [];
+
+  while (currentXp >= xpForNextLevel(currentLevel) && currentLevel < 100) {
+    currentXp -= xpForNextLevel(currentLevel);
+    currentLevel++;
+    levelsGained.push(currentLevel);
+    const gain = statGainOnLevelUp(player.class);
+    currentAtk += gain.atk;
+    currentDef += gain.def;
+    currentMaxHp += gain.hp;
+  }
+
+  return {
+    xp: Math.max(0, currentXp),
+    level: currentLevel,
+    atk: currentAtk,
+    def: currentDef,
+    max_hp: currentMaxHp,
+    leveledUp: levelsGained.length > 0,
+    levelsGained,
+  };
+}
+
 // ─── PUISSANCE DES COMPÉTENCES ────────────────────────────────────────────────
 export function skillPower(skillId, level) {
   const t = Math.min(level / 20, 1);

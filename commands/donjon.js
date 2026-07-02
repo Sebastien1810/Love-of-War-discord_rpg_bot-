@@ -17,6 +17,7 @@ import {
   skillPower,
   calcDamage,
   RARITY,
+  processLevelUp,
 } from '../utils/game.js';
 import { activeCombatUsers, rollLootForVictory, rollDungeonBossLoot } from './attack.js';
 import { activePvpUsers } from '../utils/pvp.js';
@@ -190,14 +191,19 @@ async function completeDungeon(msg, state, player, config, zone) {
     lootText += `\n${r?.emoji || '🟣'} **Butin de boss :** ${bossItem.name} *(${r?.label || bossItem.rarity})*`;
   }
 
-  // Sauvegarde XP, gold et HP
+  // Sauvegarde XP, gold et HP — level up géré via processLevelUp (harmonisé avec le solo)
+  const result = processLevelUp(player, xpGained);
   await pool.query(
     `UPDATE players SET
-      hp   = GREATEST(1, $1::integer),
-      xp   = GREATEST(0, xp::integer + $2::integer),
-      gold = GREATEST(0, gold::integer + $3::integer)
-     WHERE user_id = $4`,
-    [state.playerHp, xpGained, goldGained, userId]
+      hp     = GREATEST(1, $1::integer),
+      xp     = $2::integer,
+      level  = $3::integer,
+      atk    = $4::integer,
+      def    = $5::integer,
+      max_hp = $6::integer,
+      gold   = GREATEST(0, gold::integer + $7::integer)
+     WHERE user_id = $8`,
+    [state.playerHp, result.xp, result.level, result.atk, result.def, result.max_hp, goldGained, userId]
   );
 
   // Cooldown 15 minutes
@@ -214,6 +220,10 @@ async function completeDungeon(msg, state, player, config, zone) {
     );
   }
 
+  const levelUpText = result.leveledUp
+    ? `\n⭐ Niveau **${result.levelsGained[result.levelsGained.length - 1]}** atteint !`
+    : '';
+
   const embed = new EmbedBuilder()
     .setTitle('🏆 Donjon complété !')
     .setColor(0xf1c40f)
@@ -221,6 +231,7 @@ async function completeDungeon(msg, state, player, config, zone) {
       `**${config.name}** vaincu !\n\n` +
       `+${xpGained} XP | +${goldGained} 💰` +
       lootText +
+      levelUpText +
       `\n\n⏰ Cooldown : **15 minutes** avant de pouvoir y retourner.`
     );
 
@@ -342,9 +353,23 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
         const ms = memberStates[m.user_id];
         const xp   = Math.floor(1000 * config.xp_mult * 0.5);
         const gold = Math.floor(500  * config.xp_mult);
+
+        const { rows: freshRows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [m.user_id]);
+        const memberPlayer = freshRows[0];
+        if (!memberPlayer) continue;
+        const result = processLevelUp(memberPlayer, xp);
+
         await pool.query(
-          `UPDATE players SET hp=$1::integer, xp=GREATEST(0,xp::integer+$2::integer), gold=GREATEST(0,gold::integer+$3::integer) WHERE user_id=$4`,
-          [ms?.hp ?? 1, xp, gold, m.user_id]
+          `UPDATE players SET
+            hp     = $1::integer,
+            xp     = $2::integer,
+            level  = $3::integer,
+            atk    = $4::integer,
+            def    = $5::integer,
+            max_hp = $6::integer,
+            gold   = GREATEST(0, gold::integer + $7::integer)
+           WHERE user_id = $8`,
+          [ms?.hp ?? 1, result.xp, result.level, result.atk, result.def, result.max_hp, gold, m.user_id]
         );
         const { rows: itemRows } = await pool.query('SELECT * FROM items WHERE name = $1', [config.exclusive_item]);
         let itemText = '';
@@ -362,6 +387,9 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
           }
         }
         rewardText += `**${m.username}** : +${xp} XP | +${gold} 💰${itemText}\n`;
+        if (result.leveledUp) {
+          rewardText += `⭐ **${m.username}** passe au niveau **${result.levelsGained[result.levelsGained.length - 1]}** !\n`;
+        }
       }
       const { rows: dRows } = await pool.query('SELECT id FROM dungeons WHERE zone_key = $1 LIMIT 1', [zone]);
       if (dRows[0]) {

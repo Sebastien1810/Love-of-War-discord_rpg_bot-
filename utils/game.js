@@ -117,7 +117,7 @@ export const SPEC_SKILLS = {
   paladin: [
     { id: "pal_1", name: "Frappe Sacrée",    emoji: "✨", unlockLevel: 10, cooldownTurns: 3,  desc: "Dégâts + soin 25% des dégâts infligés." },
     { id: "pal_2", name: "Bouclier de Foi",  emoji: "🛡️", unlockLevel: 15, cooldownTurns: 4,  desc: "Absorbe 75% des dégâts pendant 2 tours." },
-    { id: "pal_3", name: "Lumière Divine",   emoji: "💫", unlockLevel: 20, cooldownTurns: 5,  desc: "Soin 45% HP max + immunité 1 tour." },
+    { id: "pal_3", name: "Lumière Aveuglante", emoji: "💫", unlockLevel: 20, cooldownTurns: 5,  desc: "Soin 25% HP max + aveugle le monstre (50% chance de rater ses attaques pendant 2 tours)." },
     { id: "pal_4", name: "Châtiment",        emoji: "⚡", unlockLevel: 25, cooldownTurns: 4,  desc: "2× dégâts si vos HP < 50%." },
     { id: "pal_5", name: "Aura Protectrice", emoji: "🌟", unlockLevel: 35, cooldownTurns: 5,  desc: "Réduit dégâts reçus de 40% pendant 3 tours." },
     { id: "pal_6", name: "Résurrection",     emoji: "🕊️", unlockLevel: 50, cooldownTurns: 99, desc: "Si HP = 0 → revit à 40% HP. 1×/combat. Passif." },
@@ -250,55 +250,76 @@ export const SKILLS = {
 // Remplacent les sorts de base (w1/w2/w3, m1/m2/m3, a1/a2/a3) une fois spécialisé.
 // 3 sorts par spécialisation × 10 spécialisations = 30 sorts.
 export const REPLACEMENT_SKILLS = {
+  // ── GUERRIER : PALADIN ───────────────────────────────────────────────────────
   paladin: [
-    { id: 'pal_r1', name: 'Frappe de Lumière',     emoji: '✨', unlockLevel: 1,  cooldownTurns: 3, desc: '2× dégâts + soin 15% des dégâts infligés.' },
-    { id: 'pal_r2', name: 'Cri Sacré',             emoji: '📯', unlockLevel: 8,  cooldownTurns: 4, desc: 'ATK monstre -40% + immunité 1 tour.' },
-    { id: 'pal_r3', name: 'Égide de Foi',          emoji: '🛡️', unlockLevel: 15, cooldownTurns: 5, desc: 'Absorbe 80% dégâts ce tour + soin 15% HP max.' },
+    { id: 'pal_r1', name: 'Frappe de Lumière', emoji: '✨', unlockLevel: 1,  cooldownTurns: 3, desc: '2× dégâts + soin 15% des dégâts infligés.' },
+    { id: 'pal_r2', name: 'Cri Sacré',         emoji: '📯', unlockLevel: 8,  cooldownTurns: 4, desc: 'ATK monstre -40% + immunité 1 tour.' },
+    { id: 'pal_r3', name: 'Condamnation',       emoji: '⚖️', unlockLevel: 15, cooldownTurns: 5, desc: 'Marque monstre — tes crits le stunnent 1 tour (3 fois). DEF monstre -15%.' },
   ],
+  // ── GUERRIER : BERSERKER ────────────────────────────────────────────────────
   berserker: [
     { id: 'brs_r1', name: 'Frappe Dévastatrice',   emoji: '💢', unlockLevel: 1,  cooldownTurns: 3, desc: '3× dégâts, te blesse de 8% HP max.' },
     { id: 'brs_r2', name: 'Rugissement de Guerre', emoji: '😤', unlockLevel: 8,  cooldownTurns: 4, desc: 'ATK monstre -50% + ta propre ATK +50% (3 tours).' },
     { id: 'brs_r3', name: 'Peau de Roc',           emoji: '🪨', unlockLevel: 15, cooldownTurns: 5, desc: 'Dégâts reçus -70% pendant 2 tours.' },
   ],
+  // ── GUERRIER : CHEVALIER DE LA MORT ─────────────────────────────────────────
   dk: [
-    { id: 'dk_r1', name: 'Frappe Corrompue',       emoji: '💀', unlockLevel: 1,  cooldownTurns: 3, desc: '2.5× dégâts + poison 15/tour (3 tours).' },
-    { id: 'dk_r2', name: 'Cri des Damnés',         emoji: '🌑', unlockLevel: 8,  cooldownTurns: 4, desc: 'ATK monstre -35% + DEF monstre -20%.' },
-    { id: 'dk_r3', name: 'Armure de Sang',         emoji: '🩸', unlockLevel: 15, cooldownTurns: 5, desc: '50% des dégâts reçus convertis en soin (3 tours).' },
+    { id: 'dk_r1', name: 'Frappe Corrompue', emoji: '💀', unlockLevel: 1,  cooldownTurns: 3, desc: '2.5× dégâts + poison 15/tour (3 tours).' },
+    { id: 'dk_r2', name: 'Cri des Damnés',   emoji: '🌑', unlockLevel: 8,  cooldownTurns: 4, desc: 'ATK monstre -35% + DEF monstre -20%.' },
+    { id: 'dk_r3', name: 'Armure de Sang',   emoji: '🩸', unlockLevel: 15, cooldownTurns: 5, desc: '50% des dégâts reçus convertis en soin (3 tours).' },
   ],
+  // ── MAGE : NÉCROMANCIEN ─────────────────────────────────────────────────────
   necro: [
-    { id: 'nec_r1', name: 'Toucher de Nécromancie', emoji: '🖤', unlockLevel: 1,  cooldownTurns: 3, desc: 'Ignore 50% DEF + poison nécrotique 10/tour (2 tours).' },
-    { id: 'nec_r2', name: 'Drain des Morts',        emoji: '💀', unlockLevel: 8,  cooldownTurns: 4, desc: 'Draine 25% HP actuels + invoque 1 squelette.' },
-    { id: 'nec_r3', name: 'Explosion Cadavérique',  emoji: '☠️', unlockLevel: 15, cooldownTurns: 5, desc: '2.5× ATK AoE + invocations attaquent ce tour.' },
+    { id: 'nec_rep1', name: 'Invoquer Squelette',    emoji: '🦴', unlockLevel: 1,  cooldownTurns: 3, desc: 'Invoque un squelette permanent (20% ATK/tour, 30% chance absorber coups). Max 5.' },
+    { id: 'nec_rep2', name: 'Drain Vital',           emoji: '💜', unlockLevel: 8,  cooldownTurns: 4, desc: 'Vole 20% HP actuels du monstre + soin immédiat.' },
+    { id: 'nec_rep3', name: 'Venin des Morts',       emoji: '☣️', unlockLevel: 15, cooldownTurns: 4, desc: 'Poison cumulable : base 15/tour + bonus HP manquants + Miasme si actif.' },
+    { id: 'nec_rep4', name: 'Explosion Nécrotique',  emoji: '💀', unlockLevel: 25, cooldownTurns: 5, desc: 'Dégâts = HP manquants monstre × 0.3.' },
   ],
+  // ── MAGE : ÉLÉMENTALISTE ────────────────────────────────────────────────────
   elementalist: [
-    { id: 'ele_r1', name: 'Projectile de Plasma',  emoji: '🔥', unlockLevel: 1,  cooldownTurns: 3, desc: 'Ignore 40% DEF + brûlure 15/tour (2 tours).' },
-    { id: 'ele_r2', name: 'Drain Élémentaire',     emoji: '💜', unlockLevel: 8,  cooldownTurns: 4, desc: 'Draine 25% HP actuels + soin du même montant.' },
-    { id: 'ele_r3', name: 'Éclair Suprême',        emoji: '⚡', unlockLevel: 15, cooldownTurns: 5, desc: '3× dégâts ignore DEF, coûte 8% HP max.' },
+    { id: 'ele_rep1', name: 'Étincelle',         emoji: '🔥', unlockLevel: 1,  cooldownTurns: 3, desc: 'Applique Feu : brûlure 8 dmg/tour (3 tours). Active eleFireActive.' },
+    { id: 'ele_rep2', name: 'Souffle Glacial',   emoji: '❄️', unlockLevel: 8,  cooldownTurns: 4, desc: 'Applique Glace : skip prochain tour monstre + DEF -20%. Active eleIceActive.' },
+    { id: 'ele_rep3', name: 'Éclair',            emoji: '⚡', unlockLevel: 15, cooldownTurns: 4, desc: 'Applique Foudre : 140% ATK + 25% chance stun 1 tour. Active eleLightningActive.' },
+    { id: 'ele_rep4', name: 'Combo Élémentaire', emoji: '💥', unlockLevel: 20, cooldownTurns: 5, desc: 'Si Feu+Glace actifs → Explosion AoE 2× dégâts. Sinon 120% ATK.' },
+    { id: 'ele_rep5', name: 'Tempête de Grêle',  emoji: '🌨️', unlockLevel: 25, cooldownTurns: 5, desc: 'Si Glace+Foudre actifs → Stun 2 tours + DEF -30%. Sinon 100% ATK + DEF -15%.' },
   ],
+  // ── MAGE : BARDE ────────────────────────────────────────────────────────────
   bard: [
-    { id: 'brd_r1', name: 'Note Explosive',        emoji: '🎵', unlockLevel: 1,  cooldownTurns: 3, desc: '2× dégâts + ATK +20% ce tour.' },
-    { id: 'brd_r2', name: 'Mélodie Affaiblissante',emoji: '🎶', unlockLevel: 8,  cooldownTurns: 4, desc: 'Draine 20% HP + ATK monstre -30%.' },
-    { id: 'brd_r3', name: 'Crescendo Arcanique',   emoji: '🎺', unlockLevel: 15, cooldownTurns: 5, desc: '2.5× dégâts + ATK buff +30% pendant 2 tours.' },
+    { id: 'bar_rep1', name: 'Note Discordante',  emoji: '🎵', unlockLevel: 1,  cooldownTurns: 3, desc: 'Réduit ATK monstre 30% + 40% chance rate attaque ce tour.' },
+    { id: 'bar_rep2', name: 'Accord Brisé',      emoji: '🎶', unlockLevel: 8,  cooldownTurns: 4, desc: '150% ATK + réduit DEF monstre 20% pendant 2 tours.' },
+    { id: 'bar_rep3', name: 'Mélodie Guerrière', emoji: '🎻', unlockLevel: 15, cooldownTurns: 5, desc: '+35% ATK pendant 3 tours + régénère 5% HP/tour.' },
+    { id: 'bar_rep4', name: 'Chant du Chaos',    emoji: '😵', unlockLevel: 20, cooldownTurns: 4, desc: 'Effet aléatoire : stun 1 tour, drain 20% HP, ou +50% ATK 2 tours.' },
+    { id: 'bar_rep5', name: 'Ballade de Mort',   emoji: '🎺', unlockLevel: 25, cooldownTurns: 5, desc: '120% ATK + poison 15 dmg/tour pendant 3 tours.' },
   ],
+  // ── ARCHER : ASSASSIN ───────────────────────────────────────────────────────
   assassin: [
-    { id: 'ass_r1', name: 'Lame Rapide',           emoji: '🗡️', unlockLevel: 1,  cooldownTurns: 3, desc: 'Crit garanti ×2.5, ignore 40% DEF.' },
-    { id: 'ass_r2', name: 'Lancer Empoisonné',     emoji: '☠️', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 25/tour (3 tours), ignore 30% DEF.' },
-    { id: 'ass_r3', name: 'Barrage de Lames',      emoji: '⚔️', unlockLevel: 15, cooldownTurns: 5, desc: '3 frappes à 80% ATK, toutes critiques.' },
+    { id: 'ass_r1', name: 'Lame Rapide',       emoji: '🗡️', unlockLevel: 1,  cooldownTurns: 3, desc: 'Crit garanti ×2.5, ignore 40% DEF.' },
+    { id: 'ass_r2', name: 'Lancer Empoisonné', emoji: '☠️', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 25/tour (3 tours), ignore 30% DEF.' },
+    { id: 'ass_r3', name: 'Barrage de Lames',  emoji: '⚔️', unlockLevel: 15, cooldownTurns: 5, desc: '3 frappes à 80% ATK, toutes critiques.' },
   ],
+  // ── ARCHER : RÔDEUR ─────────────────────────────────────────────────────────
   ranger: [
-    { id: 'rng_r1', name: 'Tir de Traque',         emoji: '🎯', unlockLevel: 1,  cooldownTurns: 3, desc: 'Crit ×2.0 + loup attaque aussi ce tour.' },
-    { id: 'rng_r2', name: 'Flèche Sauvage',        emoji: '🌿', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 15/tour (4 tours) + soin 8% HP si loup actif.' },
-    { id: 'rng_r3', name: 'Salve de Meute',        emoji: '🐾', unlockLevel: 15, cooldownTurns: 5, desc: '2 flèches 90% ATK + loup attaque 2×.' },
+    { id: 'rod_rep1', name: 'Appel de la Bête',  emoji: '🐺', unlockLevel: 1,  cooldownTurns: 3, desc: 'Invoque le loup permanent (25% ATK/tour) pour tout le combat.' },
+    { id: 'rod_rep2', name: 'Morsure du Loup',   emoji: '🦷', unlockLevel: 8,  cooldownTurns: 4, desc: 'Le loup inflige 200% de son ATK normale ce tour.' },
+    { id: 'rod_rep3', name: 'Piège Venimeux',    emoji: '🪤', unlockLevel: 15, cooldownTurns: 5, desc: 'Skip prochain tour monstre + poison 10 dmg/tour (3 tours).' },
+    { id: 'rod_rep4', name: 'Instinct de Meute', emoji: '🐾', unlockLevel: 20, cooldownTurns: 5, desc: 'Toi et ton loup attaquez simultanément (dégâts combinés).' },
+    { id: 'rod_rep5', name: 'Meute',             emoji: '👑', unlockLevel: 25, cooldownTurns: 5, desc: 'Invoque 2 loups temporaires supplémentaires pendant 2 tours.' },
   ],
+  // ── ARCHER : CHASSEUR DE PRIMES ─────────────────────────────────────────────
   bounty: [
-    { id: 'bnt_r1', name: 'Tir Marqué',            emoji: '🎯', unlockLevel: 1,  cooldownTurns: 3, desc: 'Crit ×2.0 + Gold/XP +25% ce combat.' },
-    { id: 'bnt_r2', name: 'Fléchette Toxique',     emoji: '💰', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 12/tour (3 tours) + DEF monstre -20%.' },
-    { id: 'bnt_r3', name: 'Tir Répétitif',         emoji: '🏹', unlockLevel: 15, cooldownTurns: 5, desc: '3 frappes à 70% ATK.' },
+    { id: 'cha_rep1', name: 'Tir Ciblé',       emoji: '🎯', unlockLevel: 1,  cooldownTurns: 3, desc: '160% ATK + marque la cible (+15% dégâts permanents ce combat).' },
+    { id: 'cha_rep2', name: 'Filet de Capture', emoji: '🕸️', unlockLevel: 8,  cooldownTurns: 4, desc: 'DEF monstre -35% + ne peut pas esquiver 2 tours.' },
+    { id: 'cha_rep3', name: 'Contrat de Sang',  emoji: '📜', unlockLevel: 15, cooldownTurns: 5, desc: '+50% or et XP ce combat + 30% chance loot garanti.' },
+    { id: 'cha_rep4', name: 'Tir Mortel',       emoji: '💀', unlockLevel: 20, cooldownTurns: 4, desc: '200% ATK, ignore 50% DEF. ×1.5 automatique vs boss nommés.' },
+    { id: 'cha_rep5', name: 'Tir de Précision', emoji: '🏹', unlockLevel: 25, cooldownTurns: 5, desc: 'Ignore DEF totale + 2× dégâts sur boss nommés.' },
   ],
+  // ── FORGEUR DE COMBAT ───────────────────────────────────────────────────────
   forgeur: [
-    { id: 'for_r1', name: 'Frappe de Forge',       emoji: '🔧', unlockLevel: 1,  cooldownTurns: 3, desc: '2× dégâts + 15 dmg bonus par tourelle active.' },
-    { id: 'for_r2', name: 'Gaz Toxique',           emoji: '💣', unlockLevel: 8,  cooldownTurns: 4, desc: 'Poison 8/tour (3 tours), amplifié par tourelles actives.' },
-    { id: 'for_r3', name: 'Bouclier de Débris',    emoji: '🛡️', unlockLevel: 15, cooldownTurns: 5, desc: 'Absorbe 50% dégâts ce tour + déploie une mini-tourelle.' },
+    { id: 'for_rep1', name: 'Tourelle Offensive',    emoji: '🔧', unlockLevel: 1,  cooldownTurns: 3, desc: 'Déploie une tourelle (25% ATK/tour). Max 5 actives.' },
+    { id: 'for_rep2', name: 'Blindage d\'Urgence',   emoji: '🛡️', unlockLevel: 8,  cooldownTurns: 4, desc: 'Absorbe 40% des dégâts reçus ce tour, partagé avec les tourelles.' },
+    { id: 'for_rep3', name: 'Tir de Tourelle',       emoji: '🎯', unlockLevel: 15, cooldownTurns: 5, desc: 'Toutes les tourelles actives tirent simultanément ce tour.' },
+    { id: 'for_rep4', name: 'Suralimentation',       emoji: '⚡', unlockLevel: 20, cooldownTurns: 5, desc: '+50% ATK toutes tourelles pendant 2 tours + cooldowns réduits de 1.' },
+    { id: 'for_rep5', name: 'Réparation d\'Urgence', emoji: '🔩', unlockLevel: 25, cooldownTurns: 4, desc: 'Soin 20% HP max.' },
   ],
 };
 

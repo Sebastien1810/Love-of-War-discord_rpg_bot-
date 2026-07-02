@@ -84,8 +84,8 @@ export async function execute(interaction) {
     "SELECT * FROM players WHERE user_id=$1",
     [userId],
   );
-  if (!pRows.length)
-    return interaction.editReply("❌ Pas de personnage. Utilisez `/start` !");
+  if (!pRows.length || !pRows[0].class)
+    return interaction.editReply("⚔️ Tu n'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !");
   let player = pRows[0];
 
   const stock = await generateDailyStock(userId, player.level);

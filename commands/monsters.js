@@ -7,8 +7,13 @@ export const data = new SlashCommandBuilder()
 
 export async function execute(interaction) {
   const userId = interaction.user.id;
-  const { rows: playerRows } = await pool.query('SELECT level FROM players WHERE user_id = $1', [userId]);
-  if (!playerRows.length) return interaction.reply({ content: '❌ Pas de personnage.', ephemeral: true });
+  const { rows: playerRows } = await pool.query('SELECT level, class FROM players WHERE user_id = $1', [userId]);
+  if (!playerRows.length || !playerRows[0].class) {
+    return interaction.reply({
+      content: '⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !',
+      ephemeral: true
+    });
+  }
 
   const level = playerRows[0].level;
 

@@ -12,7 +12,12 @@ export async function execute(interaction) {
   const invId = interaction.options.getInteger('id');
 
   const { rows: playerRows } = await pool.query('SELECT * FROM players WHERE user_id = $1', [userId]);
-  if (!playerRows.length) return interaction.reply({ content: '❌ Pas de personnage.', ephemeral: true });
+  if (!playerRows.length || !playerRows[0].class) {
+    return interaction.reply({
+      content: '⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !',
+      ephemeral: true
+    });
+  }
 
   const { rows: itemRows } = await pool.query(`
     SELECT inv.id as inv_id, i.*

@@ -382,10 +382,15 @@ async function endGroupCombat(state, group, client) {
       // Invocateur — maîtrise des créatures ayant combattu + capture d'âme.
       // state.monsters[0] sert de référence pour la capture (ambigu en multi-mobs,
       // même limite connue qu'en solo — pas de monstre "principal" évident).
+      // state.monsters[i] n'a pas de champ zone_key (voir startGroupFight) — on
+      // le fournit explicitement depuis state.zoneKey.
       if (p.specialization === 'invocateur') {
         const ps = state.playerStates?.[m.user_id];
         if (ps) {
-          await processInvocateurPostCombat(p, ps, state.monsters[0]).catch(err =>
+          await processInvocateurPostCombat(p, ps, {
+            name: state.monsters[0]?.name,
+            zone_key: state.zoneKey,
+          }).catch(err =>
             console.error('[INVOCATEUR] post-combat groupe:', err.message)
           );
         }

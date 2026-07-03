@@ -527,6 +527,11 @@ export async function processInvocateurPostCombat(player, state, monster) {
   // Mode auto (/attack auto) n'initialise pas l'état Invocateur (pas de créatures
   // possibles hors mode interactif dans ce lot) — sortie sûre si absent.
   if (player.specialization !== 'invocateur' || !state || !Array.isArray(state.invActiveCreatures)) return;
+  // TODO(temp diagnostic) — à retirer une fois la capture confirmée stable en prod.
+  console.log('[CAPTURE] processInvocateurPostCombat appelée — specialization OK');
+  console.log('[CAPTURE] invCaptureMode:', state.invCaptureMode, '| invAutoCapture:', state.invAutoCapture);
+  console.log('[CAPTURE] monster.name:', JSON.stringify(monster?.name), '| monster.zone_key:', monster?.zone_key);
+  console.log('[CAPTURE] monster in CAPTURABLE_MONSTERS:', !!CAPTURABLE_MONSTERS[monster?.name]);
 
   await pool.query(
     'UPDATE players SET summoner_combat_count = summoner_combat_count + 1 WHERE user_id = $1',
@@ -535,7 +540,9 @@ export async function processInvocateurPostCombat(player, state, monster) {
 
   const rollCapture = async (chance) => {
     const capturable = CAPTURABLE_MONSTERS[monster.name];
-    if (!capturable || Math.random() >= chance) {
+    const roll = Math.random();
+    console.log(`[CAPTURE] roll=${roll.toFixed(3)} < ${chance} ? capturable=${!!capturable}`);
+    if (!capturable || roll >= chance) {
       state.combatLog?.push(`💨 L'âme de **${monster.name}** s'échappe...`);
       return;
     }
@@ -545,23 +552,37 @@ export async function processInvocateurPostCombat(player, state, monster) {
     );
     const maxCollection = state.invMaxCollection || (player.level >= 20 ? 7 : 6);
     if (parseInt(countRows[0].count, 10) >= maxCollection) {
-      state.combatLog?.push(`❌ Collection pleine ! Utilise \`/collection\` pour gérer tes créatures.`);
+      state.combatLog?.push(`❌ Collection pleine (${countRows[0].count}/${maxCollection}) ! Libère une créature dans \`/collection\`.`);
       return;
     }
-    await pool.query(
-      `INSERT INTO summoner_collection
-        (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
-       VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
-       ON CONFLICT (user_id, creature_name) DO NOTHING`,
-      [
-        player.user_id, monster.name, monster.zone_key || 'inconnue',
-        Math.floor(capturable.atk * 0.5),
-        Math.floor(capturable.hp * 0.5),
-        Math.floor(capturable.def * 0.5),
-        capturable.ability,
-      ]
-    );
-    state.combatLog?.push(`🔮 **${monster.name}** a été capturé et rejoint ta collection !`);
+    try {
+      const { rows: insertRows } = await pool.query(
+        `INSERT INTO summoner_collection
+          (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
+         VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
+         ON CONFLICT (user_id, creature_name) DO NOTHING
+         RETURNING id`,
+        [
+          player.user_id, monster.name, monster.zone_key || 'inconnue',
+          Math.floor(capturable.atk * 0.5),
+          Math.floor(capturable.hp * 0.5),
+          Math.floor(capturable.def * 0.5),
+          capturable.ability,
+        ]
+      );
+      console.log('[CAPTURE] INSERT result:', insertRows);
+      // ON CONFLICT DO NOTHING ne retourne aucune ligne quand cette créature
+      // est déjà dans la collection — sans ce check, le message annonçait une
+      // capture réussie alors que l'INSERT n'avait rien fait (bug silencieux).
+      if (!insertRows.length) {
+        state.combatLog?.push(`⚠️ **${monster.name}** est déjà dans ta collection !`);
+        return;
+      }
+      state.combatLog?.push(`🔮 **${monster.name}** a été capturé et rejoint ta collection !`);
+    } catch (err) {
+      console.error('[CAPTURE] Erreur INSERT:', err.message);
+      state.combatLog?.push(`❌ Erreur lors de la capture de **${monster.name}**.`);
+    }
   };
 
   if (state.invCaptureMode) {
@@ -798,6 +819,19 @@ async function processVictoryMulti(state, player, userId) {
     ...await incrementQuestProgress(userId, 'win_no_death', 1).catch(() => []),
     ...await trackZoneExplored(userId, state.zoneKey).catch(() => []),
   ];
+
+  // Invocateur — capture d'âme + maîtrise des créatures (dead code jusqu'ici :
+  // le combat interactif passe TOUJOURS par processVictoryMulti, même pour un
+  // seul monstre — voir generateMonstersForInteractive/state.monsters — donc
+  // processInvocateurPostCombat n'était jamais appelée en pratique). Un seul
+  // appel par combat, sur le 1er monstre (cohérent avec donjon.js). baseName/
+  // zoneKey → name/zone_key : ce sont les noms de champs attendus par
+  // processInvocateurPostCombat (mêmes que sur la ligne `monsters` en DB).
+  const primaryMob = state.monsters[0];
+  await processInvocateurPostCombat(player, state, {
+    name: primaryMob?.baseName || primaryMob?.name,
+    zone_key: primaryMob?.zoneKey,
+  }).catch(err => console.error('[INVOCATEUR] post-combat multi:', err.message));
 
   return { xpEarned: totalXp, goldEarned: netGold, lootItem: lootItems[0]||null, lootItems, leveledUp, newLevel, specUnlocked, fragsBonus: 0, materialsDropped, questCompletions };
 }

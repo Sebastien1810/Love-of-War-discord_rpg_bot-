@@ -311,8 +311,13 @@ async function completeDungeon(msg, state, player, config, zone) {
 
   // Invocateur — maîtrise des créatures ayant combattu + capture d'âme (même
   // logique post-combat qu'en solo/groupe, appliquée au boss final du donjon).
+  // state.monsters[0] n'a pas de champ zone_key (voir generateRoomMonster/
+  // buildBossMonster) — on le fournit explicitement depuis le paramètre `zone`.
   if (player.specialization === 'invocateur') {
-    await processInvocateurPostCombat(player, state, state.monsters[0]).catch(err =>
+    await processInvocateurPostCombat(player, state, {
+      name: state.monsters[0]?.baseName || state.monsters[0]?.name,
+      zone_key: zone,
+    }).catch(err =>
       console.error('[INVOCATEUR] post-combat donjon:', err.message)
     );
   }

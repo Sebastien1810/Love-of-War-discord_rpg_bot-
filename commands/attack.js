@@ -49,6 +49,9 @@ import {
   sendTutorialTip,
   MASTERY_MULTIPLIERS,
   MASTERY_NAMES,
+  CAPTURABLE_MONSTERS,
+  CREATURE_MASTERY_MULTIPLIERS,
+  getMasteryLevel,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
@@ -262,6 +265,13 @@ function applyPassiveSkillChoices(player, state) {
         for (const mob of (state.monsters || [])) if (mob.variantRef?.isElite) mob.lootGuaranteed = true;
         break;
       case 'merc_king':             state.ultUsesRemaining = (state.ultUsesRemaining || 1) + 1; break;
+      // ── Invocateur passifs ────────────────────────────────────────────────
+      case 'pack_instinct':         state.invPackInstinct = 0.15; break;
+      case 'linked_regen':          state.invLinkedRegen = true; break;
+      case 'auto_capture':          state.invAutoCapture = true; break;
+      case 'forced_evolution':      state.invForcedEvolution = true; break;
+      case 'extended_collection':   state.invMaxCollection = 8; break;
+      case 'total_mastery':         state.invTotalMastery = true; break;
     }
   }
 }
@@ -504,6 +514,85 @@ async function processVictory(
     materialDropped,
     questCompletions,
   };
+}
+
+// ─── INVOCATEUR — capture d'âme + maîtrise des créatures en fin de combat ────
+// Appelé séparément (pas dans processVictory lui-même) pour ne pas changer la
+// signature d'une fonction utilisée à plusieurs endroits sans lien avec l'Invocateur.
+async function processInvocateurPostCombat(player, state, monster) {
+  // Mode auto (/attack auto) n'initialise pas l'état Invocateur (pas de créatures
+  // possibles hors mode interactif dans ce lot) — sortie sûre si absent.
+  if (player.specialization !== 'invocateur' || !state || !Array.isArray(state.invActiveCreatures)) return;
+
+  await pool.query(
+    'UPDATE players SET summoner_combat_count = summoner_combat_count + 1 WHERE user_id = $1',
+    [player.user_id]
+  ).catch(() => {});
+
+  const rollCapture = async (chance) => {
+    const capturable = CAPTURABLE_MONSTERS[monster.name];
+    if (!capturable || Math.random() >= chance) {
+      state.combatLog?.push(`💨 L'âme de **${monster.name}** s'échappe...`);
+      return;
+    }
+    const { rows: countRows } = await pool.query(
+      'SELECT COUNT(*) FROM summoner_collection WHERE user_id = $1',
+      [player.user_id]
+    );
+    const maxCollection = state.invMaxCollection || (player.level >= 20 ? 7 : 6);
+    if (parseInt(countRows[0].count, 10) >= maxCollection) {
+      state.combatLog?.push(`❌ Collection pleine ! Utilise \`/collection\` pour gérer tes créatures.`);
+      return;
+    }
+    await pool.query(
+      `INSERT INTO summoner_collection
+        (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
+       VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
+       ON CONFLICT (user_id, creature_name) DO NOTHING`,
+      [
+        player.user_id, monster.name, monster.zone_key || 'inconnue',
+        Math.floor(capturable.atk * 0.5),
+        Math.floor(capturable.hp * 0.5),
+        Math.floor(capturable.def * 0.5),
+        capturable.ability,
+      ]
+    );
+    state.combatLog?.push(`🔮 **${monster.name}** a été capturé et rejoint ta collection !`);
+  };
+
+  if (state.invCaptureMode) {
+    state.invCaptureMode = false;
+    await rollCapture(0.50);
+  } else if (state.invAutoCapture) {
+    await rollCapture(0.30);
+  }
+
+  // Maîtrise des créatures ayant combattu ce combat (vivantes ou mortes en cours de route)
+  const fought = new Set([
+    ...(state.invCreaturesThatFought || []),
+    ...state.invActiveCreatures.map(c => c.name),
+  ]);
+  for (const name of fought) {
+    const { rows } = await pool.query(
+      `UPDATE summoner_collection SET mastery_uses = mastery_uses + 1
+       WHERE user_id = $1 AND creature_name = $2
+       RETURNING mastery_uses`,
+      [player.user_id, name]
+    ).catch(() => ({ rows: [] }));
+    if (rows.length) {
+      const newLevel = getMasteryLevel(rows[0].mastery_uses) + 1;
+      await pool.query(
+        'UPDATE summoner_collection SET mastery_level = $1 WHERE user_id = $2 AND creature_name = $3',
+        [newLevel, player.user_id, name]
+      ).catch(() => {});
+      if (state.invForcedEvolution) {
+        await pool.query(
+          'UPDATE summoner_collection SET atk = FLOOR(atk * 1.05) WHERE user_id = $1 AND creature_name = $2',
+          [player.user_id, name]
+        ).catch(() => {});
+      }
+    }
+  }
 }
 
 // ─── MULTI-MOB HELPERS ───────────────────────────────────────────────────────
@@ -952,6 +1041,26 @@ export function computeSkillDamage(
   if (skillId === "for_choice_21a") return 0;
   if (skillId === "for_choice_24a") return 0;
 
+  // ── INVOCATEUR ───────────────────────────────────────────────────────────────
+  // Tous les sorts Invocateur n'infligent pas de dégâts directs au joueur —
+  // leurs dégâts viennent des créatures invoquées, gérées dans le tick dédié.
+  if (skillId === "inv_rep1") return 0;
+  if (skillId === "inv_rep2") return 0;
+  if (skillId === "inv_rep3") return 0;
+  if (skillId === "inv_1") return 0;
+  if (skillId === "inv_2") return 0;
+  if (skillId === "inv_3") return 0;
+  if (skillId === "inv_4") return 0;
+  if (skillId === "inv_5") return 0;
+  if (skillId === "inv_6") return 0;
+  if (skillId === "inv_7") return 0;
+  if (skillId === "inv_8") return 0;
+  if (skillId === "inv_ult") return 0;
+  if (skillId === "inv_choice_12a") return 0;
+  if (skillId === "inv_choice_15a") return 0;
+  if (skillId === "inv_choice_21a") return 0;
+  if (skillId === "inv_choice_21b") return 0;
+
   // ── ÉLÉMENTALISTE ────────────────────────────────────────────────────────────
   if (skillId === "ele_1") return calcDamage(atk, mDef, { ignoreDef });
   if (skillId === "ele_2") { const n = (pow.minHits || 2) + Math.floor(Math.random() * ((pow.maxHits || 4) - (pow.minHits || 2) + 1)); let d = 0; for (let h = 0; h < n; h++) d += calcDamage(Math.floor(atk * (pow.atkMult || 0.6)), mDef, { ignoreDef }); return d; }
@@ -1093,6 +1202,35 @@ export function computeSkillDamage(
   if (skillId === "rng_choice_21a") return 0;
 
   return calcDamage(atk, mDef, { ignoreDef });
+}
+
+// ─── INVOCATEUR — invoque une créature depuis la collection préchargée ────────
+// (state.invCollectionCache, chargée une fois au début du combat — voir startCombat)
+function summonCreatureFromCache(state, creatureName, abilityOverride, extraFields = {}) {
+  if (state.invActiveCreatures.length >= state.invMaxActive) return { ok: false, reason: 'max' };
+  if (state.invActiveCreatures.some(c => c.name === creatureName)) return { ok: false, reason: 'already_active' };
+  if (state.invDeadThisCombat?.has(creatureName)) return { ok: false, reason: 'dead' };
+  const row = (state.invCollectionCache || []).find(c => c.creature_name === creatureName);
+  if (!row) return { ok: false, reason: 'not_found' };
+
+  const masteryMult = CREATURE_MASTERY_MULTIPLIERS[(row.mastery_level || 1) - 1] || 1.0;
+  const creature = {
+    id: row.id,
+    name: row.creature_name,
+    ability: abilityOverride || row.ability,
+    atk: Math.floor(row.atk * masteryMult),
+    hp: row.hp,
+    maxHp: row.max_hp,
+    def: row.def,
+    atkMult: 1.0,
+    masteryMult,
+    masteryLevel: row.mastery_level || 1,
+    isAlive: true,
+    ...extraFields,
+  };
+  state.invActiveCreatures.push(creature);
+  state.invCreaturesThatFought?.add(creature.name);
+  return { ok: true, creature };
 }
 
 // ─── EFFETS SECONDAIRES SKILL ─────────────────────────────────────────────────
@@ -1722,6 +1860,165 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     desc += `👑 Alpha Précoce ! Loup ATK ×5 ! `;
   }
 
+  // ── INVOCATEUR ─────────────────────────────────────────────────────────────
+  if (skillId === 'inv_rep1') {
+    const r = summonCreatureFromCache(state, 'Loup des Ombres', 'double_attack', { doubleAttack: true });
+    if (r.ok) desc += `🐺 **Loup des Ombres** invoqué ! ATK: ${r.creature.atk} × 2/tour ! `;
+    else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
+    else if (r.reason === 'already_active') desc += `❌ Le Loup des Ombres est déjà invoqué ! `;
+    else if (r.reason === 'dead') desc += `❌ Le Loup des Ombres est mort ce combat ! `;
+    else desc += `❌ Loup des Ombres introuvable dans ta collection ! `;
+  }
+  if (skillId === 'inv_rep2') {
+    const r = summonCreatureFromCache(state, 'Golem de Pierre', 'tank', { shieldChance: 0.30 });
+    if (r.ok) desc += `🪨 **Golem de Pierre** invoqué ! Il absorbera les coups (30% chance) ! `;
+    else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
+    else if (r.reason === 'already_active') desc += `❌ Le Golem de Pierre est déjà invoqué ! `;
+    else if (r.reason === 'dead') desc += `❌ Le Golem de Pierre est mort ce combat ! `;
+    else desc += `❌ Golem introuvable dans ta collection ! `;
+  }
+  if (skillId === 'inv_rep3') {
+    const r = summonCreatureFromCache(state, 'Esprit Vengeur', 'ignore_def_40', { ignoreDefPct: 0.40 });
+    if (r.ok) desc += `👻 **Esprit Vengeur** invoqué ! Il ignore 40% DEF ennemie ! `;
+    else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
+    else if (r.reason === 'already_active') desc += `❌ L'Esprit Vengeur est déjà invoqué ! `;
+    else if (r.reason === 'dead') desc += `❌ L'Esprit Vengeur est mort ce combat ! `;
+    else desc += `❌ Esprit introuvable dans ta collection ! `;
+  }
+  if (skillId === 'inv_1') {
+    // Sélection interactive (StringSelectMenu) non implémentée dans ce lot —
+    // auto-sélectionne la première créature disponible (vivante, non déjà active).
+    const activeNames = new Set(state.invActiveCreatures.map(c => c.name));
+    const candidate = (state.invCollectionCache || []).find(
+      c => !activeNames.has(c.creature_name) && !state.invDeadThisCombat?.has(c.creature_name)
+    );
+    if (!candidate) {
+      desc += `❌ Aucune créature disponible à invoquer ! `;
+    } else {
+      const r = summonCreatureFromCache(state, candidate.creature_name);
+      if (r.ok) desc += `🔮 **${candidate.creature_name}** invoqué ! `;
+      else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
+      else desc += `❌ Impossible d'invoquer ${candidate.creature_name} ! `;
+    }
+  }
+  if (skillId === 'inv_2') {
+    state.invCaptureMode = true;
+    desc += `🔮 Mode Capture activé ! Le prochain monstre tué sera peut-être capturé (50% chance) ! `;
+  }
+  if (skillId === 'inv_3') {
+    if (!state.invActiveCreatures.length) {
+      desc += `❌ Aucune créature active ! `;
+    } else {
+      for (const c of state.invActiveCreatures) c.atkMult = (c.atkMult || 1) + 0.30;
+      state.invPactBoostActive = true; // retiré après le tick de ce tour
+      desc += `🤝 Pacte de Combat — toutes tes créatures gagnent +30% ATK ce tour ! `;
+    }
+  }
+  if (skillId === 'inv_4') {
+    state.invLienVital = true;
+    desc += `💞 Lien Vital activé — 20% des dégâts reçus ce tour seront répartis sur tes créatures ! `;
+  }
+  if (skillId === 'inv_5') {
+    // Sélection interactive non implémentée — cible la créature active la plus puissante.
+    const best = [...state.invActiveCreatures].filter(c => c.isAlive).sort((a, b) => b.atk - a.atk)[0];
+    if (!best) desc += `❌ Aucune créature active à éveiller ! `;
+    else { best.tripleAttackThisTurn = true; desc += `⚡ **${best.name}** s'éveille — attaque 3× ce tour ! `; }
+  }
+  if (skillId === 'inv_6') {
+    if (!state.invActiveCreatures.length) {
+      desc += `❌ Aucune créature active ! `;
+    } else {
+      for (const c of state.invActiveCreatures) c.atkMult = (c.atkMult || 1) + 0.20;
+      state.invUnleashThisTurn = true;
+      desc += `🐾 Meute Déchaînée — toutes tes créatures attaquent et gagnent +20% ATK permanent ! `;
+    }
+  }
+  if (skillId === 'inv_7') {
+    state.invResurrectionReady = true;
+    desc += `✨ Résurrection Liée — la prochaine créature qui mourrait reviendra à 30% HP ! `;
+  }
+  if (skillId === 'inv_8') {
+    if (!state.invActiveCreatures.length) {
+      desc += `❌ Aucune créature active à fusionner ! `;
+    } else {
+      const totalAtk = state.invActiveCreatures.reduce((sum, c) => sum + c.atk, 0);
+      const totalHp = state.invActiveCreatures.reduce((sum, c) => sum + c.hp, 0);
+      const fusedAtk = Math.floor(totalAtk * 1.5);
+      const fusedHp = Math.floor(totalHp * 1.5);
+      state.invFusionMembers = state.invActiveCreatures; // reprennent forme normale après la fusion
+      state.invFusionActive = true;
+      state.invFusionTurns = 3;
+      state.invFusionStats = { atk: fusedAtk, hp: fusedHp, maxHp: fusedHp };
+      state.invActiveCreatures = [];
+      desc += `🌟 Pacte Ultime ! Fusion en entité colossale — ATK: ${fusedAtk}, HP: ${fusedHp} ! `;
+    }
+  }
+  if (skillId === 'inv_ult') {
+    if (state.invUltUsed) {
+      desc += `❌ Déjà utilisé ce combat ! `;
+    } else {
+      state.invUltUsed = true;
+      let summoned = 0;
+      for (const row of (state.invCollectionCache || [])) {
+        const masteryMult = CREATURE_MASTERY_MULTIPLIERS[(row.mastery_level || 1) - 1] || 1.0;
+        state.invActiveCreatures.push({
+          id: row.id, name: row.creature_name, ability: row.ability,
+          atk: Math.floor(row.atk * masteryMult), hp: row.hp, maxHp: row.max_hp, def: row.def,
+          atkMult: 1.0, masteryMult, masteryLevel: row.mastery_level || 1, isAlive: true, tempTurns: 3,
+        });
+        state.invCreaturesThatFought?.add(row.creature_name);
+        summoned++;
+      }
+      desc += summoned > 0
+        ? `👑 LÉGION DES PACTES ! ${summoned} créature(s) combattent pour toi pendant 3 tours ! `
+        : `❌ Ta collection est vide ! `;
+    }
+  }
+
+  // ── CHOIX ACTIFS INVOCATEUR ─────────────────────────────────────────────────
+  if (skillId === 'inv_choice_12a') {
+    state.invSyncNextSkill = true;
+    desc += `🔗 Synchronisation — tes créatures répliqueront ton prochain sort ! `;
+  }
+  if (skillId === 'inv_choice_15a') {
+    if (!state.invActiveCreatures.length) {
+      desc += `❌ Aucune créature à sacrifier ! `;
+    } else {
+      const sacrificed = state.invActiveCreatures.shift();
+      state.invEnergyTransferTurns = 3;
+      state.invEnergyTransferMult = 1.5;
+      desc += `⚡ Transfert d'Énergie — **${sacrificed.name}** sacrifié(e) → +50% ATK (3 tours) ! `;
+    }
+  }
+  if (skillId === 'inv_choice_21a') {
+    if (state.invActiveCreatures.length < 2) {
+      desc += `❌ Il faut au moins 2 créatures actives pour fusionner ! `;
+    } else {
+      const [c1, c2] = state.invActiveCreatures.splice(0, 2);
+      const fused = {
+        id: c1.id, name: `${c1.name} Fusionné`, ability: c1.ability,
+        atk: Math.floor((c1.atk + c2.atk) * 1.8),
+        hp: Math.floor((c1.hp + c2.hp) * 1.8),
+        maxHp: Math.floor((c1.maxHp + c2.maxHp) * 1.8),
+        def: Math.floor((c1.def + c2.def) * 1.8),
+        atkMult: 1.0, masteryMult: 1.0, isAlive: true,
+      };
+      state.invActiveCreatures.push(fused);
+      desc += `🌀 Fusion — **${c1.name}** + **${c2.name}** → **${fused.name}** (+80% stats) ! `;
+    }
+  }
+  if (skillId === 'inv_choice_21b') {
+    if (!state.invActiveCreatures.length) {
+      desc += `❌ Aucune créature à copier ! `;
+    } else {
+      const source = state.invActiveCreatures[0];
+      for (let i = 0; i < 2; i++) {
+        state.invActiveCreatures.push({ ...source, name: `${source.name} (copie)`, tempTurns: 2, isAlive: true });
+      }
+      desc += `👥 Essaim — 2 copies de **${source.name}** invoquées (2 tours) ! `;
+    }
+  }
+
   return desc;
 }
 
@@ -2149,6 +2446,23 @@ async function startCombat(state, msg, player, mode) {
       'SELECT skill_id, uses, mastery_level FROM spell_mastery WHERE user_id = $1',
       [userId]
     );
+
+    // Invocateur — précharge la collection une seule fois ici (au lieu de
+    // requêtes DB depuis applySkillSideEffects/computeSkillDamage, qui sont
+    // synchrones et ne peuvent pas awaiter).
+    let invCollectionCache = [];
+    let invCaptureModePending = false;
+    if (player.specialization === 'invocateur') {
+      const { rows: collRows } = await pool.query(
+        'SELECT * FROM summoner_collection WHERE user_id = $1',
+        [userId]
+      );
+      invCollectionCache = collRows;
+      invCaptureModePending = !!player.summoner_capture_pending;
+      if (invCaptureModePending) {
+        await pool.query('UPDATE players SET summoner_capture_pending = false WHERE user_id = $1', [userId]).catch(() => {});
+      }
+    }
     const masteryMap = {};
     for (const row of masteryRows.rows) {
       const lvl = parseInt(row.mastery_level) - 1;
@@ -2384,6 +2698,26 @@ async function startCombat(state, msg, player, mode) {
       mDefPreDebuff: 0,
       barRegenTurns: 0,
       masteryMap,
+      // Invocateur
+      invActiveCreatures: [], // créatures actuellement invoquées en combat
+      invCollectionCache,     // collection complète du joueur, préchargée (lecture seule sauf capture)
+      invMaxActive: (player.level >= 20 && player.specialization === 'invocateur') ? 4 : 3,
+      invMaxCollection: player.level >= 20 ? 7 : 6,
+      invCaptureMode: invCaptureModePending,
+      invResurrectionReady: false,
+      invUltUsed: false,
+      invFusionActive: false,
+      invFusionStats: null,
+      invFusionMembers: null,
+      invFusionTurns: 0,
+      invPackInstinct: 0,
+      invLinkedRegen: false,
+      invAutoCapture: false,
+      invForcedEvolution: false,
+      invTotalMastery: false,
+      invSyncNextSkill: false,
+      invDeadThisCombat: new Set(),
+      invCreaturesThatFought: new Set(),
     });
     applyPassiveSkillChoices(player, state);
     if (generatedMobs.length > 1) {
@@ -2914,6 +3248,13 @@ async function runAutoFight(
 }
 
 // ─── COMBAT EMBED & ROW ───────────────────────────────────────────────────────
+const CREATURE_EMOJI_COMBAT = {
+  'Loup des Ombres': '🐺', 'Golem de Pierre': '🪨', 'Esprit Vengeur': '👻',
+  'Gobelin': '👺', 'Araignée Géante': '🕷️', 'Fantôme': '👻',
+  'Squelette Guerrier': '💀', 'Troll des Forêts': '🧌', 'Chevalier Noir': '⚫',
+  'Dragonnet': '🐉', 'Démon': '😈', 'Liche Ancienne': '☠️', 'Bête du Vide': '🌌',
+};
+
 function buildCombatEmbed(state, spriteFilename = null) {
   const {
     cls, variantLabel, traitInfo, zoneKey, monster, monsters, targetIndex,
@@ -3035,6 +3376,15 @@ function buildCombatEmbed(state, spriteFilename = null) {
     state.eleLightningActive ? `⚡ Foudre (${state.eleLightningTurns})` : '',
   ].filter(Boolean);
   if (eleActive.length) conditionalSections.push(`🌀 **Éléments :** ${eleActive.join(' | ')}`);
+
+  if ((state.invActiveCreatures?.length || 0) > 0) {
+    conditionalSections.push('✨ **Collection active :**');
+    for (const c of state.invActiveCreatures) {
+      conditionalSections.push(`${CREATURE_EMOJI_COMBAT[c.name] || '✨'} **${c.name}** ★${c.masteryLevel || 1} ${hpBar(c.hp, c.maxHp, 8)} ${c.hp}/${c.maxHp}`);
+    }
+  } else if (state.invFusionActive && state.invFusionStats) {
+    conditionalSections.push(`🌟 **Entité Fusionnée :** ATK ${state.invFusionStats.atk} — ${state.invFusionStats.maxHp} HP (${state.invFusionTurns} tour(s) restant(s))`);
+  }
 
   // ── Composition description ───────────────────────────────────────────────
   const SEP = "────────────────────";
@@ -3414,6 +3764,98 @@ async function handleCombatTurn(btn, state, msg, player) {
       return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
     }
   }
+  // ── Invocateur — les créatures actives attaquent chaque tour ────────────────
+  if (player.specialization === 'invocateur' && state.invActiveCreatures.length > 0) {
+    const tgtInv = state.monsters?.[state.targetIndex];
+
+    if (state.invFusionActive && state.invFusionStats) {
+      // Pacte Ultime — entité fusionnée, une seule attaque avec les stats combinées
+      if (tgtInv && tgtInv.alive) {
+        const fusionDmg = Math.max(1, state.invFusionStats.atk);
+        tgtInv.hp = Math.max(0, tgtInv.hp - fusionDmg);
+        mHp = tgtInv.hp;
+        combatLog.push(`🌟 **Entité Fusionnée** → **${tgtInv.name}** — **${fusionDmg}** dégâts`);
+        if (tgtInv.hp <= 0) checkMobDeath(tgtInv, state, combatLog, false);
+      }
+      state.invFusionTurns--;
+      if (state.invFusionTurns <= 0) {
+        state.invFusionActive = false;
+        state.invActiveCreatures = (state.invFusionMembers || []).filter(c => c.isAlive);
+        state.invFusionMembers = null;
+        combatLog.push(`✨ La fusion se dissout — tes créatures reprennent leur forme.`);
+      }
+    } else {
+      for (const creature of [...state.invActiveCreatures]) {
+        if (!creature.isAlive || !tgtInv || !tgtInv.alive) continue;
+
+        const packBonus = state.invPackInstinct
+          ? 1 + (state.invActiveCreatures.filter(c => c.isAlive).length * state.invPackInstinct)
+          : 1.0;
+
+        let creatureDmg;
+        if (creature.ignoreDefPct) {
+          const defIgnored = Math.floor(tgtInv.def * creature.ignoreDefPct);
+          creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus) - tgtInv.def + defIgnored);
+        } else {
+          creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus) - Math.floor(tgtInv.def * 0.5));
+        }
+
+        const attacks = creature.doubleAttack ? 2 : (creature.tripleAttackThisTurn ? 3 : 1);
+        let totalCreatureDmg = 0;
+        for (let i = 0; i < attacks; i++) {
+          if (!tgtInv.alive) break;
+          tgtInv.hp = Math.max(0, tgtInv.hp - creatureDmg);
+          totalCreatureDmg += creatureDmg;
+          mHp = tgtInv.hp;
+          if (tgtInv.hp <= 0) checkMobDeath(tgtInv, state, combatLog, false);
+        }
+        creature.tripleAttackThisTurn = false;
+
+        combatLog.push(`✨ **${creature.name}** → **${tgtInv.name}** — **${totalCreatureDmg}** dégâts${attacks > 1 ? ` (×${attacks})` : ''}`);
+
+        if (state.invLinkedRegen) pHp = Math.min(maxHp, pHp + Math.floor(maxHp * 0.03));
+        if (creature.ability === 'regen') creature.hp = Math.min(creature.maxHp, creature.hp + Math.floor(creature.maxHp * 0.05));
+        if (creature.ability === 'drain') pHp = Math.min(maxHp, pHp + Math.floor(totalCreatureDmg * 0.10));
+        if (creature.ability === 'lifesteal') creature.hp = Math.min(creature.maxHp, creature.hp + Math.floor(totalCreatureDmg * 0.15));
+        if (creature.ability === 'poison' && tgtInv.alive) { tgtInv.poisonTurns = Math.max(tgtInv.poisonTurns || 0, 3); tgtInv.poisonDmg = (tgtInv.poisonDmg || 0) + 8; }
+        if (creature.ability === 'burn' && tgtInv.alive) { tgtInv.burnTurns = Math.max(tgtInv.burnTurns || 0, 2); tgtInv.burnDmg = (tgtInv.burnDmg || 0) + 10; }
+
+        if (creature.tempTurns !== undefined) {
+          creature.tempTurns--;
+          if (creature.tempTurns <= 0) {
+            creature.isAlive = false;
+            combatLog.push(`💨 **${creature.name}** disparaît.`);
+          }
+        }
+      }
+
+      if (state.invPactBoostActive) {
+        for (const c of state.invActiveCreatures) c.atkMult = Math.max(1.0, (c.atkMult || 1) - 0.30);
+        state.invPactBoostActive = false;
+      }
+      for (const c of state.invActiveCreatures) {
+        if (c.hp <= 0 && c.isAlive) {
+          if (state.invResurrectionReady) {
+            c.hp = Math.floor(c.maxHp * 0.30);
+            state.invResurrectionReady = false;
+            combatLog.push(`💫 **${c.name}** est ressuscité(e) à 30% HP !`);
+          } else {
+            c.isAlive = false;
+            state.invDeadThisCombat?.add(c.name);
+            combatLog.push(`💀 **${c.name}** est détruit(e) !`);
+          }
+        }
+      }
+      state.invActiveCreatures = state.invActiveCreatures.filter(c => c.isAlive);
+    }
+
+    if (state.combatOver) {
+      state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
+      const outcome = await processVictoryMulti(state, player, userId);
+      state.processing = false;
+      return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
+    }
+  }
   // ── Barde discorde — monstre se blesse ───────────────────────────────────
   if (state.brdSelfDmgTurns > 0) {
     const selfDmg = Math.floor(mAtk * (state.brdCursedSymphony ? 0.35 : 0.15));
@@ -3445,6 +3887,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         }
         const outcome = await processVictory(player, base, variant, zoneKey, userId, maxHp, isNamedMonster,
           { goldMult: state.bntGoldBonus||1, xpMult: state.bntXpBonus||1, extraLoot: state.bntExtraLoot||0, regenBonus: getStatBonus(weapon, armor, 'regen', accessory), goldStolen: state.goldStolen||0 }, pHp);
+        await processInvocateurPostCombat(player, state, base).catch(err => console.error('[INVOCATEUR] post-combat:', err.message));
         state.processing = false;
         return showVictory(msg, state, outcome, player, base, pHp, maxHp, combatLog, zoneKey);
       } else if (dr.mAtk !== undefined) {
@@ -3828,6 +4271,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       }
       const outcome = await processVictory(player, base, variant, zoneKey, userId, maxHp, isNamedMonster,
         { goldMult: (state.bntGoldBonus||1)*(state.bntLootMult||1), xpMult: state.bntXpBonus||1, extraLoot: state.bntExtraLoot||0, regenBonus: getStatBonus(weapon, armor, 'regen', accessory), goldStolen: state.goldStolen||0, goldBossTriple: state.bntLegendaryBounty && isNamedMonster }, pHp);
+      await processInvocateurPostCombat(player, state, base).catch(err => console.error('[INVOCATEUR] post-combat:', err.message));
       state.processing = false;
       return showVictory(msg, state, outcome, player, base, pHp, maxHp, combatLog, zoneKey);
     } else if (deathResult.mAtk !== undefined) {
@@ -4026,6 +4470,36 @@ async function handleCombatTurn(btn, state, msg, player) {
         }
         mobMdmg = 0;
       }
+      // Invocateur — créature avec shieldChance (Golem de Pierre) absorbe le coup
+      const invTank = state.invActiveCreatures?.find(c => c.isAlive && c.shieldChance);
+      if (invTank && mobMdmg > 0 && Math.random() < invTank.shieldChance) {
+        invTank.hp = Math.max(0, invTank.hp - mobMdmg);
+        combatLog.push(`🪨 **${invTank.name}** absorbe **${mobMdmg}** dégâts pour **${_player}**${invTank.hp <= 0 ? ' — détruit' : ''}`);
+        if (invTank.hp <= 0) {
+          if (state.invResurrectionReady) {
+            invTank.hp = Math.floor(invTank.maxHp * 0.30);
+            invTank.isAlive = true;
+            state.invResurrectionReady = false;
+            combatLog.push(`💫 **${invTank.name}** ressuscite à 30% HP !`);
+          } else {
+            invTank.isAlive = false;
+            state.invActiveCreatures = state.invActiveCreatures.filter(c => c !== invTank);
+            state.invDeadThisCombat?.add(invTank.name);
+            combatLog.push(`💀 **${invTank.name}** est détruit !`);
+          }
+        }
+        mobMdmg = 0;
+      }
+      // Invocateur — Lien Vital : redirige 20% des dégâts vers les créatures actives ce tour
+      if (state.invLienVital && mobMdmg > 0 && state.invActiveCreatures?.length) {
+        const redirected = Math.floor(mobMdmg * 0.20);
+        const share = Math.floor(redirected / state.invActiveCreatures.length);
+        for (const c of state.invActiveCreatures) c.hp = Math.max(0, c.hp - share);
+        mobMdmg -= redirected;
+        combatLog.push(`💞 Lien Vital — **${redirected}** dégâts répartis sur tes créatures !`);
+      }
+      if (state.invLienVital) state.invLienVital = false; // effet limité à ce tour
+
       // Forgeur — Blindage Renforcé : les tourelles absorbent 15% des dégâts
       if (state.forArmorPlating && state.forTurrets.length > 0 && mobMdmg > 0) {
         const armorAbs = Math.floor(mobMdmg * 0.15);
@@ -4172,6 +4646,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     }
     const outcome = await processVictory(player, base, variant, zoneKey, userId, maxHp, isNamedMonster,
       { goldMult: state.bntGoldBonus||1, xpMult: state.bntXpBonus||1, extraLoot: state.bntExtraLoot||0, regenBonus: getStatBonus(weapon, armor, 'regen', accessory), goldStolen: state.goldStolen||0 }, pHp);
+    await processInvocateurPostCombat(player, state, base).catch(err => console.error('[INVOCATEUR] post-combat:', err.message));
     state.processing = false;
     return showVictory(msg, state, outcome, player, base, pHp, maxHp, combatLog, zoneKey);
   }

@@ -16,6 +16,7 @@ import {
   SPEC_TIERS,
   PROFESSIONS,
   getPendingSpecs,
+  SUMMONER_STARTER_CREATURES,
 } from "../utils/game.js";
 
 export const data = new SlashCommandBuilder()
@@ -122,6 +123,85 @@ async function showBranchSelect(interaction, player, cls) {
           ].join("\n"),
         );
       await msg.edit({ embeds: [redirectEmbed], components: [] });
+      return;
+    }
+
+    // Invocateur — branche secrète : dialogue de Kael l'Étranger avant de confirmer
+    if (branchKey === 'invocateur') {
+      const kaelEmbed = new EmbedBuilder()
+        .setTitle("🌟 Un étranger dans la rue…")
+        .setColor(0x9b59b6)
+        .setDescription(
+          [
+            "*Un inconnu t'accoste dans la rue. Ses yeux brillent d'une lumière étrange.*",
+            "",
+            "**Kael :** *\"Tu as un don... Je peux te montrer comment lier les âmes des créatures à ta volonté.",
+            "C'est un chemin solitaire, mais redoutable.\"*",
+          ].join("\n"),
+        );
+      const kaelRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("kael_accept").setLabel("✨ Accepter l'enseignement de Kael").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("kael_refuse").setLabel("❌ Refuser").setStyle(ButtonStyle.Secondary),
+      );
+      await msg.edit({ embeds: [kaelEmbed], components: [kaelRow] });
+
+      const kaelCollector = msg.createMessageComponentCollector({
+        componentType: ComponentType.Button,
+        time: 60000,
+        filter: (b) => b.user.id === player.user_id,
+        max: 1,
+      });
+
+      kaelCollector.on("collect", async (kbtn) => {
+        await kbtn.deferUpdate();
+        if (kbtn.customId === "kael_refuse") {
+          await msg.edit({
+            embeds: [
+              new EmbedBuilder()
+                .setTitle("Refusé")
+                .setColor(0x95a5a6)
+                .setDescription("*Kael hausse les épaules et disparaît dans la foule.*\n\nRevenez à `/specialize` quand vous serez prêt à choisir votre voie."),
+            ],
+            components: [],
+          });
+          return;
+        }
+
+        await pool.query(
+          `UPDATE players SET specialization='invocateur', spec_chosen=true, profession='Maître des Bêtes' WHERE user_id=$1`,
+          [player.user_id],
+        );
+        for (const creature of SUMMONER_STARTER_CREATURES) {
+          await pool.query(
+            `INSERT INTO summoner_collection
+              (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
+             VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
+             ON CONFLICT (user_id, creature_name) DO NOTHING`,
+            [player.user_id, creature.name, creature.source, creature.base_atk, creature.base_hp, creature.base_def, creature.ability],
+          );
+        }
+
+        const doneEmbed = new EmbedBuilder()
+          .setTitle("🌟 Un pacte est scellé…")
+          .setColor(0x9b59b6)
+          .setDescription(
+            [
+              `**${player.username}** devient **Invocateur** — Maître des Bêtes !`,
+              "",
+              "Tes 3 premières créatures rejoignent ta collection :",
+              "🐺 Loup des Ombres",
+              "🪨 Golem de Pierre",
+              "👻 Esprit Vengeur",
+              "",
+              "Utilise `/collection` pour les consulter, et `/attack` pour partir au combat !",
+            ].join("\n"),
+          );
+        await msg.edit({ embeds: [doneEmbed], components: [] });
+      });
+
+      kaelCollector.on("end", (_, reason) => {
+        if (reason === "time") msg.edit({ components: [] }).catch(() => {});
+      });
       return;
     }
 

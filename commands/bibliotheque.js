@@ -74,6 +74,8 @@ const SPEC_GUIDE = {
 };
 // Branche secrète, accessible depuis n'importe quelle classe via /forge.
 const FORGEUR_GUIDE = { key: 'forgeur', name: 'Forgeur de Combat', emoji: '🔧', pros: "Tourelles et bombes, dégâts qui s'accumulent dans la durée", cons: 'Setup nécessaire, vulnérable en début de combat' };
+// Branche secrète, accessible depuis n'importe quelle classe via Kael l'Étranger (/specialize).
+const INVOCATEUR_GUIDE = { key: 'invocateur', name: 'Invocateur — Maître des Bêtes', emoji: '🌟', pros: 'Collection de créatures qui évoluent avec toi, capture les âmes des monstres vaincus', cons: 'Setup nécessaire, collection limitée à 6-7 créatures' };
 
 // ─── CRAFT — conseil contextuel selon la famille de métier ───────────────────
 const MATERIAL_TO_MONSTER = Object.fromEntries(Object.entries(MONSTER_MATERIALS).map(([mob, mat]) => [mat, mob]));
@@ -236,7 +238,7 @@ function buildSpecGuideContainer(player, userId) {
   const text = `⚡ **Guide des Spécialisations — ${className}**\n\n` +
     `**Eldric :** *"Tu es prêt à choisir ta voie. Voici ce que je sais de chacune :"*\n\n` +
     `${branchLines}\n\n` +
-    `🔒 *Une 4ème voie existe, plus secrète encore... Certains disent qu'elle se révèle à ceux qui s'intéressent à la forge.*\n\n` +
+    `🔒 *D'autres voies existent, plus secrètes encore... Certains disent qu'une se révèle à ceux qui s'intéressent à la forge — d'autres murmurent qu'un étranger rôde dans les rues, à l'affût d'âmes prêtes à lier leur destin à celui des créatures.*\n\n` +
     `Utilise \`/specialize\` pour choisir ta voie définitive.`;
 
   return new ContainerBuilder()
@@ -251,7 +253,7 @@ function buildSpecGuideContainer(player, userId) {
 
 // ─── SPÉCIALISATIONS — détail de la branche déjà choisie ─────────────────────
 function buildSpecDetailContainer(player, userId) {
-  const allBranches = [...(SPEC_GUIDE[player.class] || []), FORGEUR_GUIDE];
+  const allBranches = [...(SPEC_GUIDE[player.class] || []), FORGEUR_GUIDE, INVOCATEUR_GUIDE];
   const branch = allBranches.find(b => b.key === player.specialization);
   const skills = (SPEC_SKILLS[player.specialization] || []).filter(s => s.unlockLevel <= player.level);
 

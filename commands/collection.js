@@ -1,0 +1,154 @@
+import {
+  SlashCommandBuilder,
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  StringSelectMenuBuilder,
+  ComponentType,
+} from 'discord.js';
+import { pool, getPlayer } from '../utils/database.js';
+import { CREATURE_ABILITIES } from '../utils/game.js';
+
+const CREATURE_EMOJI = {
+  'Loup des Ombres':   '🐺',
+  'Golem de Pierre':   '🪨',
+  'Esprit Vengeur':    '👻',
+  'Gobelin':           '👺',
+  'Araignée Géante':   '🕷️',
+  'Fantôme':           '👻',
+  'Squelette Guerrier':'💀',
+  'Troll des Forêts':  '🧌',
+  'Chevalier Noir':    '⚫',
+  'Dragonnet':         '🐉',
+  'Démon':             '😈',
+  'Liche Ancienne':    '☠️',
+  'Bête du Vide':      '🌌',
+};
+
+const SHORT_ABILITY_LABEL = {
+  double_attack:  'Double attaque',
+  poison:         'Poison',
+  ignore_def_20:  'Ignore 20% DEF',
+  ignore_def_30:  'Ignore 30% DEF',
+  ignore_def_40:  'Ignore 40% DEF',
+  tank:           'Tank (30% absorb)',
+  regen:          'Régénération',
+  lifesteal:      'Vol de vie',
+  burn:           'Brûlure',
+  drain:          'Drain HP',
+};
+
+export const data = new SlashCommandBuilder()
+  .setName('collection')
+  .setDescription('Voir et gérer ta collection de créatures (Invocateur).');
+
+export async function execute(interaction) {
+  await interaction.deferReply();
+  const userId = interaction.user.id;
+
+  const player = await getPlayer(userId);
+  if (!player || !player.class) {
+    return interaction.editReply('⚔️ Tu n\'as pas encore de personnage ou ton personnage a été réinitialisé.\nUtilise **/start** pour commencer ton aventure !');
+  }
+  if (player.specialization !== 'invocateur') {
+    return interaction.editReply('❌ Cette commande est réservée aux **Invocateurs**. Un étranger pourrait t\'en apprendre plus au niveau 10, via `/specialize`...');
+  }
+
+  const { rows: creatures } = await pool.query(
+    'SELECT * FROM summoner_collection WHERE user_id = $1 ORDER BY created_at ASC',
+    [userId]
+  );
+
+  const maxCollection = player.level >= 20 ? 7 : 6;
+
+  const lines = creatures.map((c) => {
+    const emoji = CREATURE_EMOJI[c.creature_name] || '✨';
+    const captured = c.creature_source !== 'starter' ? ' (capturée)' : '';
+    const ability = SHORT_ABILITY_LABEL[c.ability] || CREATURE_ABILITIES[c.ability] || c.ability;
+    return `${emoji} **${c.creature_name}**${captured} ★${c.mastery_level} — ATK: ${Math.floor(c.atk)} | HP: ${c.max_hp} | Capacité: ${ability}`;
+  });
+
+  const embed = new EmbedBuilder()
+    .setTitle(`📚 Ta Collection — ${player.username}`)
+    .setColor(0x9b59b6)
+    .setDescription(
+      (lines.join('\n') || 'Aucune créature pour l\'instant.') +
+      `\n\n**[${creatures.length}/${maxCollection} créatures]**` +
+      (player.summoner_capture_pending ? ' — 🔮 Capture d\'Âme activée pour le prochain combat !' : ' — Capture d\'Âme disponible via `/collection`')
+    );
+
+  const buttons = [
+    new ButtonBuilder()
+      .setCustomId('coll_capture')
+      .setLabel('🔮 Activer Capture d\'Âme')
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(!!player.summoner_capture_pending),
+  ];
+  if (creatures.length >= maxCollection) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId('coll_release')
+        .setLabel('🗑️ Libérer une créature')
+        .setStyle(ButtonStyle.Danger)
+    );
+  }
+
+  const msg = await interaction.editReply({ embeds: [embed], components: [new ActionRowBuilder().addComponents(buttons)] });
+
+  const collector = msg.createMessageComponentCollector({
+    time: 60000,
+    filter: (i) => i.user.id === userId,
+  });
+
+  collector.on('collect', async (i) => {
+    if (i.componentType === ComponentType.Button && i.customId === 'coll_capture') {
+      await i.deferUpdate();
+      await pool.query('UPDATE players SET summoner_capture_pending = true WHERE user_id = $1', [userId]);
+      await i.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setTitle('🔮 Capture d\'Âme activée !')
+            .setColor(0x9b59b6)
+            .setDescription('Le prochain monstre que tu vaincras en combat aura une chance d\'être capturé.'),
+        ],
+        components: [],
+      });
+      collector.stop();
+      return;
+    }
+
+    if (i.componentType === ComponentType.Button && i.customId === 'coll_release') {
+      await i.deferUpdate();
+      const options = creatures.map((c) => ({
+        label: `${c.creature_name} (★${c.mastery_level})`,
+        value: String(c.id),
+        description: `ATK ${Math.floor(c.atk)} | HP ${c.max_hp}`,
+      }));
+      const selectRow = new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId('coll_release_select')
+          .setPlaceholder('Choisis une créature à libérer...')
+          .addOptions(options)
+      );
+      await i.editReply({ content: '🗑️ Quelle créature veux-tu libérer ? **Cette action est irréversible.**', embeds: [], components: [selectRow] });
+      return;
+    }
+
+    if (i.componentType === ComponentType.StringSelect && i.customId === 'coll_release_select') {
+      await i.deferUpdate();
+      const creatureId = parseInt(i.values[0], 10);
+      const released = creatures.find((c) => c.id === creatureId);
+      await pool.query('DELETE FROM summoner_collection WHERE id = $1 AND user_id = $2', [creatureId, userId]);
+      await i.editReply({
+        content: `🗑️ **${released?.creature_name || 'Créature'}** a été libérée de ta collection.`,
+        components: [],
+      });
+      collector.stop();
+    }
+  });
+
+  collector.on('end', (_, reason) => {
+    if (reason === 'time') msg.edit({ components: [] }).catch(() => {});
+  });
+}

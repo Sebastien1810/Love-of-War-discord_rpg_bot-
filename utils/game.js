@@ -111,6 +111,17 @@ for (const cls of ['warrior', 'mage']) {
   };
 }
 
+// Invocateur accessible depuis toutes les classes (branche secrète via Kael l'Étranger)
+SPEC_BRANCHES.archer.invocateur = {
+  name: "Un étranger m'a parlé...",
+  emoji: "🌟",
+  color: 0x9b59b6,
+  desc: "Une voie mystérieuse...",
+};
+for (const cls of ['warrior', 'mage']) {
+  SPEC_BRANCHES[cls].invocateur = { ...SPEC_BRANCHES.archer.invocateur };
+}
+
 // ─── COMPÉTENCES DE SPÉCIALISATION ────────────────────────────────────────────
 export const SPEC_SKILLS = {
   // ── GUERRIER : PALADIN ────────────────────────────────────────────────────
@@ -225,6 +236,18 @@ export const SPEC_SKILLS = {
     { id: "for_5",   name: "Surcharge",               emoji: "⚡", unlockLevel: 35,  cooldownTurns: 5,  desc: "Toutes les tourelles attaquent 2× ce tour." },
     { id: "for_ult", name: "Protocole Ultime",        emoji: "💥", unlockLevel: 100, cooldownTurns: 99, desc: "Toutes les tourelles explosent — dégâts × nombre de tourelles. AoE dévastateur. 1×/combat." },
   ],
+  // ── INVOCATEUR — accessible à toutes les classes via Kael l'Étranger ───────
+  invocateur: [
+    { id: "inv_1",   name: "Invoquer Familier",  emoji: "🔮", unlockLevel: 10,  cooldownTurns: 2,  desc: "Invoque n'importe quelle créature de ta collection (max actives selon niveau)." },
+    { id: "inv_2",   name: "Capture d'Âme",      emoji: "🕸️", unlockLevel: 10,  cooldownTurns: 8,  desc: "Le prochain monstre tué a 50% de chance d'être capturé." },
+    { id: "inv_3",   name: "Pacte de Combat",    emoji: "🤝", unlockLevel: 15,  cooldownTurns: 4,  desc: "Toutes tes créatures actives gagnent +30% ATK ce tour uniquement." },
+    { id: "inv_4",   name: "Lien Vital",         emoji: "💞", unlockLevel: 20,  cooldownTurns: 5,  desc: "20% des dégâts reçus ce tour sont répartis entre tes créatures actives." },
+    { id: "inv_5",   name: "Éveil du Familier",  emoji: "⚡", unlockLevel: 25,  cooldownTurns: 4,  desc: "La créature ciblée attaque 3× ce tour au lieu d'1." },
+    { id: "inv_6",   name: "Meute Déchaînée",    emoji: "🐾", unlockLevel: 35,  cooldownTurns: 5,  desc: "Toutes tes créatures attaquent simultanément et gagnent +20% ATK permanent." },
+    { id: "inv_7",   name: "Résurrection Liée",  emoji: "✨", unlockLevel: 50,  cooldownTurns: 6,  desc: "La prochaine créature qui mourrait revit à 30% HP. 1×/combat." },
+    { id: "inv_8",   name: "Pacte Ultime",       emoji: "🌟", unlockLevel: 80,  cooldownTurns: 10, desc: "Fusionne toutes tes créatures en une entité colossale pendant 3 tours." },
+    { id: "inv_ult", name: "Légion des Pactes",  emoji: "👑", unlockLevel: 100, cooldownTurns: 99, desc: "Invoque TOUTE ta collection simultanément pendant 3 tours. 1×/combat." },
+  ],
 };
 
 // ─── COMPÉTENCES DE BASE ──────────────────────────────────────────────────────
@@ -320,6 +343,12 @@ export const REPLACEMENT_SKILLS = {
     { id: 'for_rep3', name: 'Tir de Tourelle',       emoji: '🎯', unlockLevel: 15, cooldownTurns: 5, desc: 'Toutes les tourelles actives tirent simultanément ce tour.' },
     { id: 'for_rep4', name: 'Suralimentation',       emoji: '⚡', unlockLevel: 20, cooldownTurns: 5, desc: '+50% ATK toutes tourelles pendant 2 tours + cooldowns réduits de 1.' },
     { id: 'for_rep5', name: 'Réparation d\'Urgence', emoji: '🔩', unlockLevel: 25, cooldownTurns: 4, desc: 'Soin 20% HP max.' },
+  ],
+  // ── INVOCATEUR — accessible à toutes les classes via Kael l'Étranger ───────
+  invocateur: [
+    { id: 'inv_rep1', name: 'Invoquer Loup des Ombres', emoji: '🐺', unlockLevel: 1,  cooldownTurns: 3, desc: 'Invoque le Loup des Ombres — attaque 2× par tour pour 25% ATK chacune.' },
+    { id: 'inv_rep2', name: 'Invoquer Golem de Pierre', emoji: '🪨', unlockLevel: 8,  cooldownTurns: 3, desc: 'Invoque le Golem de Pierre — absorbe 30% chance les coups à ta place.' },
+    { id: 'inv_rep3', name: 'Invoquer Esprit Vengeur',  emoji: '👻', unlockLevel: 15, cooldownTurns: 3, desc: 'Invoque l\'Esprit Vengeur — attaque en ignorant 40% DEF ennemie.' },
   ],
 };
 
@@ -419,8 +448,9 @@ export function getPlayerSkills(playerClass, level, skillSpecs = {}, specializat
     }
   }
   const extra = [];
-  // Le Forgeur n'hérite pas de l'arbre de sa classe de base — il n'utilise que ses propres sorts
-  if (specialization !== 'forgeur') {
+  // Forgeur et Invocateur n'héritent pas de l'arbre de leur classe de base —
+  // ce sont des spécialisations transversales, pas propres à une classe.
+  if (specialization !== 'forgeur' && specialization !== 'invocateur') {
     const tree = SPEC_TREE[playerClass] || {};
     for (const tier of SPEC_TIERS) {
       if (tier > level) break;
@@ -513,6 +543,39 @@ export const SPEC_SKILL_CHOICES = {
            desc: 'Invoque un Golem Colossal (50% stats du monstre actuel) — 1×/combat.', effect: 'colossus' },
       b: { id: 'for_choice_24b', name: 'Armée de Fer',             emoji: '⚙️', unlockLevel: 24, cooldownTurns: 0, isPassive: true,
            desc: 'Slot max passe à 5 + toutes les tourelles gagnent +20% ATK permanent.', effect: 'iron_army' },
+    },
+  },
+  // ─── INVOCATEUR ───────────────────────────────────────────────────────────
+  invocateur: {
+    12: {
+      a: { id: 'inv_choice_12a', name: 'Synchronisation',       emoji: '🔗', unlockLevel: 12, cooldownTurns: 5,
+           desc: 'Tes créatures copient ton prochain sort.', effect: 'sync_next_skill' },
+      b: { id: 'inv_choice_12b', name: 'Instinct de Meute',     emoji: '🐾', unlockLevel: 12, cooldownTurns: 0, isPassive: true,
+           desc: '+15% ATK pour chaque créature active (passif permanent).', effect: 'pack_instinct' },
+    },
+    15: {
+      a: { id: 'inv_choice_15a', name: 'Transfert d\'Énergie',  emoji: '⚡', unlockLevel: 15, cooldownTurns: 5,
+           desc: 'Sacrifie une créature → +50% ATK 3 tours.', effect: 'energy_transfer' },
+      b: { id: 'inv_choice_15b', name: 'Régénération Liée',     emoji: '💚', unlockLevel: 15, cooldownTurns: 0, isPassive: true,
+           desc: 'Tes créatures te soignent de 3% HP à chaque attaque.', effect: 'linked_regen' },
+    },
+    18: {
+      a: { id: 'inv_choice_18a', name: 'Domination',           emoji: '👁️', unlockLevel: 18, cooldownTurns: 0, isPassive: true,
+           desc: '30% chance de capturer automatiquement sans mode Capture.', effect: 'auto_capture' },
+      b: { id: 'inv_choice_18b', name: 'Évolution Forcée',     emoji: '🧬', unlockLevel: 18, cooldownTurns: 0, isPassive: true,
+           desc: 'Tes créatures gagnent +5% ATK permanent après chaque combat.', effect: 'forced_evolution' },
+    },
+    21: {
+      a: { id: 'inv_choice_21a', name: 'Fusion',                emoji: '🌀', unlockLevel: 21, cooldownTurns: 6,
+           desc: 'Combine 2 créatures en 1 plus puissante (+80% stats).', effect: 'fusion' },
+      b: { id: 'inv_choice_21b', name: 'Essaim',                emoji: '👥', unlockLevel: 21, cooldownTurns: 5,
+           desc: 'Invoque 2 copies temporaires d\'une créature pour 2 tours.', effect: 'swarm' },
+    },
+    24: {
+      a: { id: 'inv_choice_24a', name: 'Collection Étendue',   emoji: '📦', unlockLevel: 24, cooldownTurns: 0, isPassive: true,
+           desc: 'Capacité de collection passe à 8 créatures.', effect: 'extended_collection' },
+      b: { id: 'inv_choice_24b', name: 'Maîtrise Totale',      emoji: '⭐', unlockLevel: 24, cooldownTurns: 0, isPassive: true,
+           desc: 'Créatures maîtrisées ★5 ignorent complètement la DEF ennemie.', effect: 'total_mastery' },
     },
   },
   // ─── PALADIN ──────────────────────────────────────────────────────────────
@@ -1573,6 +1636,62 @@ export function getMasteryProgress(uses) {
   const progress = Math.floor(((uses - current) / (next - current)) * 100);
   return { level, uses, next, progress };
 }
+
+// ─── INVOCATEUR — collection de créatures ────────────────────────────────────
+export const SUMMONER_STARTER_CREATURES = [
+  {
+    name: 'Loup des Ombres',
+    source: 'starter',
+    base_atk: 30, base_hp: 200, base_def: 8,
+    ability: 'double_attack',
+    description: 'Attaque 2× par tour',
+  },
+  {
+    name: 'Golem de Pierre',
+    source: 'starter',
+    base_atk: 15, base_hp: 400, base_def: 25,
+    ability: 'tank',
+    description: 'Absorbe les coups à la place du joueur (30% chance)',
+  },
+  {
+    name: 'Esprit Vengeur',
+    source: 'starter',
+    base_atk: 45, base_hp: 150, base_def: 5,
+    ability: 'ignore_def_40',
+    description: 'Ignore 40% de la DEF ennemie',
+  },
+];
+
+// Monstres capturables et leurs stats de base (avant l'application du malus
+// de capture ×0.5 — voir processVictory)
+export const CAPTURABLE_MONSTERS = {
+  'Gobelin':            { atk: 20, hp: 120, def: 5,  ability: 'double_attack' },
+  'Araignée Géante':     { atk: 25, hp: 150, def: 8,  ability: 'poison' },
+  'Fantôme':             { atk: 30, hp: 180, def: 3,  ability: 'ignore_def_20' },
+  'Squelette Guerrier':  { atk: 28, hp: 160, def: 12, ability: 'tank' },
+  'Troll des Forêts':    { atk: 35, hp: 300, def: 15, ability: 'regen' },
+  'Chevalier Noir':      { atk: 45, hp: 250, def: 20, ability: 'lifesteal' },
+  'Dragonnet':           { atk: 50, hp: 280, def: 12, ability: 'burn' },
+  'Démon':               { atk: 60, hp: 320, def: 18, ability: 'double_attack' },
+  'Liche Ancienne':      { atk: 70, hp: 350, def: 22, ability: 'ignore_def_30' },
+  'Bête du Vide':        { atk: 80, hp: 400, def: 25, ability: 'drain' },
+};
+
+export const CREATURE_ABILITIES = {
+  double_attack:  'Attaque 2× par tour',
+  poison:         'Applique poison 8 dmg/tour 3 tours',
+  ignore_def_20:  'Ignore 20% DEF ennemie',
+  ignore_def_30:  'Ignore 30% DEF ennemie',
+  ignore_def_40:  'Ignore 40% DEF ennemie',
+  tank:           'Absorbe les coups du joueur (30% chance)',
+  regen:          'Se régénère 5% HP max par tour',
+  lifesteal:      'Draine 15% des dégâts infligés en HP',
+  burn:           'Applique brûlure 10 dmg/tour 2 tours',
+  drain:          'Vole 10% HP du monstre ciblé',
+};
+
+// Multiplicateur de maîtrise des créatures (identique aux sorts)
+export const CREATURE_MASTERY_MULTIPLIERS = [1.0, 1.10, 1.20, 1.35, 1.50];
 
 // ─── TUTORIEL NOUVEAUX JOUEURS ────────────────────────────────────────────────
 export async function sendTutorialTip(userId, flag, channel, message) {

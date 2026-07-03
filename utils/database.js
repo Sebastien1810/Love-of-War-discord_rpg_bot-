@@ -729,6 +729,34 @@ export async function initDatabase() {
       );
     `);
 
+    // ─── INVOCATEUR — collection de créatures ──────────────────────────────────
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS summoner_collection (
+        id                 SERIAL PRIMARY KEY,
+        user_id            VARCHAR(20),
+        creature_name      VARCHAR(100),
+        creature_source    VARCHAR(100),
+        base_atk           INTEGER,
+        base_hp            INTEGER,
+        base_def           INTEGER,
+        atk                FLOAT,
+        hp                 INTEGER,
+        max_hp             INTEGER,
+        def                INTEGER,
+        ability            VARCHAR(50),
+        mastery_uses       INTEGER DEFAULT 0,
+        mastery_level      INTEGER DEFAULT 1,
+        is_active          BOOLEAN DEFAULT false,
+        last_death_combat  INTEGER DEFAULT NULL,
+        created_at         TIMESTAMP DEFAULT NOW(),
+        UNIQUE(user_id, creature_name)
+      );
+    `);
+    await client.query(`
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS summoner_combat_count INTEGER DEFAULT 0;
+      ALTER TABLE players ADD COLUMN IF NOT EXISTS summoner_capture_pending BOOLEAN DEFAULT false;
+    `);
+
     const { rows: questCount } = await client.query('SELECT COUNT(*) FROM quests');
     if (parseInt(questCount[0].count) === 0) {
       await client.query(`

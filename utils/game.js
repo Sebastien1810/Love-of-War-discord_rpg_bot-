@@ -985,12 +985,14 @@ export const ENCHANT_EFFECTS = [
   { id: 'crit_devastation', label: 'Dévastation',            value: 0.20, description: 'Plafond crit +0.2×' },
   { id: 'ignore_def',       label: 'Pénétration',            value: 0.10, description: 'Ignore 10% DEF' },
   { id: 'lifesteal',        label: 'Vol de Vie',             value: 0.08, description: '+8% lifesteal' },
-  { id: 'soul_harvest',     label: 'Moisson d\'Âmes',        value: 0.05, description: '+5% ATK par kill' },
+  // soul_harvest est un soin FIXE (pas un %) — "+5" ici veut dire +5 HP par kill,
+  // pas +5%. Valeur volontairement basse : les meilleurs items natifs donnent 20-30.
+  { id: 'soul_harvest',     label: 'Moisson d\'Âmes',        value: 0.05, description: '+5 HP soignés par kill' },
   // Défensifs
   { id: 'def_boost',        label: 'Robustesse',             value: 0.10, description: '+10% DEF' },
   { id: 'hp_boost',         label: 'Vitalité',               value: 0.10, description: '+10% HP max' },
   { id: 'adaptive_armor',   label: 'Armure Adaptative',      value: 0.10, description: 'DEF +X% selon HP manquants' },
-  { id: 'mana_shield',      label: 'Bouclier Runique',       value: 0.15, description: 'Absorbe 15% dégâts magiques' },
+  { id: 'mana_shield',      label: 'Bouclier Runique',       value: 0.15, description: '25% chance d\'absorber 15% des dégâts reçus' },
   { id: 'heal_power',       label: 'Guérison',               value: 0.15, description: '+15% efficacité soins' },
   // Invocations
   { id: 'summon_power',     label: 'Maîtrise des Pactes',    value: 0.20, description: '+20% dégâts invocations' },
@@ -998,7 +1000,9 @@ export const ENCHANT_EFFECTS = [
   // Élémentaires
   { id: 'elemental_amp',    label: 'Amplification',          value: 0.20, description: '+20% dégâts élémentaires' },
   { id: 'poison_boost',     label: 'Toxine',                 value: 0.25, description: '+25% dégâts poison' },
-  { id: 'rage_fuel',        label: 'Furie',                  value: 0.10, description: '+10% ATK par dégât reçu' },
+  // rage_fuel est un nombre de TOURS de CD (pas un %) — les items natifs valent
+  // tous 1 tour ; 0.01 → ×100 = 1 tour via enchantBonus, pour rester à la même échelle.
+  { id: 'rage_fuel',        label: 'Furie',                  value: 0.01, description: 'Réduit un CD aléatoire de 1 tour par frappe' },
 ];
 
 // effect enchant → clé d'effet équivalente lue par getStatBonus/effectSum
@@ -1206,14 +1210,17 @@ export function skillPower(skillId, level) {
 }
 
 const MAX_CRIT_MULT = 2.5;
+const MAX_CRIT_MULT_DEVASTATION_CAP = 3.0; // plafond absolu, même avec crit_devastation
 
 export function calcDamage(atk, def, options = {}) {
-  const { ignoreDef = 0, isCrit = false, critMult = 1.5, targetCritReduction = 0, bypassCritCap = false } = options;
+  const { ignoreDef = 0, isCrit = false, critMult = 1.5, targetCritReduction = 0, bypassCritCap = false, critDevastation = 0 } = options;
   const effectiveDef = Math.floor(def * (1 - Math.min(ignoreDef, 100) / 100));
   const base = Math.max(1, atk - Math.floor(effectiveDef / 2));
   const roll = base + Math.floor(Math.random() * Math.ceil(base * 0.3));
   if (isCrit) {
-    const effectiveMult = bypassCritCap ? critMult : Math.min(critMult, MAX_CRIT_MULT);
+    // crit_devastation (item/enchant) relève le plafond de crit, sans jamais dépasser 3.0×.
+    const cap = Math.min(MAX_CRIT_MULT + (critDevastation / 100), MAX_CRIT_MULT_DEVASTATION_CAP);
+    const effectiveMult = bypassCritCap ? critMult : Math.min(critMult, cap);
     let dmg = Math.floor(roll * effectiveMult);
     if (targetCritReduction > 0) {
       dmg = Math.floor(dmg * (1 - Math.min(targetCritReduction / 100, 0.6)));

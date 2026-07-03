@@ -82,7 +82,7 @@ export async function buildFighterState(player) {
     fetchEquippedItem(player.equipped_armor),
     fetchEquippedItem(player.equipped_accessory),
   ]);
-  const { atk, def, maxHp } = computeStats(player, weapon, armor, accessory);
+  const { atk, def, maxHp, summonPower } = computeStats(player, weapon, armor, accessory);
   const skills = getPlayerSkills(player.class, player.level, player.skill_specs || {}, player.specialization);
   const cooldowns = Object.fromEntries(skills.map(s => [s.id, 0]));
 
@@ -90,6 +90,7 @@ export async function buildFighterState(player) {
     player, weapon, armor, accessory,
     hp: maxHp, maxHp,
     atk, def,
+    itemSummonPower: summonPower || 0,
     skills, skillCooldowns: cooldowns,
     skillSpecs: player.skill_specs || {},
     ultUsed: false,
@@ -360,6 +361,8 @@ export function processPvpTurn(fight, attackerKey, skillId) {
   const enrageMult = enrageBonus > 0 && attacker.hp / attacker.maxHp < 0.3 ? 1 + enrageBonus / 100 : 1;
   const effAtk = Math.floor(attacker.atk * brsRageMult * dkMult * brdMult * enrageMult);
   const ignoreDef = (attacker.ignoreDefTurns > 0 || attacker.brsIgnoreDefTurns > 0) ? 100 : 0;
+  // Item/enchant summon_power — universel aux invocations (loup, squelettes...)
+  const summonMult = 1 + ((attacker.itemSummonPower || 0) / 100);
 
   // Build state bridge for skill functions
   const state = {
@@ -415,10 +418,10 @@ export function processPvpTurn(fight, attackerKey, skillId) {
 
   // Skeleton special handling
   if (skillId === 'nec_4' && attacker.necSkeletons > 0) {
-    pdmg = Math.floor(effAtk * (attacker.necSkelAtk || 0.20)) * attacker.necSkeletons;
+    pdmg = Math.floor(effAtk * (attacker.necSkelAtk || 0.20) * summonMult) * attacker.necSkeletons;
   }
   if (skillId === 'nec_7' && attacker.necSkeletons > 0) {
-    pdmg = calcDamage(effAtk, defender.def, { ignoreDef: ignoreDef > 0 }) * attacker.necSkeletons;
+    pdmg = Math.floor(calcDamage(effAtk, defender.def, { ignoreDef: ignoreDef > 0 }) * summonMult) * attacker.necSkeletons;
     state.necSkeletons = 0;
   }
 
@@ -447,11 +450,11 @@ export function processPvpTurn(fight, attackerKey, skillId) {
     const critMult = state.wolfCritThisTurn ? 2 : 1;
     const tripleCount = state.wolfTripleThisTurn ? 3 : 1;
     if (skillId === 'rng_5') {
-      pdmg = Math.floor(effAtk * (state.wolfAtk || 0.25) * 2) * totalWolves;
+      pdmg = Math.floor(effAtk * (state.wolfAtk || 0.25) * 2 * summonMult) * totalWolves;
     } else if (skillId === 'rng_6') {
-      pdmg = Math.floor(effAtk * (state.wolfAtk || 0.25)) * totalWolves * 3;
+      pdmg = Math.floor(effAtk * (state.wolfAtk || 0.25) * summonMult) * totalWolves * 3;
     } else {
-      const wDmg = Math.floor(effAtk * (state.wolfAtk || 0.25) * furyMult * critMult) * totalWolves * tripleCount;
+      const wDmg = Math.floor(effAtk * (state.wolfAtk || 0.25) * furyMult * critMult * summonMult) * totalWolves * tripleCount;
       state.mHp -= wDmg;
       extraLog.push(`🐺 Loup x${totalWolves} **-${wDmg}** HP`);
     }
@@ -463,7 +466,7 @@ export function processPvpTurn(fight, attackerKey, skillId) {
 
   // Skeleton per-turn attacks (other than nec_4/nec_7)
   if (state.necSkeletons > 0 && skillId !== 'nec_4' && skillId !== 'nec_7') {
-    const sDmg = Math.floor(effAtk * (state.necSkelAtk || 0.20)) * state.necSkeletons;
+    const sDmg = Math.floor(effAtk * (state.necSkelAtk || 0.20) * summonMult) * state.necSkeletons;
     state.mHp -= sDmg;
     extraLog.push(`💀 Armée (${state.necSkeletons}) **-${sDmg}** HP`);
   }

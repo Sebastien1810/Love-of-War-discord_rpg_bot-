@@ -15,6 +15,8 @@ import {
   hpBar,
   skillPower,
   calcDamage,
+  getStatBonus,
+  critChance,
   MONSTER_MATERIALS,
   RARITY,
   processLevelUp,
@@ -495,7 +497,13 @@ async function processGroupTurn(state, customId, group, client) {
     const brdMult = ps.brdAtkBuffTurns > 0 ? 1 + (ps.brdAtkBuff || 0) / 100 : 1;
     const dkMult = ps.dkAtkTurns > 0 ? (ps.dkAtkMult || 1) : 1;
     const effectiveAtk = Math.floor(stats.atk * brsRageMult * brdMult * dkMult);
-    const effIgnoreDef = ps.ignoreDefTurns > 0 ? 100 : 0;
+    // Items/enchantements (ignore_def, lifesteal, crit_bonus) — lus depuis
+    // L'ÉQUIPEMENT DU MEMBRE COURANT (equipped.*), jamais une valeur partagée
+    // entre joueurs du groupe.
+    const itemIgnoreDef = getStatBonus(equipped.weapon, equipped.armor, 'ignore_def', equipped.accessory);
+    const itemLifesteal = getStatBonus(equipped.weapon, equipped.armor, 'lifesteal', equipped.accessory);
+    const itemCritBonus = getStatBonus(equipped.weapon, equipped.armor, 'crit_bonus', equipped.accessory);
+    const effIgnoreDef = (ps.ignoreDefTurns > 0 ? 100 : 0) + itemIgnoreDef;
 
     let dmg;
     let sideDesc = '';
@@ -510,12 +518,31 @@ async function processGroupTurn(state, customId, group, client) {
       pHp: currentMember.hp,
       maxHp: currentMember.maxHp,
       baseAtk: effectiveAtk,
-      itemSummonPower: stats.summonPower || 0,
+      itemSummonPower:   stats.summonPower     || 0,
+      itemPoisonBoost:   stats.poisonBoost     || 0,
+      itemElementalAmp:  stats.elementalAmp    || 0,
+      itemAdaptiveArmor: stats.adaptiveArmor   || 0,
+      itemHealPower:     stats.healPower       || 0,
+      itemCritDev:       stats.critDevastation || 0,
+      itemTurretPower:   stats.turretPower     || 0,
+      itemRageFuel:      stats.rageFuel        || 0,
+      itemSoulHarvest:   stats.soulHarvest     || 0,
+      itemManaShield:    stats.manaShield      || 0,
       username: currentMember.username,
       mHp: target.hp, mAtk: target.atk, mDef: target.def, monsterMaxHp: target.maxHp,
       poisonTurns: target.poisonTurns || 0, poisonDmg: target.poisonDmg || 0,
       burnTurns: target.burnTurns || 0, burnDmg: target.burnDmg || 0,
       isNamedMonster: target.isNamed || false,
+    };
+
+    const basicAttack = () => {
+      const isCrit = Math.random() < critChance(currentMember.class, itemCritBonus);
+      return Math.max(1, calcDamage(effectiveAtk, target.def, {
+        ignoreDef: effIgnoreDef,
+        isCrit,
+        critMult: 1.5,
+        critDevastation: stats.critDevastation || 0,
+      }));
     };
 
     if (skillId && !(memberCooldowns[skillId] > 0)) {
@@ -534,12 +561,28 @@ async function processGroupTurn(state, customId, group, client) {
           ? `⚡ **${currentMember.username}** utilise **${skill.name}** → **${dmg}** dégâts !${sideDesc ? ' ' + sideDesc : ''}`
           : `⚡ **${currentMember.username}** utilise **${skill.name}** !${sideDesc ? ' ' + sideDesc : ''}`);
       } else {
-        dmg = Math.max(1, Math.floor(calcDamage(effectiveAtk, target.def) * (0.85 + Math.random() * 0.30)));
+        dmg = basicAttack();
         state.logs.push(`⚔️ **${currentMember.username}** attaque **${target.name}** → **${dmg}** dégâts !`);
       }
     } else {
-      dmg = Math.max(1, Math.floor(calcDamage(effectiveAtk, target.def) * (0.85 + Math.random() * 0.30)));
+      dmg = basicAttack();
       state.logs.push(`⚔️ **${currentMember.username}** attaque **${target.name}** → **${dmg}** dégâts !`);
+    }
+
+    // Item/enchant lifesteal — sur toute attaque (sort ou basique) infligeant des dégâts.
+    // m2 (Drain de Mana) exclu : il se soigne déjà lui-même du même montant que ses
+    // dégâts (voir applySkillSideEffects), le lifesteal ferait doublon dessus.
+    if (itemLifesteal > 0 && dmg > 0 && skillId !== 'm2') {
+      hybridState.pHp = Math.min(hybridState.maxHp, hybridState.pHp + Math.floor((dmg * itemLifesteal) / 100));
+    }
+    // Item/enchant rage_fuel — réduit un CD aléatoire (du membre courant) de X tour(s) par frappe.
+    if ((hybridState.itemRageFuel || 0) > 0 && dmg > 0) {
+      const prefix = `${currentMember.user_id}_`;
+      const onCdKeys = Object.keys(state.skillCooldowns || {}).filter(k => k.startsWith(prefix) && state.skillCooldowns[k] > 0);
+      if (onCdKeys.length) {
+        const randKey = onCdKeys[Math.floor(Math.random() * onCdKeys.length)];
+        state.skillCooldowns[randKey] = Math.max(0, state.skillCooldowns[randKey] - hybridState.itemRageFuel);
+      }
     }
 
     // Répercute sur le monstre ciblé les effets posés par le sort (debuffs
@@ -573,13 +616,118 @@ async function processGroupTurn(state, customId, group, client) {
     } = hybridState;
     state.playerStates[currentMember.user_id] = restPs;
 
-    // checkMobDeath marque la mort, absorbe l'âme (necro), retargete et pousse le log —
-    // on lui passe un contexte lié à state pour que le retarget/combatOver soient partagés.
-    const deathCtx = { pHp: currentMember.hp, maxHp: currentMember.maxHp, necSouls: restPs.necSouls, monsters: state.monsters, targetIndex: state.targetIndex, combatOver: state.combatOver };
-    checkMobDeath(target, deathCtx, state.logs, currentMember.specialization === 'necro');
-    state.targetIndex = deathCtx.targetIndex;
-    state.combatOver = deathCtx.combatOver;
-    restPs.necSouls = deathCtx.necSouls;
+    // checkMobDeath marque la mort, absorbe l'âme (necro), soigne via soul_harvest
+    // (item/enchant — d'où pHp/maxHp/itemSoulHarvest dans le contexte) et retargete.
+    // Helper commun à tous les points de mort de ce tour (attaque principale,
+    // invocations) pour que soul_harvest se déclenche sur CHAQUE kill, pas
+    // seulement les coups directs du joueur.
+    const killCheck = (mob, isNecro = false) => {
+      const ctx = {
+        pHp: currentMember.hp, maxHp: currentMember.maxHp,
+        itemSoulHarvest: restPs.itemSoulHarvest || 0,
+        necSouls: restPs.necSouls,
+        monsters: state.monsters, targetIndex: state.targetIndex, combatOver: state.combatOver,
+      };
+      const died = checkMobDeath(mob, ctx, state.logs, isNecro);
+      currentMember.hp = Math.max(0, Math.min(currentMember.maxHp, ctx.pHp));
+      state.targetIndex = ctx.targetIndex;
+      state.combatOver = ctx.combatOver;
+      restPs.necSouls = ctx.necSouls;
+      return died;
+    };
+    killCheck(target, currentMember.specialization === 'necro');
+
+    // ── Nécromancien — invocations attaquent chaque tour ──────────────────────
+    if (currentMember.specialization === 'necro' && Array.isArray(restPs.necUndeads) && restPs.necUndeads.length > 0 && target.alive) {
+      const necAtkBonus = 1 + (restPs.necDeathBonus || 0) * 0.08;
+      const necSummonMult = 1 + ((restPs.itemSummonPower || 0) / 100);
+      if (restPs.necDeathAura) {
+        const auraMult = Math.max(0.01, 1 - restPs.necUndeads.length * 0.03);
+        target.atk = Math.max(1, Math.floor(target.atk * auraMult));
+      }
+      if (restPs.necMiasmeActive && (restPs.necMiasmeDmg || 0) > 0 && target.alive) {
+        target.hp = Math.max(0, target.hp - restPs.necMiasmeDmg);
+        state.logs.push(`☣️ Miasme (${currentMember.username}) — **${restPs.necMiasmeDmg}** dmg`);
+      }
+      const deadUndeads = [];
+      const uniqueRoles = new Set();
+      for (const u of restPs.necUndeads) {
+        if (!target.alive) break;
+        const isDouble = (u.attackTwice && !uniqueRoles.has(u.role));
+        uniqueRoles.add(u.role);
+        const times = isDouble ? 2 : 1;
+        for (let t = 0; t < times; t++) {
+          if (!target.alive) break;
+          const effectiveDef = Math.floor(target.def * (1 - (u.ignoreDefPct || 0)));
+          const uAtkMod = necAtkBonus * (u.atkMult || 1) * necSummonMult;
+          const udmg = Math.max(1, Math.floor(u.atk * uAtkMod) - effectiveDef);
+          if (u.role === 'minor_lich') {
+            const debP = u.debuffPct || 0.15;
+            target.atk = Math.max(1, Math.floor(target.atk * (1 - debP)));
+            target.def = Math.max(0, Math.floor(target.def * (1 - debP)));
+          }
+          target.hp = Math.max(0, target.hp - udmg);
+          state.logs.push(`🦴 **${u.role}** (${currentMember.username}) → **${target.name}** — **${udmg}** dégâts`);
+          if (target.hp <= 0) killCheck(target, true);
+          if (restPs.necLifeLink) currentMember.hp = Math.min(currentMember.maxHp, currentMember.hp + Math.floor(currentMember.maxHp * 0.05));
+        }
+        if (u.hp !== undefined && u.hp <= 0) deadUndeads.push(u);
+      }
+      if (deadUndeads.length) {
+        restPs.necDeathBonus = (restPs.necDeathBonus || 0) + deadUndeads.length;
+        for (const alive of restPs.necUndeads.filter(u => !deadUndeads.includes(u))) {
+          alive.atkMult = (alive.atkMult || 1) + 0.12 * deadUndeads.length;
+        }
+        restPs.necUndeads = restPs.necUndeads.filter(u => !deadUndeads.includes(u));
+        state.logs.push(`🌟 Lien des Morts (${currentMember.username}) — ${deadUndeads.length} mort(s) !`);
+      }
+    }
+
+    // ── Rôdeur — loup attaque chaque tour ─────────────────────────────────────
+    if (currentMember.specialization === 'ranger' && restPs.wolfActive && target.alive) {
+      const totalWolves = 1 + (restPs.wolfExtraTurns > 0 ? (restPs.wolfExtraCount || 0) : 0);
+      const furyMult = restPs.wolfFuryTurns > 0 ? (restPs.wolfFuryMult || 3) : 1;
+      const wolfCritMult = restPs.wolfCritThisTurn ? 2 : 1;
+      const tripleCount = restPs.wolfTripleThisTurn ? 3 : 1;
+      const wolfSummonMult = 1 + ((restPs.itemSummonPower || 0) / 100);
+      const wolfDmg = Math.floor(effectiveAtk * (restPs.wolfAtk || 0.25) * furyMult * wolfCritMult * tripleCount * wolfSummonMult) * totalWolves;
+      target.hp = Math.max(0, target.hp - wolfDmg);
+      state.logs.push(`🐺 **Loup**${totalWolves > 1 ? ` ×${totalWolves}` : ''} (${currentMember.username}) → **${target.name}** — **${wolfDmg}** dégâts`);
+      if (restPs.wolfExtraTurns > 0) restPs.wolfExtraTurns--;
+      if (restPs.wolfFuryTurns > 0) restPs.wolfFuryTurns--;
+      restPs.wolfCritThisTurn = false; restPs.wolfTripleThisTurn = false;
+      if (target.hp <= 0) killCheck(target, false);
+    }
+
+    // ── Forgeur — tourelles et bombes attaquent chaque tour ──────────────────
+    if (currentMember.specialization === 'forgeur') {
+      const forSummonMult = 1 + ((restPs.itemSummonPower || 0) / 100);
+      if (Array.isArray(restPs.forTurrets) && restPs.forTurrets.length > 0 && target.alive) {
+        const attackTimes = restPs.forSalveThisTurn ? 2 : 1;
+        restPs.forSalveThisTurn = false;
+        for (const turret of restPs.forTurrets) {
+          for (let at = 0; at < attackTimes; at++) {
+            if (!target.alive) break;
+            const tAtk = Math.max(1, Math.floor(turret.atk * (turret.atkMult || 1) * forSummonMult) - Math.floor(target.def * 0.3));
+            target.hp = Math.max(0, target.hp - tAtk);
+            if (target.hp <= 0) killCheck(target, false);
+          }
+        }
+        state.logs.push(`🔧 **Tourelles** (${currentMember.username}) ×${restPs.forTurrets.length}${attackTimes > 1 ? ' (salve)' : ''} → **${target.name}**`);
+      }
+      if (Array.isArray(restPs.forBombTicks) && restPs.forBombTicks.length > 0) {
+        for (const bomb of restPs.forBombTicks) bomb.turns--;
+        const exploding = restPs.forBombTicks.filter(b => b.turns <= 0);
+        for (const bomb of exploding) {
+          for (const mob of (state.monsters?.filter(m => m.alive) || [])) {
+            mob.hp = Math.max(0, mob.hp - bomb.dmg);
+            if (mob.hp <= 0) killCheck(mob, false);
+          }
+          state.logs.push(`💣 BOOM (${currentMember.username}) — **${bomb.dmg}** AoE !`);
+        }
+        restPs.forBombTicks = restPs.forBombTicks.filter(b => b.turns > 0);
+      }
+    }
 
     // ── Invocateur — les créatures actives de ce joueur attaquent ce tour ─────
     if (currentMember.specialization === 'invocateur' && restPs.invActiveCreatures.length > 0 && target.alive) {
@@ -587,12 +735,7 @@ async function processGroupTurn(state, customId, group, client) {
         const fusionDmg = Math.max(1, restPs.invFusionStats.atk);
         target.hp = Math.max(0, target.hp - fusionDmg);
         state.logs.push(`🌟 **Entité Fusionnée** (${currentMember.username}) → **${target.name}** — **${fusionDmg}** dégâts`);
-        if (target.hp <= 0) {
-          const fCtx = { monsters: state.monsters, targetIndex: state.targetIndex, combatOver: state.combatOver };
-          checkMobDeath(target, fCtx, state.logs, false);
-          state.targetIndex = fCtx.targetIndex;
-          state.combatOver = fCtx.combatOver;
-        }
+        if (target.hp <= 0) killCheck(target, false);
         restPs.invFusionTurns--;
         if (restPs.invFusionTurns <= 0) {
           restPs.invFusionActive = false;
@@ -624,12 +767,7 @@ async function processGroupTurn(state, customId, group, client) {
             if (!target.alive) break;
             target.hp = Math.max(0, target.hp - creatureDmg);
             totalCreatureDmg += creatureDmg;
-            if (target.hp <= 0) {
-              const cCtx = { monsters: state.monsters, targetIndex: state.targetIndex, combatOver: state.combatOver };
-              checkMobDeath(target, cCtx, state.logs, false);
-              state.targetIndex = cCtx.targetIndex;
-              state.combatOver = cCtx.combatOver;
-            }
+            if (target.hp <= 0) killCheck(target, false);
           }
           creature.tripleAttackThisTurn = false;
           state.logs.push(`✨ **${creature.name}** (${currentMember.username}) → **${target.name}** — **${totalCreatureDmg}** dégâts${attacks > 1 ? ` (×${attacks})` : ''}`);

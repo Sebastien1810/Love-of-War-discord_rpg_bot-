@@ -12,6 +12,7 @@ import {
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
+  StringSelectMenuBuilder,
 } from "discord.js";
 import { pool, rollItemStats } from "../utils/database.js";
 import { activePvpUsers } from "../utils/pvp.js";
@@ -52,6 +53,7 @@ import {
   CAPTURABLE_MONSTERS,
   CREATURE_MASTERY_MULTIPLIERS,
   getMasteryLevel,
+  CREATURE_ABILITIES,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
@@ -519,7 +521,7 @@ async function processVictory(
 // ─── INVOCATEUR — capture d'âme + maîtrise des créatures en fin de combat ────
 // Appelé séparément (pas dans processVictory lui-même) pour ne pas changer la
 // signature d'une fonction utilisée à plusieurs endroits sans lien avec l'Invocateur.
-async function processInvocateurPostCombat(player, state, monster) {
+export async function processInvocateurPostCombat(player, state, monster) {
   // Mode auto (/attack auto) n'initialise pas l'état Invocateur (pas de créatures
   // possibles hors mode interactif dans ce lot) — sortie sûre si absent.
   if (player.specialization !== 'invocateur' || !state || !Array.isArray(state.invActiveCreatures)) return;
@@ -1492,7 +1494,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     if (skillId === 'nec_rep2') {
       // Dégâts (20% HP courant) appliqués via pdmgEff — on soigne juste le joueur
       state.pHp = Math.min(state.pHp + pdmg, state.maxHp);
-      desc += `💜 Drain Vital — ${pdmg} HP drainés ! `;
+      desc += `💜 Drain Vital — ${pdmg} HP drainés ! Vous récupérez ${pdmg} HP ! `;
     }
     if (skillId === 'nec_rep3') {
       const base15 = Math.floor(15 * (1 + (state.itemPoisonBoost || 0) / 100));
@@ -1886,19 +1888,21 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     else desc += `❌ Esprit introuvable dans ta collection ! `;
   }
   if (skillId === 'inv_1') {
-    // Sélection interactive (StringSelectMenu) non implémentée dans ce lot —
-    // auto-sélectionne la première créature disponible (vivante, non déjà active).
+    // state.invPendingChoice est posé par resolveInvocateurSelection() dans
+    // handleCombatTurn (StringSelectMenu) avant l'appel à applySkillSideEffects.
+    // Fallback sur la première créature disponible si absent (ex: 1 seul choix).
     const activeNames = new Set(state.invActiveCreatures.map(c => c.name));
-    const candidate = (state.invCollectionCache || []).find(
+    const chosenName = state.invPendingChoice || (state.invCollectionCache || []).find(
       c => !activeNames.has(c.creature_name) && !state.invDeadThisCombat?.has(c.creature_name)
-    );
-    if (!candidate) {
+    )?.creature_name;
+    state.invPendingChoice = null;
+    if (!chosenName) {
       desc += `❌ Aucune créature disponible à invoquer ! `;
     } else {
-      const r = summonCreatureFromCache(state, candidate.creature_name);
-      if (r.ok) desc += `🔮 **${candidate.creature_name}** invoqué ! `;
+      const r = summonCreatureFromCache(state, chosenName);
+      if (r.ok) desc += `🔮 **${chosenName}** invoqué ! `;
       else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
-      else desc += `❌ Impossible d'invoquer ${candidate.creature_name} ! `;
+      else desc += `❌ Impossible d'invoquer ${chosenName} ! `;
     }
   }
   if (skillId === 'inv_2') {
@@ -1919,8 +1923,13 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     desc += `💞 Lien Vital activé — 20% des dégâts reçus ce tour seront répartis sur tes créatures ! `;
   }
   if (skillId === 'inv_5') {
-    // Sélection interactive non implémentée — cible la créature active la plus puissante.
-    const best = [...state.invActiveCreatures].filter(c => c.isAlive).sort((a, b) => b.atk - a.atk)[0];
+    // state.invPendingChoice posé par resolveInvocateurSelection() (StringSelectMenu).
+    // Fallback sur la créature active la plus puissante si absent.
+    const chosenName = state.invPendingChoice;
+    state.invPendingChoice = null;
+    const best = chosenName
+      ? state.invActiveCreatures.find(c => c.isAlive && c.name === chosenName)
+      : [...state.invActiveCreatures].filter(c => c.isAlive).sort((a, b) => b.atk - a.atk)[0];
     if (!best) desc += `❌ Aucune créature active à éveiller ! `;
     else { best.tripleAttackThisTurn = true; desc += `⚡ **${best.name}** s'éveille — attaque 3× ce tour ! `; }
   }
@@ -3444,6 +3453,70 @@ function buildCombatRow(state) {
 }
 
 // ─── INTERACTIVE TURN ─────────────────────────────────────────────────────────
+// ─── INVOCATEUR — sélection interactive (inv_1 Invoquer Familier, inv_5 Éveil) ─
+// Affiche un StringSelectMenu quand plusieurs choix valides existent. Résout
+// via un collector dédié (30s timeout → 1er candidat). Utilisée par
+// handleCombatTurn AVANT d'appeler applySkillSideEffects, pour que le choix
+// soit déjà connu (state.invPendingChoice) au moment où le sort se résout.
+async function resolveInvocateurSelection(msg, state, player, skillId) {
+  let candidates = [];
+  if (skillId === 'inv_1') {
+    const activeNames = new Set(state.invActiveCreatures.map(c => c.name));
+    candidates = (state.invCollectionCache || [])
+      .filter(c => !activeNames.has(c.creature_name) && !state.invDeadThisCombat?.has(c.creature_name))
+      .map(c => ({ name: c.creature_name, atk: Math.floor(c.atk), hp: c.max_hp, ability: c.ability }));
+  } else if (skillId === 'inv_5') {
+    candidates = state.invActiveCreatures
+      .filter(c => c.isAlive)
+      .map(c => ({ name: c.name, atk: c.atk, hp: c.hp, ability: c.ability }));
+  }
+
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0].name;
+
+  const abilityLabel = (ab) => CREATURE_ABILITIES[ab] || ab;
+  const options = candidates.slice(0, 25).map(c => ({
+    label: `${c.name} — ATK:${c.atk} HP:${c.hp}`.slice(0, 100),
+    description: abilityLabel(c.ability).slice(0, 100),
+    value: c.name,
+  }));
+
+  const selectRow = new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(`inv_select_${player.user_id}`)
+      .setPlaceholder(skillId === 'inv_1' ? 'Choisis une créature à invoquer...' : 'Choisis une créature à éveiller...')
+      .addOptions(options)
+  );
+
+  await safeEdit(msg, { content: '🔮 **Choisis une créature...**', components: [selectRow] });
+
+  const chosen = await new Promise((resolve) => {
+    const selCollector = msg.createMessageComponentCollector({
+      componentType: ComponentType.StringSelect,
+      time: 30000,
+      max: 1,
+      filter: (i) => i.user.id === player.user_id && i.customId === `inv_select_${player.user_id}`,
+    });
+
+    let resolved = false;
+    selCollector.on('collect', async (sel) => {
+      resolved = true;
+      try { await sel.deferUpdate(); } catch {}
+      resolve(sel.values[0]);
+    });
+
+    selCollector.on('end', () => {
+      if (!resolved) resolve(candidates[0].name); // timeout → 1er candidat
+    });
+  });
+
+  // Efface le texte/menu temporaires — le prochain rendu normal du tour
+  // (buildCombatEmbed/buildCombatRow) remplace embeds/components mais ne
+  // touche pas `content` s'il n'est pas explicitement fourni.
+  await safeEdit(msg, { content: '' });
+  return chosen;
+}
+
 async function handleCombatTurn(btn, state, msg, player) {
   const userId = player.user_id;
 
@@ -3467,6 +3540,19 @@ async function handleCombatTurn(btn, state, msg, player) {
     }
     const sp = getMonsterSprite(state.monsters?.[state.targetIndex]?.baseName || state.monsterBase?.name);
     return safeEdit(msg, { embeds: [buildCombatEmbed(state, sp?.filename)], components: buildCombatRow(state), ...(sp ? { files: [sp.file] } : {}) });
+  }
+
+  // ── Invocateur — inv_1/inv_5 nécessitent une sélection interactive ──────────
+  // Placé avant l'anti-double-tour : verrouille pendant l'attente de sélection,
+  // puis relâche juste avant que le flux normal ne reprenne la main.
+  if (btn.customId.startsWith('atk_sk_') && player.specialization === 'invocateur') {
+    if (state.processing) return;
+    const skIdEarly = parseSkillIdFromCustomId(btn.customId, 'atk', userId);
+    if ((skIdEarly === 'inv_1' || skIdEarly === 'inv_5') && !(state.skillCooldowns?.[skIdEarly] > 0)) {
+      state.processing = true;
+      state.invPendingChoice = await resolveInvocateurSelection(msg, state, player, skIdEarly);
+      state.processing = false;
+    }
   }
 
   // ── Anti double-tour ─────────────────────────────────────────────────────────
@@ -4006,6 +4092,10 @@ async function handleCombatTurn(btn, state, msg, player) {
       'cha_rep2','cha_rep3',
       'for_rep1','for_rep2','for_rep4','for_rep5',
       'pal_r3',
+      // Invocateur — invocations et buffs/debuffs purs (nec_rep2 exclu exprès : drain avec dégâts)
+      'inv_rep1','inv_rep2','inv_rep3',
+      'inv_1','inv_2','inv_3','inv_4','inv_5','inv_6','inv_7','inv_8','inv_ult',
+      'inv_choice_12a','inv_choice_15a','inv_choice_21a','inv_choice_21b',
     ]);
     if (ZERO_DMG_SKILLS.has(skId)) { pdmg = 0; }
     // rng_5 : instinct de chasse — loup frappe en critique ce tour

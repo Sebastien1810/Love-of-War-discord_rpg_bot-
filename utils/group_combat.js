@@ -7,7 +7,7 @@ import {
 } from 'discord.js';
 import { pool } from './database.js';
 import { activePvpUsers } from './pvp.js';
-import { activeCombatUsers, rollLootForVictory, computeSkillDamage, applySkillSideEffects, checkMobDeath } from '../commands/attack.js';
+import { activeCombatUsers, rollLootForVictory, computeSkillDamage, applySkillSideEffects, checkMobDeath, processInvocateurPostCombat } from '../commands/attack.js';
 import {
   computeStats,
   getPlayerSkillsWithChoices,
@@ -94,6 +94,29 @@ function createPlayerState() {
     bntGoldBonus: 1, bntXpBonus: 1, bntExtraLoot: 0,
     // Maîtrise
     masteryMap: {},
+    // Invocateur — invCollectionCache/invMaxActive peuplés à part pour les
+    // membres Invocateur uniquement (voir startGroupFight), le reste est un
+    // état par défaut sûr pour tout le monde.
+    invActiveCreatures: [],
+    invCollectionCache: [],
+    invMaxActive: 3,
+    invMaxCollection: 6,
+    invCaptureMode: false,
+    invResurrectionReady: false,
+    invUltUsed: false,
+    invFusionActive: false,
+    invFusionStats: null,
+    invFusionMembers: null,
+    invFusionTurns: 0,
+    invPackInstinct: 0,
+    invLinkedRegen: false,
+    invAutoCapture: false,
+    invForcedEvolution: false,
+    invTotalMastery: false,
+    invSyncNextSkill: false,
+    invDeadThisCombat: new Set(),
+    invCreaturesThatFought: new Set(),
+    invPendingChoice: null,
   };
 }
 
@@ -220,7 +243,28 @@ async function processMonstersTurn(state, client) {
 
   for (const mob of state.monsters.filter(m => m.alive)) {
     const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
-    const dmg = Math.max(1, Math.floor(mob.atk * (0.85 + Math.random() * 0.30)));
+    let dmg = Math.max(1, Math.floor(mob.atk * (0.85 + Math.random() * 0.30)));
+
+    // Invocateur — créature avec shieldChance (Golem de Pierre) absorbe le coup
+    const targetPs = state.playerStates?.[target.user_id];
+    const invTank = targetPs?.invActiveCreatures?.find(c => c.isAlive && c.shieldChance);
+    if (invTank && Math.random() < invTank.shieldChance) {
+      invTank.hp = Math.max(0, invTank.hp - dmg);
+      state.logs.push(`🪨 **${invTank.name}** absorbe **${dmg}** dégâts pour **${target.username}** !${invTank.hp <= 0 ? ' — détruit' : ''}`);
+      if (invTank.hp <= 0) {
+        if (targetPs.invResurrectionReady) {
+          invTank.hp = Math.floor(invTank.maxHp * 0.30);
+          targetPs.invResurrectionReady = false;
+          state.logs.push(`💫 **${invTank.name}** ressuscite à 30% HP !`);
+        } else {
+          invTank.isAlive = false;
+          targetPs.invActiveCreatures = targetPs.invActiveCreatures.filter(c => c !== invTank);
+          targetPs.invDeadThisCombat?.add(invTank.name);
+        }
+      }
+      dmg = 0;
+    }
+
     target.hp = Math.max(0, target.hp - dmg);
     state.logs.push(`👹 **${mob.name}** frappe **${target.username}** → **${dmg}** dégâts !`);
 
@@ -331,6 +375,19 @@ async function endGroupCombat(state, group, client) {
          WHERE user_id = $8`,
         [newHp, result.xp, result.level, result.atk, result.def, result.max_hp, shareGold, m.user_id]
       );
+
+      // Invocateur — maîtrise des créatures ayant combattu + capture d'âme.
+      // state.monsters[0] sert de référence pour la capture (ambigu en multi-mobs,
+      // même limite connue qu'en solo — pas de monstre "principal" évident).
+      if (p.specialization === 'invocateur') {
+        const ps = state.playerStates?.[m.user_id];
+        if (ps) {
+          await processInvocateurPostCombat(p, ps, state.monsters[0]).catch(err =>
+            console.error('[INVOCATEUR] post-combat groupe:', err.message)
+          );
+        }
+      }
+
       rewardLines += `**${m.username}** : +${shareXp} XP | +${shareGold} 💰\n`;
       if (result.leveledUp) {
         rewardLines += `⭐ **${m.username}** passe au niveau **${result.levelsGained[result.levelsGained.length - 1]}** !\n`;
@@ -522,6 +579,88 @@ async function processGroupTurn(state, customId, group, client) {
     state.combatOver = deathCtx.combatOver;
     restPs.necSouls = deathCtx.necSouls;
 
+    // ── Invocateur — les créatures actives de ce joueur attaquent ce tour ─────
+    if (currentMember.specialization === 'invocateur' && restPs.invActiveCreatures.length > 0 && target.alive) {
+      if (restPs.invFusionActive && restPs.invFusionStats) {
+        const fusionDmg = Math.max(1, restPs.invFusionStats.atk);
+        target.hp = Math.max(0, target.hp - fusionDmg);
+        state.logs.push(`🌟 **Entité Fusionnée** (${currentMember.username}) → **${target.name}** — **${fusionDmg}** dégâts`);
+        if (target.hp <= 0) {
+          const fCtx = { monsters: state.monsters, targetIndex: state.targetIndex, combatOver: state.combatOver };
+          checkMobDeath(target, fCtx, state.logs, false);
+          state.targetIndex = fCtx.targetIndex;
+          state.combatOver = fCtx.combatOver;
+        }
+        restPs.invFusionTurns--;
+        if (restPs.invFusionTurns <= 0) {
+          restPs.invFusionActive = false;
+          restPs.invActiveCreatures = (restPs.invFusionMembers || []).filter(c => c.isAlive);
+          restPs.invFusionMembers = null;
+          state.logs.push(`✨ La fusion se dissout — les créatures de **${currentMember.username}** reprennent leur forme.`);
+        }
+      } else {
+        for (const creature of [...restPs.invActiveCreatures]) {
+          if (!creature.isAlive || !target.alive) continue;
+          const packBonus = restPs.invPackInstinct
+            ? 1 + (restPs.invActiveCreatures.filter(c => c.isAlive).length * restPs.invPackInstinct)
+            : 1.0;
+          let creatureDmg;
+          if (creature.ignoreDefPct) {
+            const defIgnored = Math.floor(target.def * creature.ignoreDefPct);
+            creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus) - target.def + defIgnored);
+          } else {
+            creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus) - Math.floor(target.def * 0.5));
+          }
+          const attacks = creature.doubleAttack ? 2 : (creature.tripleAttackThisTurn ? 3 : 1);
+          let totalCreatureDmg = 0;
+          for (let i = 0; i < attacks; i++) {
+            if (!target.alive) break;
+            target.hp = Math.max(0, target.hp - creatureDmg);
+            totalCreatureDmg += creatureDmg;
+            if (target.hp <= 0) {
+              const cCtx = { monsters: state.monsters, targetIndex: state.targetIndex, combatOver: state.combatOver };
+              checkMobDeath(target, cCtx, state.logs, false);
+              state.targetIndex = cCtx.targetIndex;
+              state.combatOver = cCtx.combatOver;
+            }
+          }
+          creature.tripleAttackThisTurn = false;
+          state.logs.push(`✨ **${creature.name}** (${currentMember.username}) → **${target.name}** — **${totalCreatureDmg}** dégâts${attacks > 1 ? ` (×${attacks})` : ''}`);
+
+          if (restPs.invLinkedRegen) currentMember.hp = Math.min(currentMember.maxHp, currentMember.hp + Math.floor(currentMember.maxHp * 0.03));
+          if (creature.ability === 'regen') creature.hp = Math.min(creature.maxHp, creature.hp + Math.floor(creature.maxHp * 0.05));
+          if (creature.ability === 'drain') currentMember.hp = Math.min(currentMember.maxHp, currentMember.hp + Math.floor(totalCreatureDmg * 0.10));
+          if (creature.ability === 'lifesteal') creature.hp = Math.min(creature.maxHp, creature.hp + Math.floor(totalCreatureDmg * 0.15));
+          if (creature.ability === 'poison' && target.alive) { target.poisonTurns = Math.max(target.poisonTurns || 0, 3); target.poisonDmg = (target.poisonDmg || 0) + 8; }
+          if (creature.ability === 'burn' && target.alive) { target.burnTurns = Math.max(target.burnTurns || 0, 2); target.burnDmg = (target.burnDmg || 0) + 10; }
+
+          if (creature.tempTurns !== undefined) {
+            creature.tempTurns--;
+            if (creature.tempTurns <= 0) { creature.isAlive = false; state.logs.push(`💨 **${creature.name}** disparaît.`); }
+          }
+        }
+
+        if (restPs.invPactBoostActive) {
+          for (const c of restPs.invActiveCreatures) c.atkMult = Math.max(1.0, (c.atkMult || 1) - 0.30);
+          restPs.invPactBoostActive = false;
+        }
+        for (const c of restPs.invActiveCreatures) {
+          if (c.hp <= 0 && c.isAlive) {
+            if (restPs.invResurrectionReady) {
+              c.hp = Math.floor(c.maxHp * 0.30);
+              restPs.invResurrectionReady = false;
+              state.logs.push(`💫 **${c.name}** est ressuscité(e) à 30% HP !`);
+            } else {
+              c.isAlive = false;
+              restPs.invDeadThisCombat?.add(c.name);
+              state.logs.push(`💀 **${c.name}** est détruit(e) !`);
+            }
+          }
+        }
+        restPs.invActiveCreatures = restPs.invActiveCreatures.filter(c => c.isAlive);
+      }
+    }
+
     // Décrémente cooldowns du joueur actuel
     if (state.skillCooldowns) {
       for (const key of Object.keys(state.skillCooldowns)) {
@@ -694,7 +833,20 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
   }
 
   const playerStates = {};
-  for (const m of memberStates) playerStates[m.user_id] = createPlayerState();
+  for (const m of memberStates) {
+    playerStates[m.user_id] = createPlayerState();
+    // Invocateur — précharge la collection une seule fois ici (comme en solo),
+    // pour éviter tout accès DB depuis applySkillSideEffects (synchrone).
+    if (m.specialization === 'invocateur') {
+      const { rows: collRows } = await pool.query(
+        'SELECT * FROM summoner_collection WHERE user_id = $1',
+        [m.user_id]
+      );
+      playerStates[m.user_id].invCollectionCache = collRows;
+      playerStates[m.user_id].invMaxActive = m.level >= 20 ? 4 : 3;
+      playerStates[m.user_id].invMaxCollection = m.level >= 20 ? 7 : 6;
+    }
+  }
 
   const state = {
     groupId,

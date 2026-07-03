@@ -29,6 +29,7 @@ import {
   getExtraTraitsForLevel,
   getExtraSkillsForLevel,
   calcDamage,
+  calcMobDamage,
   critChance,
   computeStats,
   getAvailableSkills,
@@ -3153,7 +3154,7 @@ async function runAutoFight(
     const pDmgEff = Math.floor(pdmg * (1 - effectResist));
     // Trait counter : riposte si dégâts > 30
     if ((base.trait === 'counter' || extraTraits.includes('counter')) && pDmgEff > 30 && mHp > 0) {
-      const counterDmg = Math.max(1, Math.floor(calcDamage(mAtk, pDef) * 0.6));
+      const counterDmg = Math.max(1, Math.floor(calcMobDamage(mAtk, pDef) * 0.6));
       pHp -= counterDmg;
       log.push(`Tour ${t} ⚔️ Contre-Attaque — **${counterDmg}** dmg`);
     }
@@ -3213,25 +3214,27 @@ async function runAutoFight(
         t % (extraSkills[extraSkillIdx].cooldown || 3) === 0
       ) {
         const esk = extraSkills[extraSkillIdx];
-        mdmg = Math.max(1, Math.floor(calcDamage(effMAtk, pDef) * esk.dmgMult));
+        mdmg = Math.max(1, Math.floor(calcMobDamage(effMAtk, pDef) * esk.dmgMult));
         mAtkLabel = ` ${esk.emoji} **${esk.name}**`;
         if (t % ((extraSkills[extraSkillIdx].cooldown || 3) * 2) === 0)
           extraSkillIdx = (extraSkillIdx + 1) % extraSkills.length;
       } else if (monsterSkillCd === 0 && base.skill_name && base.skill_dmg_mult) {
         mdmg = Math.max(
           1,
-          Math.floor(calcDamage(effMAtk, pDef) * base.skill_dmg_mult),
+          Math.floor(calcMobDamage(effMAtk, pDef) * base.skill_dmg_mult),
         );
         mAtkLabel = ` ${base.skill_emoji || "⚡"} **${base.skill_name}**`;
         monsterSkillCd = base.skill_cooldown || 3;
       } else {
-        mdmg = Math.max(1, calcDamage(effMAtk, pDef));
+        mdmg = Math.max(1, calcMobDamage(effMAtk, pDef));
       }
 
-      // Double attaque Frénétique
+      // Double attaque Frénétique — repliée dans mdmg (pas pHp directement),
+      // sinon ce bonus était compté deux fois : une fois ici, une fois via
+      // le `pHp -= mdmg` plus bas qui inclut déjà ce même d2 (voir le fix
+      // équivalent en combat interactif — même bug, jamais appliqué ici).
       if (isDoublAtk) {
-        const d2 = Math.max(1, calcDamage(mAtk, pDef));
-        pHp -= d2;
+        const d2 = Math.max(1, calcMobDamage(mAtk, pDef));
         mdmg += d2;
       }
 
@@ -3254,8 +3257,7 @@ async function runAutoFight(
       if (base.trait === "lifesteal" || extraTraits.includes("lifesteal"))
         mHp = Math.min(mHp + Math.floor(mdmg * 0.25), monsterMaxHp);
       if (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) {
-        const d2 = Math.max(1, calcDamage(mAtk, pDef));
-        pHp -= d2;
+        const d2 = Math.max(1, calcMobDamage(mAtk, pDef));
         mdmg += d2;
       }
       // Trait gold_steal : vole de l'or à chaque frappe
@@ -4449,7 +4451,7 @@ async function handleCombatTurn(btn, state, msg, player) {
   // pipeline tank que le tour normal des monstres (Golem de Pierre absorbe
   // en priorité), sinon la riposte touchait pHp directement en bypassant le Golem.
   if ((base.trait === 'counter' || extraTraits?.includes('counter')) && pdmgEff > 30 && mHp > 0) {
-    let counterDmg = Math.max(1, Math.floor(calcDamage(mAtk, pDef) * 0.6));
+    let counterDmg = Math.max(1, Math.floor(calcMobDamage(mAtk, pDef) * 0.6));
     const _ctrName = state.monsters?.[state.targetIndex]?.name || base.name || 'Monstre';
     counterDmg = applyGolemAbsorb(state, counterDmg, combatLog, _player);
     if (counterDmg > 0) {
@@ -4609,29 +4611,34 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (mob.isProxy) {
         if (isNamedMonster && extraSkills?.length > 0 && state.turn % (extraSkills[0].cooldown||3) === 0) {
           const esk = extraSkills[Math.floor(state.turn/3) % extraSkills.length];
-          mobMdmg = Math.max(1, Math.floor(calcDamage(mobAtk, effectivePDef) * esk.dmgMult));
+          mobMdmg = Math.max(1, Math.floor(calcMobDamage(mobAtk, effectivePDef) * esk.dmgMult));
           mobLabel = ` ${esk.emoji} **${esk.name}**`;
         } else if (monsterSkillCd === 0 && base.skill_name && base.skill_dmg_mult) {
-          mobMdmg = Math.max(1, Math.floor(calcDamage(mobAtk, effectivePDef) * base.skill_dmg_mult));
+          mobMdmg = Math.max(1, Math.floor(calcMobDamage(mobAtk, effectivePDef) * base.skill_dmg_mult));
           mobLabel = ` ${base.skill_emoji||'⚡'} **${base.skill_name}**`;
           state.monsterSkillCd = base.skill_cooldown||3; monsterSkillCd = state.monsterSkillCd;
-        } else { mobMdmg = Math.max(1, calcDamage(mobAtk, effectivePDef)); }
+        } else { mobMdmg = Math.max(1, calcMobDamage(mobAtk, effectivePDef)); }
       } else {
         if (mob.currentSkillCd === 0 && mob.skillName && mob.skillDmgMult) {
-          mobMdmg = Math.max(1, Math.floor(calcDamage(mobAtk, effectivePDef) * mob.skillDmgMult));
+          mobMdmg = Math.max(1, Math.floor(calcMobDamage(mobAtk, effectivePDef) * mob.skillDmgMult));
           mobLabel = ` ⚡ **${mob.skillName}**`;
           mob.currentSkillCd = mob.skillCooldown || 3;
-        } else { mobMdmg = Math.max(1, calcDamage(mobAtk, effectivePDef)); }
+        } else { mobMdmg = Math.max(1, calcMobDamage(mobAtk, effectivePDef)); }
         if (mob.currentSkillCd > 0) mob.currentSkillCd--;
+      }
+      // TODO(temp diagnostic — audit dégâts monstres) : à retirer une fois confirmé en prod.
+      console.log('[MOB TURN]', _mName, 'atk:', mobAtk, 'playerDef:', effectivePDef, 'dmg brut:', mobAtk - effectivePDef, 'dmg final:', mobMdmg);
+      if (variant?.atkMult && variant.atkMult !== 1) {
+        console.log('[MOB VARIANT]', variant.key, 'atkMult:', variant.atkMult, 'atk après mult:', mobAtk);
       }
       // Bonus de dégâts (variante élite doubleAtk / trait double_attack) — repliés
       // dans mobMdmg AVANT le pipeline d'absorb/tank (golem, immunité, etc.) au
       // lieu de toucher pHp directement, sinon le Golem de Pierre (et les autres
       // tanks) n'absorbaient que le coup de base et le joueur encaissait quand
       // même ce bonus en plus — c'était visible comme "dégâts simultanés".
-      if (variant.doubleAtk) { const d2 = Math.max(1, calcDamage(mobAtk, effectivePDef)); mobMdmg += d2; }
+      if (variant.doubleAtk) { const d2 = Math.max(1, calcMobDamage(mobAtk, effectivePDef)); mobMdmg += d2; }
       if ((mob.isProxy ? (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) : mob.trait === "double_attack" && mob.hp / mob.maxHp > 0.5)) {
-        const d2b = Math.max(1, calcDamage(mobAtk, pDef)); mobMdmg += d2b;
+        const d2b = Math.max(1, calcMobDamage(mobAtk, pDef)); mobMdmg += d2b;
       }
 
       // ── ESQUIVE (Disparition ass_2) — vérifié EN PREMIER avant tout absorb ──

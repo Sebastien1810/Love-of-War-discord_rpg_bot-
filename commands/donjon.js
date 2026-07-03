@@ -16,6 +16,7 @@ import {
   hpBar,
   skillPower,
   calcDamage,
+  calcMobDamage,
   getStatBonus,
   critChance,
   RARITY,
@@ -628,11 +629,11 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
           const roll = Math.random();
           if (zone === 'dragon' && roll < 0.3)      mobDmg = Math.floor(target.hp * 0.5);
           else if (zone === 'abyss' && roll < 0.3)  mobDmg = Math.floor(target.hp * 0.7);
-          else if (zone === 'void'  && roll < 0.2)  mobDmg = Math.random() < 0.2 ? target.hp : Math.max(1, Math.floor(calcDamage(monster.atk, target.stats.def)));
-          else if (zone === 'ruins' && roll < 0.25) mobDmg = Math.max(1, Math.floor(calcDamage(monster.atk, target.stats.def) * 3.0));
-          else mobDmg = Math.max(1, Math.floor(calcDamage(monster.atk, target.stats.def) * (0.65 + Math.random() * 0.35)));
+          else if (zone === 'void'  && roll < 0.2)  mobDmg = Math.random() < 0.2 ? target.hp : Math.max(1, Math.floor(calcMobDamage(monster.atk, target.stats.def)));
+          else if (zone === 'ruins' && roll < 0.25) mobDmg = Math.max(1, Math.floor(calcMobDamage(monster.atk, target.stats.def) * 3.0));
+          else mobDmg = Math.max(1, Math.floor(calcMobDamage(monster.atk, target.stats.def) * (0.65 + Math.random() * 0.35)));
         } else {
-          mobDmg = Math.max(1, Math.floor(calcDamage(monster.atk, target.stats.def) * (0.85 + Math.random() * 0.3)));
+          mobDmg = Math.max(1, Math.floor(calcMobDamage(monster.atk, target.stats.def) * (0.85 + Math.random() * 0.3)));
         }
         target.hp = Math.max(0, target.hp - mobDmg);
         if (target.hp <= 0) { target.hp = 0; target.alive = false; }
@@ -1366,26 +1367,27 @@ export async function execute(interaction) {
                 state.combatLog.push(`💀 **${target.name}** utilise **Annihilation** — instakill !`);
               }
             } else {
-              mobDmg = Math.max(1, Math.floor(calcDamage(target.atk, effectivePDef) * 0.7));
+              mobDmg = Math.max(1, Math.floor(calcMobDamage(target.atk, effectivePDef) * 0.7));
               state.combatLog.push(`⬛ **${target.name}** attaque → **${mobDmg}** dégâts.`);
             }
           } else if (zone === 'castle' && bossSkillRoll < 0.25) {
             state.bossBurnTurns = 5;
-            mobDmg = Math.max(1, Math.floor(calcDamage(target.atk, effectivePDef) * 0.6));
+            mobDmg = Math.max(1, Math.floor(calcMobDamage(target.atk, effectivePDef) * 0.6));
             state.combatLog.push(`🔥 **${target.name}** utilise **Flammes** — brûlure 5 tours ! **${mobDmg}** dégâts.`);
           } else if (zone === 'mines' && bossSkillRoll < 0.25) {
             state.skipTurn = true;
-            mobDmg = Math.max(1, Math.floor(calcDamage(target.atk, effectivePDef) * 0.6));
+            mobDmg = Math.max(1, Math.floor(calcMobDamage(target.atk, effectivePDef) * 0.6));
             state.combatLog.push(`💢 **${target.name}** utilise **Séisme** — ton prochain tour est sauté ! **${mobDmg}** dégâts.`);
           } else if (zone === 'ruins' && bossSkillRoll < 0.25) {
-            mobDmg = Math.max(1, Math.floor(calcDamage(target.atk, effectivePDef) * 3.0));
+            mobDmg = Math.max(1, Math.floor(calcMobDamage(target.atk, effectivePDef) * 3.0));
             state.combatLog.push(`🔮 **${target.name}** utilise **Nova Arcanique** → **${mobDmg}** dégâts !`);
           } else {
-            mobDmg = Math.max(1, Math.floor(calcDamage(target.atk, effectivePDef) * (0.65 + Math.random() * 0.35)));
+            mobDmg = Math.max(1, Math.floor(calcMobDamage(target.atk, effectivePDef) * (0.65 + Math.random() * 0.35)));
             state.combatLog.push(`👑 **${target.name}** attaque → **${mobDmg}** dégâts.`);
           }
         } else if (state.pHp > 0) {
-          mobDmg = Math.max(1, Math.floor(calcDamage(target.atk, effectivePDef) * (0.85 + Math.random() * 0.3)));
+          mobDmg = Math.max(1, Math.floor(calcMobDamage(target.atk, effectivePDef) * (0.85 + Math.random() * 0.3)));
+          console.log('[MOB TURN]', target.name, 'atk:', target.atk, 'playerDef:', effectivePDef, 'dmg brut:', target.atk - effectivePDef, 'dmg final:', mobDmg);
           state.combatLog.push(`👹 **${target.name}** attaque → **${mobDmg}** dégâts.`);
         }
 

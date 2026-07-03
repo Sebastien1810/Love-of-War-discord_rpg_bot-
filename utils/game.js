@@ -1247,6 +1247,23 @@ export function calcDamage(atk, def, options = {}) {
   return Math.max(1, roll);
 }
 
+// ─── DÉGÂTS MONSTRE → JOUEUR ───────────────────────────────────────────────────
+// calcDamage() ci-dessus (def/2) reste utilisé pour joueur→monstre : inchangé.
+// Pour monstre→joueur, un joueur en fin de partie peut stacker suffisamment de
+// DEF (armure légendaire + enchantements def_boost + améliorations Forge —
+// voir Partie 4 de l'audit) pour que atk - def/2 tombe à ≤0 sur TOUS les
+// monstres, y compris les boss du Vide. calcDamage() plafonne alors chaque
+// coup à 1 dégât en continu, rendant les monstres inoffensifs. calcMobDamage()
+// garantit un plancher de 15% de l'ATK du monstre, quelle que soit la DEF —
+// la DEF réduit toujours les dégâts (à 75% de son poids, un peu moins punitif
+// que le def/2 de calcDamage) mais ne les annule jamais.
+export function calcMobDamage(mobAtk, playerDef) {
+  const minDmg = Math.max(1, Math.floor(mobAtk * 0.15));
+  const normalDmg = Math.max(minDmg, mobAtk - Math.floor(playerDef * 0.75));
+  const variance = 0.85 + Math.random() * 0.30;
+  return Math.max(1, Math.floor(normalDmg * variance));
+}
+
 export function critChance(playerClass, critBonus = 0) {
   const cappedBonus = Math.min(critBonus, 50);
   return Math.min((playerClass === "archer" ? 0.2 : 0.1) + cappedBonus / 100, 0.65);

@@ -890,6 +890,35 @@ export async function initDatabase() {
         AND (monsters.rebalanced2 = false OR monsters.rebalanced2 IS NULL)
     `).catch(e => console.warn('[DB] rebalanced2 skip:', e.message));
 
+    // ─── MIGRATION 3 — RÉÉQUILIBRE ABYSS/VOID (roster jamais couvert par la migration 2) ──
+    // Audit dégâts monstres par zone : les 9 monstres ci-dessous (Golem Abyssal,
+    // Kraken, Démon des Abysses, Ombre Ancestrale, Titan de Pierre, Spectre du
+    // Néant, Dragon du Néant, Liche Éternelle, Dieu Déchu) portent des noms qui
+    // ne correspondent à AUCUNE entrée de la migration 2 — ils n'ont donc jamais
+    // été ramenés dans les fourchettes cibles et restaient sur leurs stats
+    // d'origine (×1.15/1.10/1.20 de la migration 1 seulement). Résultat mesuré :
+    // abyss avg 2125 HP / 171 ATK / 75 DEF (cible 1200-1800 / 130-175 / 48-65)
+    // et void avg 4608 HP / 278 ATK / 117 DEF (cible 1800-2600 / 175-220 / 65-85)
+    // — HP/DEF jusqu'à 2× la cible. 'Seigneur des Abysses' est correct et déjà
+    // couvert par la migration 2 — non dupliqué ici.
+    await client.query(`ALTER TABLE monsters ADD COLUMN IF NOT EXISTS rebalanced3 BOOLEAN DEFAULT false`);
+    await client.query(`
+      UPDATE monsters SET rebalanced3 = true, hp = v.hp, atk = v.atk, def = v.def
+      FROM (VALUES
+        ('Golem Abyssal',       1220, 133, 49),
+        ('Kraken',              1700, 168, 62),
+        ('Démon des Abysses',   1750, 172, 64),
+        ('Ombre Ancestrale',    1800, 175, 65),
+        ('Titan de Pierre',     1900, 180, 68),
+        ('Spectre du Néant',    2100, 192, 73),
+        ('Dragon du Néant',     2300, 202, 77),
+        ('Liche Éternelle',     2450, 211, 81),
+        ('Dieu Déchu',          2600, 220, 85)
+      ) AS v(name, hp, atk, def)
+      WHERE monsters.name = v.name
+        AND (monsters.rebalanced3 = false OR monsters.rebalanced3 IS NULL)
+    `).catch(e => console.warn('[DB] rebalanced3 skip:', e.message));
+
     // ─── SUCCÈS & TITRES ──────────────────────────────────────────────────────
     await client.query(`
       CREATE TABLE IF NOT EXISTS achievements (

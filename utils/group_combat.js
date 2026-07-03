@@ -15,6 +15,7 @@ import {
   hpBar,
   skillPower,
   calcDamage,
+  calcMobDamage,
   getStatBonus,
   critChance,
   MONSTER_MATERIALS,
@@ -246,7 +247,10 @@ async function processMonstersTurn(state, client) {
 
   for (const mob of state.monsters.filter(m => m.alive)) {
     const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
-    let dmg = Math.max(1, Math.floor(mob.atk * (0.85 + Math.random() * 0.30)));
+    // Ignorait totalement la DEF du joueur ciblé (contrairement au solo/donjon) —
+    // calcMobDamage() applique la même mitigation DEF (à 75%) que les autres
+    // modes de combat, avec le même plancher de 15% ATK garanti.
+    let dmg = calcMobDamage(mob.atk, target.def || 0);
 
     // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
     const targetPs = state.playerStates?.[target.user_id];

@@ -36,6 +36,8 @@ import {
   applyPassiveSkillChoices,
   initCooldowns,
   effectiveSkillCooldowns,
+  applyGolemAbsorb,
+  applyGolemLethalAbsorb,
 } from './attack.js';
 import { activePvpUsers } from '../utils/pvp.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
@@ -1331,10 +1333,15 @@ export async function execute(interaction) {
         let mobDmg = 0;
 
         if (state.bossBurnTurns > 0) {
-          const burnTickDmg = Math.floor(state.maxHp * 0.05);
-          state.pHp = Math.max(0, state.pHp - burnTickDmg);
           state.bossBurnTurns--;
-          state.combatLog.push(`🔥 Brûlure — **${burnTickDmg}** dégâts !`);
+          // Passe par le pipeline tank (Golem de Pierre) au lieu de toucher
+          // state.pHp directement — sinon la brûlure du boss bypassait le Golem.
+          let burnTickDmg = Math.floor(state.maxHp * 0.05);
+          burnTickDmg = applyGolemAbsorb(state, burnTickDmg, state.combatLog, player.username);
+          if (burnTickDmg > 0) {
+            state.pHp = Math.max(0, state.pHp - burnTickDmg);
+            state.combatLog.push(`🔥 Brûlure — **${burnTickDmg}** dégâts !`);
+          }
         }
 
         // Item/enchant adaptive_armor — DEF bonus croissant avec les HP manquants
@@ -1352,8 +1359,12 @@ export async function execute(interaction) {
             state.combatLog.push(`☠️ **${target.name}** utilise **Apocalypse** → **${mobDmg}** dégâts !`);
           } else if (zone === 'void' && bossSkillRoll < 0.2) {
             if (Math.random() < 0.20) {
-              state.pHp = 0;
-              state.combatLog.push(`💀 **${target.name}** utilise **Annihilation** — instakill !`);
+              // Si un tank (Golem de Pierre) est actif, l'instakill le détruit
+              // à la place du joueur au lieu de bypasser le Golem.
+              if (!applyGolemLethalAbsorb(state, state.combatLog, player.username, target.name)) {
+                state.pHp = 0;
+                state.combatLog.push(`💀 **${target.name}** utilise **Annihilation** — instakill !`);
+              }
             } else {
               mobDmg = Math.max(1, Math.floor(calcDamage(target.atk, effectivePDef) * 0.7));
               state.combatLog.push(`⬛ **${target.name}** attaque → **${mobDmg}** dégâts.`);
@@ -1391,25 +1402,7 @@ export async function execute(interaction) {
         }
 
         // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
-        const invTank = state.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
-        if (invTank && mobDmg > 0) {
-          invTank.hp = Math.max(0, invTank.hp - mobDmg);
-          state.combatLog.push(`🪨 **${invTank.name}** absorbe **${mobDmg}** dégâts pour **${player.username}**${invTank.hp <= 0 ? ' — détruit' : ''}`);
-          if (invTank.hp <= 0) {
-            if (state.invResurrectionReady) {
-              invTank.hp = Math.floor(invTank.maxHp * 0.30);
-              invTank.isAlive = true;
-              state.invResurrectionReady = false;
-              state.combatLog.push(`💫 **${invTank.name}** ressuscite à 30% HP !`);
-            } else {
-              invTank.isAlive = false;
-              state.invActiveCreatures = state.invActiveCreatures.filter(c => c !== invTank);
-              state.invDeadThisCombat?.add(invTank.name);
-              state.combatLog.push(`💀 **${invTank.name}** est détruit !`);
-            }
-          }
-          mobDmg = 0;
-        }
+        mobDmg = applyGolemAbsorb(state, mobDmg, state.combatLog, player.username);
 
         state.pHp = Math.max(0, state.pHp - mobDmg);
 

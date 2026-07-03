@@ -742,6 +742,57 @@ export function checkMobDeath(mob, state, combatLog, isNecro = false) {
   return true;
 }
 
+// ─── applyGolemAbsorb — pipeline tank partagé (Golem de Pierre / créature 'tank') ──
+// Tant qu'une créature tank est active, elle absorbe 100% de n'importe quels
+// dégâts destinés au joueur — pas seulement ceux du tour normal des monstres.
+// Utilisée par le tour des monstres ET par tout autre dégât monstre→joueur
+// (contre-attaque, etc.) pour ne jamais laisser un chemin bypasser le Golem.
+// Retourne les dégâts restants à appliquer au joueur (0 si absorbé).
+export function applyGolemAbsorb(state, dmg, combatLog, playerName) {
+  if (dmg <= 0) return dmg;
+  const invTank = state.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
+  if (!invTank) return dmg;
+  invTank.hp = Math.max(0, invTank.hp - dmg);
+  combatLog?.push(`🪨 **${invTank.name}** absorbe **${dmg}** dégâts pour **${playerName}**${invTank.hp <= 0 ? ' — détruit' : ''}`);
+  if (invTank.hp <= 0) {
+    if (state.invResurrectionReady) {
+      invTank.hp = Math.floor(invTank.maxHp * 0.30);
+      invTank.isAlive = true;
+      state.invResurrectionReady = false;
+      combatLog?.push(`💫 **${invTank.name}** ressuscite à 30% HP !`);
+    } else {
+      invTank.isAlive = false;
+      state.invActiveCreatures = state.invActiveCreatures.filter(c => c !== invTank);
+      state.invDeadThisCombat?.add(invTank.name);
+      combatLog?.push(`💀 **${invTank.name}** est détruit !`);
+    }
+  }
+  return 0;
+}
+
+// ─── applyGolemLethalAbsorb — variante instakill de applyGolemAbsorb ───────────
+// Pour les attaques "instakill" (ex: Annihilation du boss du Vide) qui ne
+// passent pas par un montant de dégâts fini : si un tank est actif, le coup
+// fatal le détruit à sa place au lieu de tuer le joueur. Retourne true si le
+// coup a été détourné sur le tank (le joueur ne doit rien subir), false sinon.
+export function applyGolemLethalAbsorb(state, combatLog, playerName, mobName) {
+  const invTank = state.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
+  if (!invTank) return false;
+  invTank.hp = 0;
+  combatLog?.push(`🪨 **${mobName}** vise **${playerName}** — **${invTank.name}** encaisse le coup fatal et est détruit !`);
+  if (state.invResurrectionReady) {
+    invTank.hp = Math.floor(invTank.maxHp * 0.30);
+    invTank.isAlive = true;
+    state.invResurrectionReady = false;
+    combatLog?.push(`💫 **${invTank.name}** ressuscite à 30% HP !`);
+  } else {
+    invTank.isAlive = false;
+    state.invActiveCreatures = state.invActiveCreatures.filter(c => c !== invTank);
+    state.invDeadThisCombat?.add(invTank.name);
+  }
+  return true;
+}
+
 async function processVictoryMulti(state, player, userId) {
   const { weapon, armor, accessory } = state;
   let totalXp = 0, totalGold = 0;
@@ -4394,12 +4445,17 @@ async function handleCombatTurn(btn, state, msg, player) {
   // Cible marquée : +15% dégâts permanent ce combat
   if (state.markedTarget && state.markedBonus > 0 && pdmg > 0) pdmg = Math.floor(pdmg * (1 + state.markedBonus));
   const pdmgEff = Math.floor(pdmg * (1 - effectResist) * ((statusTgt?.cursed && statusTgt?.curseDmgMult) ? statusTgt.curseDmgMult : 1));
-  // Trait counter : le monstre riposte si les dégâts > 30
+  // Trait counter : le monstre riposte si les dégâts > 30 — passe par le même
+  // pipeline tank que le tour normal des monstres (Golem de Pierre absorbe
+  // en priorité), sinon la riposte touchait pHp directement en bypassant le Golem.
   if ((base.trait === 'counter' || extraTraits?.includes('counter')) && pdmgEff > 30 && mHp > 0) {
-    const counterDmg = Math.max(1, Math.floor(calcDamage(mAtk, pDef) * 0.6));
-    pHp -= counterDmg;
+    let counterDmg = Math.max(1, Math.floor(calcDamage(mAtk, pDef) * 0.6));
     const _ctrName = state.monsters?.[state.targetIndex]?.name || base.name || 'Monstre';
-    combatLog.push(`⚔️ **${_ctrName}** contre-attaque → **${_player}** — **${counterDmg}** dégâts`);
+    counterDmg = applyGolemAbsorb(state, counterDmg, combatLog, _player);
+    if (counterDmg > 0) {
+      pHp -= counterDmg;
+      combatLog.push(`⚔️ **${_ctrName}** contre-attaque → **${_player}** — **${counterDmg}** dégâts`);
+    }
   }
   mHp -= pdmgEff;
 
@@ -4717,25 +4773,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         mobMdmg = 0;
       }
       // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
-      const invTank = state.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
-      if (invTank && mobMdmg > 0) {
-        invTank.hp = Math.max(0, invTank.hp - mobMdmg);
-        combatLog.push(`🪨 **${invTank.name}** absorbe **${mobMdmg}** dégâts pour **${_player}**${invTank.hp <= 0 ? ' — détruit' : ''}`);
-        if (invTank.hp <= 0) {
-          if (state.invResurrectionReady) {
-            invTank.hp = Math.floor(invTank.maxHp * 0.30);
-            invTank.isAlive = true;
-            state.invResurrectionReady = false;
-            combatLog.push(`💫 **${invTank.name}** ressuscite à 30% HP !`);
-          } else {
-            invTank.isAlive = false;
-            state.invActiveCreatures = state.invActiveCreatures.filter(c => c !== invTank);
-            state.invDeadThisCombat?.add(invTank.name);
-            combatLog.push(`💀 **${invTank.name}** est détruit !`);
-          }
-        }
-        mobMdmg = 0;
-      }
+      mobMdmg = applyGolemAbsorb(state, mobMdmg, combatLog, _player);
       // Invocateur — Lien Vital : redirige 20% des dégâts vers les créatures actives ce tour
       if (state.invLienVital && mobMdmg > 0 && state.invActiveCreatures?.length) {
         const redirected = Math.floor(mobMdmg * 0.20);

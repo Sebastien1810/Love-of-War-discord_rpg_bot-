@@ -4568,7 +4568,15 @@ async function handleCombatTurn(btn, state, msg, player) {
         } else { mobMdmg = Math.max(1, calcDamage(mobAtk, effectivePDef)); }
         if (mob.currentSkillCd > 0) mob.currentSkillCd--;
       }
-      if (variant.doubleAtk) { const d2 = Math.max(1, calcDamage(mobAtk, effectivePDef)); pHp -= d2; mobMdmg += d2; }
+      // Bonus de dégâts (variante élite doubleAtk / trait double_attack) — repliés
+      // dans mobMdmg AVANT le pipeline d'absorb/tank (golem, immunité, etc.) au
+      // lieu de toucher pHp directement, sinon le Golem de Pierre (et les autres
+      // tanks) n'absorbaient que le coup de base et le joueur encaissait quand
+      // même ce bonus en plus — c'était visible comme "dégâts simultanés".
+      if (variant.doubleAtk) { const d2 = Math.max(1, calcDamage(mobAtk, effectivePDef)); mobMdmg += d2; }
+      if ((mob.isProxy ? (base.trait === "double_attack" && mHp / monsterMaxHp > 0.5) : mob.trait === "double_attack" && mob.hp / mob.maxHp > 0.5)) {
+        const d2b = Math.max(1, calcDamage(mobAtk, pDef)); mobMdmg += d2b;
+      }
 
       // ── ESQUIVE (Disparition ass_2) — vérifié EN PREMIER avant tout absorb ──
       if (state.assEvadePending) {
@@ -4754,9 +4762,6 @@ async function handleCombatTurn(btn, state, msg, player) {
       if (thorns > 0 && mob.isProxy) mHp = Math.max(0, mHp - Math.floor((mobMdmg * thorns)/100));
       if ((mob.isProxy ? (base.trait==="lifesteal"||extraTraits?.includes("lifesteal")) : mob.trait==="lifesteal") && mob.isProxy)
         mHp = Math.min(mHp + Math.floor(mobMdmg*0.25), monsterMaxHp);
-      if ((mob.isProxy ? (base.trait==="double_attack"&&mHp/monsterMaxHp>0.5) : mob.trait==="double_attack"&&mob.hp/mob.maxHp>0.5)) {
-        const d2 = Math.max(1, calcDamage(mobAtk, pDef)); pHp -= d2; mobMdmg += d2;
-      }
       pHp -= mobMdmg; mdmg += mobMdmg;
       const _mobLogTag = mobLabel.trim() ? ` ${mobLabel.trim()}` : '';
       if (mobMdmg > 0) combatLog.push(`${mob.emoji} **${_mName}** → **${_player}** — **${mobMdmg}** dégâts${_mobLogTag}`);

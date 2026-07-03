@@ -1772,6 +1772,54 @@ export const CREATURE_ABILITIES = {
   drain:          'Vole 10% HP du monstre ciblé',
 };
 
+// Libellé court de zone — utilisé pour l'origine des créatures capturées
+// (creature_source stocke le zone_key du monstre au moment de la capture).
+export const ZONE_SHORT_LABEL = {
+  forest: 'Forêt', ruins: 'Ruines', mines: 'Mines', castle: 'Château',
+  dragon: 'Dragon', abyss: 'Abîme', void: 'Vide', inconnue: 'Inconnue',
+};
+
+// Regroupement par zone des monstres capturables — présentation uniquement
+// (/collection, /bibliotheque), indépendant de la table `monsters`.
+// NOTE VÉRIFICATION : 'Squelette Guerrier', 'Troll des Forêts', 'Dragonnet',
+// 'Démon' et 'Bête du Vide' ne correspondent à aucun nom présent dans la table
+// `monsters` (vérifié en DB) — ces créatures ne peuvent donc pas être
+// réellement rencontrées/capturées tant que ces monstres n'existent pas.
+export const CAPTURABLE_ZONES = [
+  { label: '🌲 Forêt/Ruines',        monsters: ['Gobelin', 'Araignée Géante', 'Fantôme'] },
+  { label: '⛏️ Mines/Château',       monsters: ['Squelette Guerrier', 'Troll des Forêts', 'Chevalier Noir'] },
+  { label: '🐉 Dragon/Abîme/Vide',   monsters: ['Dragonnet', 'Démon', 'Liche Ancienne', 'Bête du Vide'] },
+];
+
+// Guide de capture détaillé (/bibliotheque) — une zone par entrée avec conseil
+// d'usage par créature.
+export const CAPTURE_GUIDE_ZONES = [
+  { label: '🌲 Forêt (niv. 1+)', monsters: [
+    { name: 'Gobelin', tip: 'ATK faible, rapide → Efficace pour les combats rapides' },
+  ]},
+  { label: '🏚️ Ruines (niv. 4+)', monsters: [
+    { name: 'Araignée Géante', tip: "Empoisonne 8dmg/tour → Parfait pour l'usure progressive" },
+    { name: 'Fantôme', tip: "Attaque en ignorant l'armure → Utile contre les monstres très défensifs" },
+  ]},
+  { label: '⛏️ Mines (niv. 7+)', monsters: [
+    { name: 'Squelette Guerrier', tip: 'Absorbe les coups (30% chance) → Un second Golem de Pierre' },
+  ]},
+  { label: '🏰 Château (niv. 10+)', monsters: [
+    { name: 'Troll des Forêts', tip: 'Récupère 5% HP/tour → Très résistant sur la durée' },
+    { name: 'Chevalier Noir', tip: 'Draine 15% dégâts en HP → Sustain maximal' },
+  ]},
+  { label: '🐉 Dragon (niv. 15+)', monsters: [
+    { name: 'Dragonnet', tip: 'Applique brûlure 10dmg/tour → Combinaison parfaite avec le poison' },
+  ]},
+  { label: '🌑 Abîme (niv. 20+)', monsters: [
+    { name: 'Démon', tip: 'Frappe 2× par tour → Dégâts bruts massifs' },
+  ]},
+  { label: '⬛ Vide (niv. 30+)', monsters: [
+    { name: 'Liche Ancienne', tip: 'Pénètre les défenses → Contre les boss très défensifs' },
+    { name: 'Bête du Vide', tip: 'Vole 10% HP par attaque → La créature ultime, difficile à capturer' },
+  ]},
+];
+
 // Multiplicateur de maîtrise des créatures (identique aux sorts)
 export const CREATURE_MASTERY_MULTIPLIERS = [1.0, 1.10, 1.20, 1.35, 1.50];
 

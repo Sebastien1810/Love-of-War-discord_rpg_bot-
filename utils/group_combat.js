@@ -603,6 +603,10 @@ async function processGroupTurn(state, customId, group, client) {
       } else {
         for (const creature of [...restPs.invActiveCreatures]) {
           if (!creature.isAlive || !target.alive) continue;
+          // packBonus (Instinct de Meute) et summonMult (summon_power — recalculé
+          // depuis stats.summonPower du membre courant, pas une valeur partagée)
+          // sont cohérents avec le combat solo. La DEF de la cible est bien
+          // prise en compte dans les deux branches ci-dessous (vérifié).
           const packBonus = restPs.invPackInstinct
             ? 1 + (restPs.invActiveCreatures.filter(c => c.isAlive).length * restPs.invPackInstinct)
             : 1.0;

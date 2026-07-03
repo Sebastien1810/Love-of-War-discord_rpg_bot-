@@ -3365,17 +3365,24 @@ function buildCombatEmbed(state, spriteFilename = null) {
   if (namedStr) monsterSection.push(namedStr);
   if (traitStr) monsterSection.push(traitStr);
 
-  // Invocateur — mode Capture d'Âme actif : indique quels monstres sont capturables
-  const captureModeOn = state.specialization === 'invocateur' && state.invCaptureMode === true;
-  const captureMark = (mob) => (captureModeOn && CAPTURABLE_MONSTERS[mob.baseName || mob.name]) ? '🔮 ' : '';
-  const captureTag = (mob) => (captureModeOn && CAPTURABLE_MONSTERS[mob.baseName || mob.name]) ? ' (capturable)' : '';
+  // Invocateur — indicateur discret sur les monstres capturables, visible même
+  // hors mode Capture d'Âme. En mode Capture actif, l'émoji du mob est remplacé
+  // par 🔮 ; sinon l'émoji d'origine est conservé et un tag *(capturable)* suffit.
+  const isInvocateurPlayer = state.specialization === 'invocateur';
+  const captureModeOn = isInvocateurPlayer && state.invCaptureMode === true;
+  const isCapturableMob = (mob) => isInvocateurPlayer && !!CAPTURABLE_MONSTERS[mob.baseName || mob.name];
+  const mobDisplayEmoji = (mob) => (isCapturableMob(mob) && captureModeOn) ? '🔮' : mob.emoji;
+  const captureTag = (mob) => {
+    if (!isCapturableMob(mob)) return '';
+    return captureModeOn ? ' *(capturable — MODE CAPTURE)*' : ' *(capturable)*';
+  };
 
   if (monsters?.length > 1) {
     for (const mob of monsters) {
       if (mob.alive) {
         const isTarget = mob.id === (targetIndex ?? 0);
         const targetMark = isTarget ? ' **◄ CIBLE**' : '';
-        monsterSection.push(`${captureMark(mob)}${mob.emoji} **${mob.name}** ${hpBar(mob.hp, mob.maxHp, 8)} ${mob.hp}/${mob.maxHp}${targetMark}${captureTag(mob)}`);
+        monsterSection.push(`${mobDisplayEmoji(mob)} **${mob.name}** ${hpBar(mob.hp, mob.maxHp, 8)} ${mob.hp}/${mob.maxHp}${targetMark}${captureTag(mob)}`);
         const mobStates = [
           mob.bleedTurns > 0 ? `🩸 Saignement (${mob.bleedTurns})` : "",
           mob.cursed ? `🟣 Maudit` : "",
@@ -3394,7 +3401,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
     const hp = monsters?.[0]?.hp ?? mHp;
     const maxH = monsters?.[0]?.maxHp ?? monsterMaxHp;
     if (m.skill_name) monsterSection.push(`⚡ **${m.skill_name}** (CD:${m.skill_cooldown})`);
-    monsterSection.push(`${captureMark(m)}${m.emoji}${variantLabel} **${m.name}** ${hpBar(hp, maxH, 8)} ${hp}/${maxH}${captureTag(m)}`);
+    monsterSection.push(`${mobDisplayEmoji(m)}${variantLabel} **${m.name}** ${hpBar(hp, maxH, 8)} ${hp}/${maxH}${captureTag(m)}`);
     const mono = monsters?.[0];
     const mobStates = [
       mono?.bleedTurns > 0 ? `🩸 Saignement (${mono.bleedTurns})` : "",

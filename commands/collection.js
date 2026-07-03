@@ -8,7 +8,11 @@ import {
   ComponentType,
 } from 'discord.js';
 import { pool, getPlayer } from '../utils/database.js';
-import { CREATURE_ABILITIES, CREATURE_SCALING, CREATURE_MASTERY_MULTIPLIERS, computeStats, ensureSummonerStarters } from '../utils/game.js';
+import {
+  CREATURE_ABILITIES, CREATURE_SCALING, CREATURE_MASTERY_MULTIPLIERS,
+  CAPTURABLE_MONSTERS, CAPTURABLE_ZONES, ZONE_SHORT_LABEL,
+  computeStats, ensureSummonerStarters,
+} from '../utils/game.js';
 
 // Stats affichées = stats réelles de combat (recalculées depuis l'ATK/HP max
 // actuels du joueur, comme au moment de l'invocation — voir attack.js), pas
@@ -148,21 +152,46 @@ export async function execute(interaction) {
 
   const lines = creatures.map((c) => {
     const emoji = CREATURE_EMOJI[c.creature_name] || '✨';
-    const captured = c.creature_source !== 'starter' ? ' (capturée)' : '';
+    const origin = c.creature_source === 'starter'
+      ? '[fixe]'
+      : `[capturée — ${ZONE_SHORT_LABEL[c.creature_source] || c.creature_source}]`;
     const ability = SHORT_ABILITY_LABEL[c.ability] || CREATURE_ABILITIES[c.ability] || c.ability;
     const isDead = c.hp <= 0;
     const preview = previewCreatureStats(c, effectiveAtk, playerMaxHp);
-    const deadTag = isDead ? ' 💀 (restaurée au prochain combat)' : '';
-    return `${emoji} **${c.creature_name}**${captured} ★${c.mastery_level} — ATK: ${preview.atk} | HP: ${preview.hp} | Capacité: ${ability}${deadTag}`;
+    const deadTag = isDead ? ' 💀 restaurée au prochain combat' : '';
+    return `${emoji} **${c.creature_name}** ★${c.mastery_level} ${origin}${deadTag}\nATK: ${preview.atk} | HP: ${preview.hp} | Capacité: ${ability}`;
   });
+
+  // ── Section "Monstres capturables" — zones + déjà capturés / manquants ────
+  const capturedNames = new Set(creatures.map((c) => c.creature_name));
+  const allCapturableNames = Object.keys(CAPTURABLE_MONSTERS);
+  const zoneLines = CAPTURABLE_ZONES.map((zone) => {
+    const monsterLines = zone.monsters.map((name) => {
+      const ability = CAPTURABLE_MONSTERS[name]?.ability;
+      const label = SHORT_ABILITY_LABEL[ability] || CREATURE_ABILITIES[ability] || ability || '?';
+      return `• ${name} — Capacité: ${label}`;
+    });
+    return `${zone.label} :\n${monsterLines.join('\n')}`;
+  });
+  const alreadyCaptured = allCapturableNames.filter((n) => capturedNames.has(n));
+  const notCaptured = allCapturableNames.filter((n) => !capturedNames.has(n));
+  const captureSection = [
+    '────────────────',
+    "🔮 Monstres capturables (utilise Capture d'Âme en combat)",
+    ...zoneLines,
+    `✅ Déjà dans ta collection : ${alreadyCaptured.length ? alreadyCaptured.join(', ') : 'Aucun'}`,
+    `❌ Pas encore capturés : ${notCaptured.length ? notCaptured.join(', ') : 'Aucun'}`,
+    '────────────────',
+  ].join('\n');
 
   const embed = new EmbedBuilder()
     .setTitle(`📚 Ta Collection — ${player.username}`)
     .setColor(0x9b59b6)
     .setDescription(
-      (lines.join('\n') || 'Aucune créature pour l\'instant.') +
+      (lines.join('\n\n') || 'Aucune créature pour l\'instant.') +
       `\n\n**[${creatures.length}/${maxCollection} créatures]**` +
-      (player.summoner_capture_pending ? ' — 🔮 Capture d\'Âme activée pour le prochain combat !' : ' — Capture d\'Âme disponible via `/collection`')
+      (player.summoner_capture_pending ? ' — 🔮 Capture d\'Âme activée pour le prochain combat !' : ' — Capture d\'Âme disponible via `/collection`') +
+      `\n\n${captureSection}`
     );
 
   const buttons = [

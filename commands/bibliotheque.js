@@ -5,7 +5,7 @@ import {
   ThumbnailBuilder, SeparatorBuilder,
 } from 'discord.js';
 import { pool } from '../utils/database.js';
-import { SPRITES, getSpriteAttachment, TRAITS, MONSTER_MATERIALS, SPEC_SKILLS, REPLACEMENT_SKILLS, RECIPES } from '../utils/game.js';
+import { SPRITES, getSpriteAttachment, TRAITS, MONSTER_MATERIALS, SPEC_SKILLS, REPLACEMENT_SKILLS, RECIPES, CAPTURE_GUIDE_ZONES } from '../utils/game.js';
 
 function getEldricDialogue(player) {
   if (player.level >= 50) return "Impressionnant. Peu atteignent ton niveau. Mais même toi, tu as encore des choses à apprendre.";
@@ -119,6 +119,11 @@ function buildEldricContainer(player, dialogue, userId, thumbnailUrl = null) {
       new ButtonBuilder().setCustomId(`bib_craft_${userId}`).setLabel('🔨 Conseils de craft').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
     ));
+  if (player.specialization === 'invocateur') {
+    c.addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`bib_capture_guide_${userId}`).setLabel('🔮 Monstres capturables').setStyle(ButtonStyle.Success),
+    ));
+  }
   if (canReset && isResetDay) {
     c.addActionRowComponents(new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`eldric_reset_skills_${userId}`).setLabel('🔄 Réinitialiser sorts (10k or)').setStyle(ButtonStyle.Danger),
@@ -288,6 +293,40 @@ function buildSpecDetailContainer(player, userId) {
     ));
 }
 
+// ─── INVOCATEUR — guide de capture (zones + créatures capturables) ──────────
+function buildCaptureGuideContainer(userId) {
+  const zoneBlocks = CAPTURE_GUIDE_ZONES.map(zone => {
+    const monsterLines = zone.monsters.map(m => `**${m.name}** — ${m.tip}`).join('\n');
+    return `${zone.label}\n\n${monsterLines}`;
+  }).join('\n\n');
+
+  const text = [
+    '📖 **Guide de Capture — Invocateur**',
+    '',
+    'Pour capturer un monstre :',
+    "1. Utilise **Capture d'Âme** en combat",
+    '2. Vaincs le monstre ciblé',
+    "3. 50% de chance de capturer son âme",
+    '',
+    "Les créatures capturées gardent 50% de leurs stats d'origine et évoluent avec ta maîtrise (★1 à ★5).",
+    '',
+    '🔮 **Monstres capturables par zone :**',
+    '',
+    zoneBlocks,
+    '',
+    '💡 **Conseil :** Capture les créatures des hautes zones pour maximiser la puissance de ta légion !',
+  ].join('\n');
+
+  return new ContainerBuilder()
+    .setAccentColor(0x9b59b6)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`bib_back_main_${userId}`).setLabel('← Retour').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`bib_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+    ));
+}
+
 // ─── CRAFT — conseils selon le métier du joueur ───────────────────────────────
 async function buildCraftAdviceContainer(player, userId) {
   if (!player.profession) {
@@ -416,6 +455,12 @@ export async function execute(interaction) {
     if (id === 'bib_craft') {
       const craftContainer = await buildCraftAdviceContainer(player, userId);
       await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [craftContainer] });
+      return;
+    }
+
+    if (id === 'bib_capture_guide') {
+      if (player.specialization !== 'invocateur') return;
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildCaptureGuideContainer(userId)] });
       return;
     }
 

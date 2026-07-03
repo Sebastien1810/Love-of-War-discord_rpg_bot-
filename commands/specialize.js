@@ -40,7 +40,7 @@ export async function execute(interaction) {
           .setTitle(`${cls.emoji} Spécialisation — ${player.username}`)
           .setColor(cls.color)
           .setDescription(
-            `🔒 La spécialisation se débloque au **niveau 10**.\n\nVous êtes actuellement niveau **${player.level}**.\nEncore **${10 - player.level}** niveau(x) avant de choisir votre voie !`,
+            `Tu dois atteindre le **niveau 10** pour te spécialiser.\nTu es actuellement niveau **${player.level}**.`,
           ),
       ],
     });
@@ -60,7 +60,7 @@ async function showBranchSelect(interaction, player, cls) {
   if (!branches) return interaction.editReply("❌ Classe inconnue.");
 
   const embed = new EmbedBuilder()
-    .setTitle(`⚡ Choisissez votre Spécialisation — Niveau 10`)
+    .setTitle(`⚡ Choisissez votre Spécialisation`)
     .setColor(0xf39c12)
     .setDescription(
       [
@@ -167,36 +167,81 @@ async function showBranchSelect(interaction, player, cls) {
           return;
         }
 
-        await pool.query(
-          `UPDATE players SET specialization='invocateur', spec_chosen=true, profession='Maître des Bêtes' WHERE user_id=$1`,
-          [player.user_id],
-        );
-        for (const creature of SUMMONER_STARTER_CREATURES) {
-          await pool.query(
-            `INSERT INTO summoner_collection
-              (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
-             VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
-             ON CONFLICT (user_id, creature_name) DO NOTHING`,
-            [player.user_id, creature.name, creature.source, creature.base_atk, creature.base_hp, creature.base_def, creature.ability],
-          );
-        }
+        try {
+          console.log("[KAEL] Acceptation pour user:", player.user_id);
 
-        const doneEmbed = new EmbedBuilder()
-          .setTitle("🌟 Un pacte est scellé…")
-          .setColor(0x9b59b6)
-          .setDescription(
-            [
-              `**${player.username}** devient **Invocateur** — Maître des Bêtes !`,
-              "",
-              "Tes 3 premières créatures rejoignent ta collection :",
-              "🐺 Loup des Ombres",
-              "🪨 Golem de Pierre",
-              "👻 Esprit Vengeur",
-              "",
-              "Utilise `/collection` pour les consulter, et `/attack` pour partir au combat !",
-            ].join("\n"),
+          await pool.query(
+            `UPDATE players SET specialization='invocateur', spec_chosen=true, profession='Maître des Bêtes' WHERE user_id=$1`,
+            [player.user_id],
           );
-        await msg.edit({ embeds: [doneEmbed], components: [] });
+          console.log("[KAEL] Spécialisation mise à jour");
+
+          // Filet de sécurité — la table est déjà créée par initDatabase() au
+          // démarrage, mais on s'assure qu'elle existe avant l'INSERT quand même.
+          await pool.query(`
+            CREATE TABLE IF NOT EXISTS summoner_collection (
+              id SERIAL PRIMARY KEY,
+              user_id VARCHAR(20),
+              creature_name VARCHAR(100),
+              creature_source VARCHAR(100),
+              base_atk INTEGER DEFAULT 0,
+              base_hp INTEGER DEFAULT 0,
+              base_def INTEGER DEFAULT 0,
+              atk FLOAT DEFAULT 0,
+              hp INTEGER DEFAULT 0,
+              max_hp INTEGER DEFAULT 0,
+              def INTEGER DEFAULT 0,
+              ability VARCHAR(50),
+              mastery_uses INTEGER DEFAULT 0,
+              mastery_level INTEGER DEFAULT 1,
+              is_active BOOLEAN DEFAULT false,
+              last_death_combat INTEGER DEFAULT NULL,
+              created_at TIMESTAMP DEFAULT NOW(),
+              UNIQUE(user_id, creature_name)
+            )
+          `);
+          console.log("[KAEL] Table summoner_collection OK");
+
+          for (const creature of SUMMONER_STARTER_CREATURES) {
+            await pool.query(
+              `INSERT INTO summoner_collection
+                (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
+               VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
+               ON CONFLICT (user_id, creature_name) DO NOTHING`,
+              [player.user_id, creature.name, creature.source, creature.base_atk, creature.base_hp, creature.base_def, creature.ability],
+            );
+          }
+          console.log("[KAEL] Créatures insérées");
+
+          const doneEmbed = new EmbedBuilder()
+            .setTitle("🌟 Un pacte est scellé…")
+            .setColor(0x9b59b6)
+            .setDescription(
+              [
+                `**${player.username}** devient **Invocateur** — Maître des Bêtes !`,
+                "",
+                "Tes 3 premières créatures rejoignent ta collection :",
+                "🐺 Loup des Ombres",
+                "🪨 Golem de Pierre",
+                "👻 Esprit Vengeur",
+                "",
+                "Utilise `/collection` pour les consulter, et `/attack` pour partir au combat !",
+              ].join("\n"),
+            );
+          await msg.edit({ embeds: [doneEmbed], components: [] });
+          console.log("[KAEL] Message final envoyé OK");
+        } catch (error) {
+          console.error("[KAEL] ERREUR:", error);
+          try {
+            await msg.edit({
+              embeds: [],
+              content: "❌ Une erreur est survenue lors de l'acceptation. Réessaie avec `/specialize`.",
+              components: [],
+            });
+          } catch (e) {
+            console.error("[KAEL] Impossible d'envoyer le message d'erreur:", e.message);
+          }
+        }
       });
 
       kaelCollector.on("end", (_, reason) => {
@@ -271,7 +316,8 @@ async function showSpecStatus(interaction, player, cls) {
       .join("\n") || "Toutes débloquées !";
 
     embed.setDescription(
-      `${branch.emoji} **Branche : ${branch.name}**\n${branch.desc}`,
+      `${branch.emoji} **Branche : ${branch.name}**\n${branch.desc}\n\n` +
+      `*Tu es déjà spécialisé en **${branch.name}** — ce choix est définitif. Eldric (jeudi/vendredi, 10 000 or) peut réinitialiser tes choix de palier (Niv.12-24), mais pas changer de branche.*`,
     );
     embed.addFields(
       { name: "✅ Compétences débloquées", value: unlockedLines, inline: false },

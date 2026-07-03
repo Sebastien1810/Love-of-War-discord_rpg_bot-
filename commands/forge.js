@@ -142,17 +142,32 @@ export async function execute(interaction) {
     forgeurCollector.on('collect', async i => {
       await i.deferUpdate();
       if (i.customId === `forge_become_forgeur_${userId}`) {
-        await pool.query(
-          "UPDATE players SET specialization='forgeur', spec_chosen=true, profession='Ingénieur de Combat' WHERE user_id=$1",
-          [userId],
-        );
-        await interaction.editReply({
-          flags: MessageFlags.IsComponentsV2,
-          components: [new ContainerBuilder().setAccentColor(0x2ecc71)
-            .addTextDisplayComponents(new TextDisplayBuilder().setContent(
-              `✅ **Tu es maintenant un Forgeur de Combat !**\n\n**Gareth :** *"Bien. L'entraînement commence maintenant. Commence par poser ta première tourelle au combat — tu verras."*\n\nUtilise \`/attack\` pour découvrir tes nouvelles compétences.`
-            ))],
-        });
+        try {
+          console.log('[FORGEUR] Acceptation pour user:', userId);
+          await pool.query(
+            "UPDATE players SET specialization='forgeur', spec_chosen=true, profession='Ingénieur de Combat' WHERE user_id=$1",
+            [userId],
+          );
+          console.log('[FORGEUR] Spécialisation mise à jour');
+          await interaction.editReply({
+            flags: MessageFlags.IsComponentsV2,
+            components: [new ContainerBuilder().setAccentColor(0x2ecc71)
+              .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+                `✅ **Tu es maintenant un Forgeur de Combat !**\n\n**Gareth :** *"Bien. L'entraînement commence maintenant. Commence par poser ta première tourelle au combat — tu verras."*\n\nUtilise \`/attack\` pour découvrir tes nouvelles compétences.`
+              ))],
+          });
+          console.log('[FORGEUR] Message final envoyé OK');
+        } catch (error) {
+          console.error('[FORGEUR] ERREUR:', error);
+          try {
+            await interaction.editReply({
+              flags: MessageFlags.IsComponentsV2,
+              components: [infoContainer(0xe74c3c, "❌ Une erreur est survenue lors de l'acceptation. Réessaie avec `/forge`.")],
+            });
+          } catch (e) {
+            console.error('[FORGEUR] Impossible d\'envoyer le message d\'erreur:', e.message);
+          }
+        }
       } else {
         await interaction.editReply({
           flags: MessageFlags.IsComponentsV2,

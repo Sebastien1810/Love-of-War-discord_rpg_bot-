@@ -411,6 +411,10 @@ export function getPlayerSkills(playerClass, level, skillSpecs = {}, specializat
   const specSkills = [];
   if (specialization && SPEC_SKILLS[specialization]) {
     for (const sk of SPEC_SKILLS[specialization]) {
+      // nec_1 ("Invoquer Squelette") fait doublon avec nec_rep1 — le sort de
+      // remplacement équivalent est déjà actif dès la spécialisation (unlockLevel 1),
+      // donc nec_1 (unlockLevel 10) n'apporte rien de plus et affichait un bouton en double.
+      if (specialization === 'necro' && sk.id === 'nec_1') continue;
       if (sk.unlockLevel <= level) specSkills.push(sk);
     }
   }
@@ -822,16 +826,31 @@ export function pickVariantForLevel(playerLevel) {
 }
 
 // ─── SCALING MONSTRES NOMMÉS ──────────────────────────────────────────────────
+// monster_level augmente de 1 à CHAQUE kill, pour toujours, sans plafond — sur
+// la durée de vie du serveur ça finit par exploser (1.08^level). Cap par zone :
+// le niveau effectif ET le multiplicateur de stats sont tous les deux plafonnés.
+export const NAMED_BOSS_CAPS = {
+  forest: { maxLevel: 5,  hpMult: 1.5 },
+  ruins:  { maxLevel: 8,  hpMult: 1.5 },
+  mines:  { maxLevel: 12, hpMult: 1.5 },
+  castle: { maxLevel: 18, hpMult: 1.5 },
+  dragon: { maxLevel: 25, hpMult: 1.5 },
+  abyss:  { maxLevel: 35, hpMult: 1.5 },
+  void:   { maxLevel: 50, hpMult: 1.5 },
+};
+
 export function getNamedMonsterStats(base, monsterLevel) {
-  const s = Math.pow(1.08, monsterLevel - 1);
+  const cap = NAMED_BOSS_CAPS[base.zone_key] || { maxLevel: 5, hpMult: 1.5 };
+  const cappedLevel = Math.min(monsterLevel, cap.maxLevel);
+  const s = Math.min(Math.pow(1.08, cappedLevel - 1), cap.hpMult);
   return {
     hp:         Math.floor(base.hp * s),
     atk:        Math.floor(base.atk * s),
     def:        Math.floor(base.def * s),
-    xp_reward:  Math.floor(base.xp_reward * Math.pow(1.08, monsterLevel - 1)),
-    gold_min:   Math.floor(base.gold_min * (1 + monsterLevel * 0.15)),
-    gold_max:   Math.floor(base.gold_max * (1 + monsterLevel * 0.15)),
-    loot_chance: Math.min(base.loot_chance + monsterLevel * 0.01, 0.95),
+    xp_reward:  Math.floor(base.xp_reward * s),
+    gold_min:   Math.floor(base.gold_min * (1 + cappedLevel * 0.15)),
+    gold_max:   Math.floor(base.gold_max * (1 + cappedLevel * 0.15)),
+    loot_chance: Math.min(base.loot_chance + cappedLevel * 0.01, 0.95),
   };
 }
 

@@ -110,6 +110,12 @@ async function runGlobalReset() {
     await client.query('DELETE FROM player_titles');
     await client.query('DELETE FROM server_achievements');
 
+    // Boss nommés — reset de la progression (level/xp accumulés depuis le début).
+    // is_named N'EST PAS touché : c'est un flag permanent de template marquant
+    // quels monstres SONT des boss nommés, jamais réassigné ailleurs dans le code.
+    // Le mettre à false désignerait définitivement ces lignes comme non-nommées.
+    await client.query('UPDATE monsters SET monster_level = 1, monster_xp = 0 WHERE is_named = true');
+
     const { rows: players } = await client.query('SELECT user_id, class FROM players');
 
     for (const { user_id, class: cls } of players) {

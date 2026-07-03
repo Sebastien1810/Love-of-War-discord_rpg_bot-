@@ -7,7 +7,7 @@ import {
 } from 'discord.js';
 import { pool } from './database.js';
 import { activePvpUsers } from './pvp.js';
-import { activeCombatUsers, rollLootForVictory } from '../commands/attack.js';
+import { activeCombatUsers, rollLootForVictory, computeSkillDamage } from '../commands/attack.js';
 import {
   computeStats,
   getPlayerSkillsWithChoices,
@@ -335,10 +335,16 @@ async function processGroupTurn(state, customId, group, client) {
       const skill = skills.find(s => s.id === skillId);
       if (skill) {
         const pow = skillPower(skillId, currentMember.level);
-        const mult = pow.mult || pow.atkMult || pow.critMult || 1.5;
-        dmg = Math.max(1, Math.floor(calcDamage(stats.atk, target.def) * mult));
+        // Vrai calcul de dégâts par sort/spé (identique au solo), au lieu d'un
+        // multiplicateur plat générique. Les mécaniques à état (tourelles,
+        // invocations, poison/brûlure persistants) ne sont pas encore portées
+        // en groupe — ignoreDef=0 et state=null pour ces skills, qui retombent
+        // sur leur comportement de base (souvent 0 dégât pour les sorts utilitaires).
+        dmg = Math.max(0, computeSkillDamage(skillId, pow, stats.atk, target.def, 0, target.hp, target.maxHp));
         state.skillCooldowns[`${currentMember.user_id}_${skill.id}`] = skill.cooldownTurns || 3;
-        state.logs.push(`⚡ **${currentMember.username}** utilise **${skill.name}** → **${dmg}** dégâts !`);
+        state.logs.push(dmg > 0
+          ? `⚡ **${currentMember.username}** utilise **${skill.name}** → **${dmg}** dégâts !`
+          : `⚡ **${currentMember.username}** utilise **${skill.name}** !`);
       } else {
         dmg = Math.max(1, Math.floor(calcDamage(stats.atk, target.def) * (0.85 + Math.random() * 0.30)));
         state.logs.push(`⚔️ **${currentMember.username}** attaque **${target.name}** → **${dmg}** dégâts !`);

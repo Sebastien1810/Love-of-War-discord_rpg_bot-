@@ -55,13 +55,13 @@ const CREATURE_EMOJI = {
   'Gobelin':           '👺',
   'Araignée Géante':   '🕷️',
   'Fantôme':           '👻',
-  'Squelette Guerrier':'💀',
-  'Troll des Forêts':  '🧌',
+  'Squelette':         '💀',
+  'Troll des Cavernes':'🧌',
   'Chevalier Noir':    '⚫',
-  'Dragonnet':         '🐉',
-  'Démon':             '😈',
+  'Dragon Rouge':      '🐉',
+  'Démon des Abysses': '😈',
   'Liche Ancienne':    '☠️',
-  'Bête du Vide':      '🌌',
+  'Spectre du Néant':  '🌌',
 };
 
 const SHORT_ABILITY_LABEL = {

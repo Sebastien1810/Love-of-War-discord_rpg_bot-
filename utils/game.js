@@ -1375,13 +1375,13 @@ export const SPRITES = {
     'Gobelin':            'assets/monsters/goblin.png',
     'Araignée Géante':    'assets/monsters/giant_spider.png',
     'Fantôme':            'assets/monsters/ghost.png',
-    'Squelette Guerrier': 'assets/monsters/skeleton_warrior.png',
-    'Troll des Forêts':   'assets/monsters/forest_troll.png',
+    'Squelette':          'assets/monsters/skeleton_warrior.png',
+    'Troll des Cavernes': 'assets/monsters/forest_troll.png',
     'Chevalier Noir':     'assets/monsters/dark_knight.png',
-    'Dragonnet':          'assets/monsters/dragon_whelp.png',
-    'Démon':              'assets/monsters/demon.png',
+    'Dragon Rouge':       'assets/monsters/dragon_whelp.png',
+    'Démon des Abysses':  'assets/monsters/demon.png',
     'Liche Ancienne':     'assets/monsters/ancient_lich.png',
-    'Bête du Vide':       'assets/monsters/void_beast.png',
+    'Spectre du Néant':   'assets/monsters/void_beast.png',
   },
   bosses: {
     'Seigneur Dragon': 'assets/bosses/dragon_lord.png',
@@ -1745,18 +1745,20 @@ export async function ensureSummonerStarters(userId) {
 }
 
 // Monstres capturables et leurs stats de base (avant l'application du malus
-// de capture ×0.5 — voir processVictory)
+// de capture ×0.5 — voir processVictory). Les clés doivent correspondre EXACTEMENT
+// aux noms de la table `monsters` (vérifié en DB — voir CAPTURABLE_ZONES/CAPTURE_GUIDE_ZONES
+// pour la zone réelle de chacun), sans quoi le monstre ne peut jamais être capturé.
 export const CAPTURABLE_MONSTERS = {
   'Gobelin':            { atk: 20, hp: 120, def: 5,  ability: 'double_attack' },
   'Araignée Géante':     { atk: 25, hp: 150, def: 8,  ability: 'poison' },
   'Fantôme':             { atk: 30, hp: 180, def: 3,  ability: 'ignore_def_20' },
-  'Squelette Guerrier':  { atk: 28, hp: 160, def: 12, ability: 'tank' },
-  'Troll des Forêts':    { atk: 35, hp: 300, def: 15, ability: 'regen' },
+  'Squelette':           { atk: 28, hp: 160, def: 12, ability: 'tank' },
+  'Troll des Cavernes':  { atk: 35, hp: 300, def: 15, ability: 'regen' },
   'Chevalier Noir':      { atk: 45, hp: 250, def: 20, ability: 'lifesteal' },
-  'Dragonnet':           { atk: 50, hp: 280, def: 12, ability: 'burn' },
-  'Démon':               { atk: 60, hp: 320, def: 18, ability: 'double_attack' },
+  'Dragon Rouge':        { atk: 50, hp: 280, def: 12, ability: 'burn' },
+  'Démon des Abysses':   { atk: 60, hp: 320, def: 18, ability: 'double_attack' },
   'Liche Ancienne':      { atk: 70, hp: 350, def: 22, ability: 'ignore_def_30' },
-  'Bête du Vide':        { atk: 80, hp: 400, def: 25, ability: 'drain' },
+  'Spectre du Néant':    { atk: 80, hp: 400, def: 25, ability: 'drain' },
 };
 
 export const CREATURE_ABILITIES = {
@@ -1780,15 +1782,12 @@ export const ZONE_SHORT_LABEL = {
 };
 
 // Regroupement par zone des monstres capturables — présentation uniquement
-// (/collection, /bibliotheque), indépendant de la table `monsters`.
-// NOTE VÉRIFICATION : 'Squelette Guerrier', 'Troll des Forêts', 'Dragonnet',
-// 'Démon' et 'Bête du Vide' ne correspondent à aucun nom présent dans la table
-// `monsters` (vérifié en DB) — ces créatures ne peuvent donc pas être
-// réellement rencontrées/capturées tant que ces monstres n'existent pas.
+// (/collection, /bibliotheque), indépendant de la table `monsters`. Zones
+// vérifiées contre la table `monsters` (SELECT DISTINCT name, zone_key ...).
 export const CAPTURABLE_ZONES = [
-  { label: '🌲 Forêt/Ruines',        monsters: ['Gobelin', 'Araignée Géante', 'Fantôme'] },
-  { label: '⛏️ Mines/Château',       monsters: ['Squelette Guerrier', 'Troll des Forêts', 'Chevalier Noir'] },
-  { label: '🐉 Dragon/Abîme/Vide',   monsters: ['Dragonnet', 'Démon', 'Liche Ancienne', 'Bête du Vide'] },
+  { label: '🌲 Forêt/Ruines',        monsters: ['Gobelin', 'Squelette', 'Araignée Géante', 'Fantôme'] },
+  { label: '⛏️ Mines/Château',       monsters: ['Troll des Cavernes', 'Chevalier Noir', 'Liche Ancienne'] },
+  { label: '🐉 Dragon/Abîme/Vide',   monsters: ['Dragon Rouge', 'Démon des Abysses', 'Spectre du Néant'] },
 ];
 
 // Guide de capture détaillé (/bibliotheque) — une zone par entrée avec conseil
@@ -1796,27 +1795,27 @@ export const CAPTURABLE_ZONES = [
 export const CAPTURE_GUIDE_ZONES = [
   { label: '🌲 Forêt (niv. 1+)', monsters: [
     { name: 'Gobelin', tip: 'ATK faible, rapide → Efficace pour les combats rapides' },
+    { name: 'Squelette', tip: 'Absorbe les coups (30% chance) → Un second Golem de Pierre' },
   ]},
   { label: '🏚️ Ruines (niv. 4+)', monsters: [
     { name: 'Araignée Géante', tip: "Empoisonne 8dmg/tour → Parfait pour l'usure progressive" },
     { name: 'Fantôme', tip: "Attaque en ignorant l'armure → Utile contre les monstres très défensifs" },
   ]},
   { label: '⛏️ Mines (niv. 7+)', monsters: [
-    { name: 'Squelette Guerrier', tip: 'Absorbe les coups (30% chance) → Un second Golem de Pierre' },
+    { name: 'Troll des Cavernes', tip: 'Récupère 5% HP/tour → Très résistant sur la durée' },
   ]},
   { label: '🏰 Château (niv. 10+)', monsters: [
-    { name: 'Troll des Forêts', tip: 'Récupère 5% HP/tour → Très résistant sur la durée' },
     { name: 'Chevalier Noir', tip: 'Draine 15% dégâts en HP → Sustain maximal' },
+    { name: 'Liche Ancienne', tip: 'Pénètre les défenses → Contre les boss très défensifs' },
   ]},
   { label: '🐉 Dragon (niv. 15+)', monsters: [
-    { name: 'Dragonnet', tip: 'Applique brûlure 10dmg/tour → Combinaison parfaite avec le poison' },
+    { name: 'Dragon Rouge', tip: 'Applique brûlure 10dmg/tour → Combinaison parfaite avec le poison' },
   ]},
   { label: '🌑 Abîme (niv. 20+)', monsters: [
-    { name: 'Démon', tip: 'Frappe 2× par tour → Dégâts bruts massifs' },
+    { name: 'Démon des Abysses', tip: 'Frappe 2× par tour → Dégâts bruts massifs' },
   ]},
   { label: '⬛ Vide (niv. 30+)', monsters: [
-    { name: 'Liche Ancienne', tip: 'Pénètre les défenses → Contre les boss très défensifs' },
-    { name: 'Bête du Vide', tip: 'Vole 10% HP par attaque → La créature ultime, difficile à capturer' },
+    { name: 'Spectre du Néant', tip: 'Vole 10% HP par attaque → La créature ultime, difficile à capturer' },
   ]},
 ];
 

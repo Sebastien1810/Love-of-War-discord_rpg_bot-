@@ -3317,8 +3317,8 @@ async function runAutoFight(
 const CREATURE_EMOJI_COMBAT = {
   'Loup des Ombres': '🐺', 'Golem de Pierre': '🪨', 'Esprit Vengeur': '👻',
   'Gobelin': '👺', 'Araignée Géante': '🕷️', 'Fantôme': '👻',
-  'Squelette Guerrier': '💀', 'Troll des Forêts': '🧌', 'Chevalier Noir': '⚫',
-  'Dragonnet': '🐉', 'Démon': '😈', 'Liche Ancienne': '☠️', 'Bête du Vide': '🌌',
+  'Squelette': '💀', 'Troll des Cavernes': '🧌', 'Chevalier Noir': '⚫',
+  'Dragon Rouge': '🐉', 'Démon des Abysses': '😈', 'Liche Ancienne': '☠️', 'Spectre du Néant': '🌌',
 };
 
 function buildCombatEmbed(state, spriteFilename = null) {

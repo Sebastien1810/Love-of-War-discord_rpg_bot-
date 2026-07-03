@@ -203,10 +203,17 @@ async function showBranchSelect(interaction, player, cls) {
           console.log("[KAEL] Table summoner_collection OK");
 
           for (const creature of SUMMONER_STARTER_CREATURES) {
+            // $4/$5/$6 réutilisés pour base_atk/base_hp/base_def (INTEGER) ET
+            // atk/hp/def (atk est DOUBLE PRECISION) — cast explicite requis
+            // sinon Postgres lève "inconsistent types deduced for parameter"
+            // (42P08), catché par le try/catch englobant : le joueur devenait
+            // Invocateur mais avec une collection vide (message d'erreur
+            // affiché à la place de la confirmation). Voir aussi le même bug
+            // dans processInvocateurPostCombat/ensureSummonerStarters.
             await pool.query(
               `INSERT INTO summoner_collection
                 (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
-               VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
+               VALUES ($1, $2, $3, $4::integer, $5::integer, $6::integer, $4::float, $5::integer, $5::integer, $6::integer, $7)
                ON CONFLICT (user_id, creature_name) DO NOTHING`,
               [player.user_id, creature.name, creature.source, creature.base_atk, creature.base_hp, creature.base_def, creature.ability],
             );

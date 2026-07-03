@@ -1775,10 +1775,14 @@ export const SUMMONER_STARTER_CREATURES = [
 // Idempotent (ON CONFLICT DO NOTHING), partagé par attack.js et group_combat.js.
 export async function ensureSummonerStarters(userId) {
   for (const creature of SUMMONER_STARTER_CREATURES) {
+    // $4/$5/$6 réutilisés pour base_atk/base_hp/base_def (INTEGER) ET
+    // atk/hp/def (atk est DOUBLE PRECISION) — cast explicite requis sinon
+    // Postgres lève "inconsistent types deduced for parameter" (42P08) et
+    // l'INSERT échoue silencieusement (voir même bug dans processInvocateurPostCombat).
     await pool.query(
       `INSERT INTO summoner_collection
         (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
-       VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
+       VALUES ($1, $2, $3, $4::integer, $5::integer, $6::integer, $4::float, $5::integer, $5::integer, $6::integer, $7)
        ON CONFLICT (user_id, creature_name) DO NOTHING`,
       [userId, creature.name, creature.source, creature.base_atk, creature.base_hp, creature.base_def, creature.ability],
     );

@@ -540,7 +540,17 @@ export async function processInvocateurPostCombat(player, state, monster) {
   ).catch(() => {});
 
   const rollCapture = async (chance) => {
-    const capturable = CAPTURABLE_MONSTERS[monster.name];
+    // Filet de sécurité — au cas où un appelant future passerait un nom avec
+    // suffixe de variante ("Troll des Cavernes [Enragé]") au lieu du baseName
+    // déjà normalisé par les call sites actuels (processVictoryMulti, donjon.js,
+    // group_combat.js utilisent tous .baseName/.name propre — voir audit ci-dessous).
+    const lookupName = monster.baseName || monster.name;
+    const strippedName = monster.name?.split(' [')[0];
+    const capturable = CAPTURABLE_MONSTERS[lookupName] || CAPTURABLE_MONSTERS[strippedName];
+    const resolvedName = CAPTURABLE_MONSTERS[lookupName] ? lookupName : strippedName;
+    console.log('[CAPTURE] monster.name:', JSON.stringify(monster.name), '| baseName:', JSON.stringify(monster.baseName));
+    console.log('[CAPTURE] CAPTURABLE_MONSTERS keys:', JSON.stringify(Object.keys(CAPTURABLE_MONSTERS)));
+    console.log('[CAPTURE] found via lookupName:', !!CAPTURABLE_MONSTERS[lookupName], '| via strippedName:', !!CAPTURABLE_MONSTERS[strippedName]);
     const roll = Math.random();
     console.log(`[CAPTURE] roll=${roll.toFixed(3)} < ${chance} ? capturable=${!!capturable}`);
     if (!capturable || roll >= chance) {
@@ -557,14 +567,21 @@ export async function processInvocateurPostCombat(player, state, monster) {
       return;
     }
     try {
+      // $4/$5/$6 sont réutilisés pour DEUX colonnes de types différents chacun
+      // (base_atk INTEGER / atk DOUBLE PRECISION, idem hp/def) — sans cast
+      // explicite, Postgres ne peut pas déduire un type unique pour le
+      // paramètre et lève "inconsistent types deduced for parameter" (42P08).
+      // C'ÉTAIT la vraie cause de "Erreur lors de la capture" — chaque tentative
+      // de capture échouait à l'INSERT, quel que soit le monstre (vérifié en
+      // direct sur la DB), pas un problème de correspondance de nom.
       const { rows: insertRows } = await pool.query(
         `INSERT INTO summoner_collection
           (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
-         VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
+         VALUES ($1, $2, $3, $4::integer, $5::integer, $6::integer, $4::float, $5::integer, $5::integer, $6::integer, $7)
          ON CONFLICT (user_id, creature_name) DO NOTHING
          RETURNING id`,
         [
-          player.user_id, monster.name, monster.zone_key || 'inconnue',
+          player.user_id, resolvedName, monster.zone_key || 'inconnue',
           Math.floor(capturable.atk * 0.5),
           Math.floor(capturable.hp * 0.5),
           Math.floor(capturable.def * 0.5),
@@ -576,10 +593,10 @@ export async function processInvocateurPostCombat(player, state, monster) {
       // est déjà dans la collection — sans ce check, le message annonçait une
       // capture réussie alors que l'INSERT n'avait rien fait (bug silencieux).
       if (!insertRows.length) {
-        state.combatLog?.push(`⚠️ **${monster.name}** est déjà dans ta collection !`);
+        state.combatLog?.push(`⚠️ **${resolvedName}** est déjà dans ta collection !`);
         return;
       }
-      state.combatLog?.push(`🔮 **${monster.name}** a été capturé et rejoint ta collection !`);
+      state.combatLog?.push(`🔮 **${resolvedName}** a été capturé et rejoint ta collection !`);
     } catch (err) {
       console.error('[CAPTURE] Erreur INSERT:', err.message);
       state.combatLog?.push(`❌ Erreur lors de la capture de **${monster.name}**.`);

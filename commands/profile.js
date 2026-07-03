@@ -37,6 +37,8 @@ const SPEC_TO_SPRITE_KEY = {
   assassin:    'assassin',
   ranger:      'rodeur',
   bounty:      'chasseur',
+  forgeur:     'forgeur',
+  invocateur:  'invocateur',
 };
 const CLASS_TO_SPRITE_KEY = {
   warrior: 'guerrier',

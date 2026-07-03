@@ -1288,10 +1288,12 @@ export const SPRITES = {
     chevalier_mort: 'assets/classes/death_knight.png',
     necromancien:   'assets/classes/necromancer.png',
     elementaliste:  'assets/classes/elementalist.png',
-    barde:          'assets/classes/bard.png',
+    barde:          'assets/classes/bard_final.png',
     assassin:       'assets/classes/assassin.png',
     rodeur:         'assets/classes/ranger.png',
     chasseur:       'assets/classes/bounty_hunter.png',
+    forgeur:        'assets/classes/engineer.png',
+    invocateur:     'assets/classes/summoner.png',
   },
   npcs: {
     // Fichiers réels dans assets/PNJ/

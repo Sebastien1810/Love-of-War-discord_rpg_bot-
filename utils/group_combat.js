@@ -248,10 +248,10 @@ async function processMonstersTurn(state, client) {
     const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
     let dmg = Math.max(1, Math.floor(mob.atk * (0.85 + Math.random() * 0.30)));
 
-    // Invocateur — créature avec shieldChance (Golem de Pierre) absorbe le coup
+    // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
     const targetPs = state.playerStates?.[target.user_id];
-    const invTank = targetPs?.invActiveCreatures?.find(c => c.isAlive && c.shieldChance);
-    if (invTank && Math.random() < invTank.shieldChance) {
+    const invTank = targetPs?.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
+    if (invTank) {
       invTank.hp = Math.max(0, invTank.hp - dmg);
       state.logs.push(`🪨 **${invTank.name}** absorbe **${dmg}** dégâts pour **${target.username}** !${invTank.hp <= 0 ? ' — détruit' : ''}`);
       if (invTank.hp <= 0) {
@@ -745,7 +745,16 @@ async function processGroupTurn(state, customId, group, client) {
         }
       } else {
         for (const creature of [...restPs.invActiveCreatures]) {
-          if (!creature.isAlive || !target.alive) continue;
+          if (!creature.isAlive) continue;
+
+          if (creature.ability === 'heal_totem') {
+            const healAmt = Math.floor(currentMember.maxHp * 0.08);
+            currentMember.hp = Math.min(currentMember.maxHp, currentMember.hp + healAmt);
+            state.logs.push(`💚 **${creature.name}** (${currentMember.username}) → soigne **+${healAmt}** HP !`);
+            continue;
+          }
+
+          if (!target.alive) continue;
           // packBonus (Instinct de Meute) et summonMult (summon_power — recalculé
           // depuis stats.summonPower du membre courant, pas une valeur partagée)
           // sont cohérents avec le combat solo. La DEF de la cible est bien

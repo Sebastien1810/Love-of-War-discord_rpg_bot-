@@ -51,7 +51,7 @@ function previewCreatureStats(row, effectiveAtk, playerMaxHp) {
 const CREATURE_EMOJI = {
   'Loup des Ombres':   '🐺',
   'Golem de Pierre':   '🪨',
-  'Esprit Vengeur':    '👻',
+  'Totem de Soin':     '💚',
   'Gobelin':           '👺',
   'Araignée Géante':   '🕷️',
   'Fantôme':           '👻',
@@ -70,11 +70,12 @@ const SHORT_ABILITY_LABEL = {
   ignore_def_20:  'Ignore 20% DEF',
   ignore_def_30:  'Ignore 30% DEF',
   ignore_def_40:  'Ignore 40% DEF',
-  tank:           'Tank (30% absorb)',
+  tank:           'Tank (absorbe TOUT)',
   regen:          'Régénération',
   lifesteal:      'Vol de vie',
   burn:           'Brûlure',
   drain:          'Drain HP',
+  heal_totem:     'Soin 8% HP/tour',
 };
 
 export const data = new SlashCommandBuilder()
@@ -133,7 +134,7 @@ export async function execute(interaction) {
           new EmbedBuilder()
             .setTitle('🔄 Créatures récupérées !')
             .setColor(0x2ecc71)
-            .setDescription('🐺 Loup des Ombres\n🪨 Golem de Pierre\n👻 Esprit Vengeur\n\nRelance `/collection` pour les voir.'),
+            .setDescription('🐺 Loup des Ombres\n🪨 Golem de Pierre\n💚 Totem de Soin\n\nRelance `/collection` pour les voir.'),
         ],
         components: [],
       });

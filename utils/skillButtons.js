@@ -10,9 +10,10 @@ function addSkillButton(row, skill, cooldowns, userId, customPrefix, masteryMap 
   const mastery = masteryMap[skill.id];
   const mastStar = mastery && mastery.level > 0 ? ` ★${mastery.level + 1}` : '';
   const maxNameLen = mastStar ? 16 : 18;
-  const label = skill.name.length > maxNameLen
-    ? skill.name.substring(0, maxNameLen - 3) + '...'
-    : skill.name;
+  const baseName = skill.buttonLabel || skill.name;
+  const label = baseName.length > maxNameLen
+    ? baseName.substring(0, maxNameLen - 3) + '...'
+    : baseName;
   const cdLabel = cd === Infinity ? ' (utilisé)' : cd > 0 ? ` (${cd})` : '';
 
   row.addComponents(

@@ -787,11 +787,31 @@ export async function initDatabase() {
       CROSS JOIN (VALUES
         ('Loup des Ombres', 30, 200, 8, 'double_attack'),
         ('Golem de Pierre', 15, 400, 25, 'tank'),
-        ('Esprit Vengeur', 45, 150, 5, 'ignore_def_40')
+        ('Totem de Soin', 0, 300, 10, 'heal_totem')
       ) AS c(name, atk, hp, def, ability)
       WHERE p.specialization = 'invocateur'
       ON CONFLICT (user_id, creature_name) DO NOTHING;
     `).catch(err => console.warn('[DB] Réparation collection Invocateur:', err.message));
+
+    // ─── MIGRATION — Esprit Vengeur remplacé par Totem de Soin ────────────────
+    // Supprime l'ancienne créature de départ des collections existantes et
+    // donne le Totem de Soin à tous les Invocateurs déjà créés (idempotent).
+    await client.query(`
+      DELETE FROM summoner_collection
+      WHERE creature_name = 'Esprit Vengeur'
+      AND creature_source = 'starter';
+    `).catch(err => console.warn('[DB] Suppression Esprit Vengeur:', err.message));
+    await client.query(`
+      INSERT INTO summoner_collection
+        (user_id, creature_name, creature_source,
+         base_atk, base_hp, base_def,
+         atk, hp, max_hp, def, ability)
+      SELECT user_id, 'Totem de Soin', 'starter',
+        0, 300, 10, 0, 300, 300, 10, 'heal_totem'
+      FROM players
+      WHERE specialization = 'invocateur'
+      ON CONFLICT (user_id, creature_name) DO NOTHING;
+    `).catch(err => console.warn('[DB] Ajout Totem de Soin:', err.message));
 
     const { rows: questCount } = await client.query('SELECT COUNT(*) FROM quests');
     if (parseInt(questCount[0].count) === 0) {

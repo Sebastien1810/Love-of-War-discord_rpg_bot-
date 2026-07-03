@@ -347,9 +347,9 @@ export const REPLACEMENT_SKILLS = {
   // ── INVOCATEUR — accessible à toutes les classes via Kael l'Étranger ───────
   invocateur: [
     { id: 'inv_rep1', name: 'Frappe du Pacte',          emoji: '🤝', unlockLevel: 1,  cooldownTurns: 2, desc: 'Attaque directe : 120% ATK + 15% bonus par créature active (max +45% à 3 créatures).' },
-    { id: 'inv_rep2', name: 'Invoquer Loup des Ombres', emoji: '🐺', unlockLevel: 8,  cooldownTurns: 3, desc: 'Invoque le Loup des Ombres — attaque 2× par tour pour 25% ATK chacune.' },
-    { id: 'inv_rep3', name: 'Invoquer Golem de Pierre', emoji: '🪨', unlockLevel: 15, cooldownTurns: 3, desc: 'Invoque le Golem de Pierre — absorbe 30% chance les coups à ta place.' },
-    { id: 'inv_rep4', name: 'Invoquer Esprit Vengeur',  emoji: '👻', unlockLevel: 20, cooldownTurns: 3, desc: 'Invoque l\'Esprit Vengeur — attaque en ignorant 40% DEF ennemie.' },
+    { id: 'inv_rep2', name: 'Invoquer Loup des Ombres', buttonLabel: 'Invoquer Loup',  emoji: '🐺', unlockLevel: 8,  cooldownTurns: 3, desc: 'Invoque le Loup des Ombres — attaque 2× par tour pour 25% ATK chacune.' },
+    { id: 'inv_rep3', name: 'Invoquer Golem de Pierre', buttonLabel: 'Invoquer Golem', emoji: '🪨', unlockLevel: 15, cooldownTurns: 3, desc: 'Invoque le Golem de Pierre — absorbe TOUS les coups à ta place tant qu\'il est actif.' },
+    { id: 'inv_rep4', name: 'Invoquer Totem de Soin',   buttonLabel: 'Totem de Soin',  emoji: '💚', unlockLevel: 20, cooldownTurns: 3, desc: 'Invoque le Totem de Soin — soigne 8% HP max de l\'invocateur à chaque tour.' },
   ],
 };
 
@@ -1724,14 +1724,14 @@ export const SUMMONER_STARTER_CREATURES = [
     source: 'starter',
     base_atk: 15, base_hp: 400, base_def: 25,
     ability: 'tank',
-    description: 'Absorbe les coups à la place du joueur (30% chance)',
+    description: 'Absorbe TOUS les coups à la place du joueur tant qu\'il est actif',
   },
   {
-    name: 'Esprit Vengeur',
+    name: 'Totem de Soin',
     source: 'starter',
-    base_atk: 45, base_hp: 150, base_def: 5,
-    ability: 'ignore_def_40',
-    description: 'Ignore 40% de la DEF ennemie',
+    base_atk: 0, base_hp: 300, base_def: 10,
+    ability: 'heal_totem',
+    description: 'Soigne l\'invocateur de 8% HP max à chaque tour',
   },
 ];
 
@@ -1774,11 +1774,12 @@ export const CREATURE_ABILITIES = {
   ignore_def_20:  'Ignore 20% DEF ennemie',
   ignore_def_30:  'Ignore 30% DEF ennemie',
   ignore_def_40:  'Ignore 40% DEF ennemie',
-  tank:           'Absorbe les coups du joueur (30% chance)',
+  tank:           'Absorbe TOUS les coups du joueur tant qu\'il est actif',
   regen:          'Se régénère 5% HP max par tour',
   lifesteal:      'Draine 15% des dégâts infligés en HP',
   burn:           'Applique brûlure 10 dmg/tour 2 tours',
   drain:          'Vole 10% HP du monstre ciblé',
+  heal_totem:     'Soigne l\'invocateur de 8% HP max à chaque tour',
 };
 
 // Libellé court de zone — utilisé pour l'origine des créatures capturées
@@ -1802,7 +1803,7 @@ export const CAPTURABLE_ZONES = [
 export const CAPTURE_GUIDE_ZONES = [
   { label: '🌲 Forêt (niv. 1+)', monsters: [
     { name: 'Gobelin', tip: 'ATK faible, rapide → Efficace pour les combats rapides' },
-    { name: 'Squelette', tip: 'Absorbe les coups (30% chance) → Un second Golem de Pierre' },
+    { name: 'Squelette', tip: 'Absorbe TOUS les coups → Un second Golem de Pierre' },
   ]},
   { label: '🏚️ Ruines (niv. 4+)', monsters: [
     { name: 'Araignée Géante', tip: "Empoisonne 8dmg/tour → Parfait pour l'usure progressive" },
@@ -1835,7 +1836,7 @@ export const CREATURE_MASTERY_MULTIPLIERS = [1.0, 1.10, 1.20, 1.35, 1.50];
 export const CREATURE_SCALING = {
   'Loup des Ombres': { atkPct: 0.45, hpPct: 0.25 },
   'Golem de Pierre':  { atkPct: 0.20, hpPct: 0.60 },
-  'Esprit Vengeur':   { atkPct: 0.65, hpPct: 0.20 },
+  'Totem de Soin':    { atkPct: 0,    hpPct: 0.40 },
 };
 
 // ─── TUTORIEL NOUVEAUX JOUEURS ────────────────────────────────────────────────

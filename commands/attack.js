@@ -154,7 +154,7 @@ export async function rollDungeonBossLoot(zone, userId) {
 }
 
 // ─── PASSIVE SKILL CHOICES ────────────────────────────────────────────────────
-function applyPassiveSkillChoices(player, state) {
+export function applyPassiveSkillChoices(player, state) {
   const choices = player.skill_choices || {};
   const spec = player.specialization;
   if (!spec) return;
@@ -918,7 +918,7 @@ function replayRow(zoneKey) {
   );
 }
 
-function initCooldowns(skills) {
+export function initCooldowns(skills) {
   const cd = {};
   for (const s of skills) cd[s.id] = 0;
   return cd;
@@ -1913,20 +1913,20 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     else desc += `❌ Loup des Ombres introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
   }
   if (skillId === 'inv_rep3') {
-    const r = summonCreatureFromCache(state, 'Golem de Pierre', 'tank', { shieldChance: 0.30 });
-    if (r.ok) desc += `🪨 **Golem de Pierre** invoqué ! Il absorbera les coups (30% chance) ! `;
+    const r = summonCreatureFromCache(state, 'Golem de Pierre', 'tank');
+    if (r.ok) desc += `🪨 **Golem de Pierre** invoqué ! Il absorbera TOUS les coups à ta place ! `;
     else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
     else if (r.reason === 'already_active') desc += `❌ Le Golem de Pierre est déjà invoqué ! `;
     else if (r.reason === 'dead') desc += `❌ Le Golem de Pierre est mort ce combat ! `;
     else desc += `❌ Golem introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
   }
   if (skillId === 'inv_rep4') {
-    const r = summonCreatureFromCache(state, 'Esprit Vengeur', 'ignore_def_40', { ignoreDefPct: 0.40 });
-    if (r.ok) desc += `👻 **Esprit Vengeur** invoqué ! Il ignore 40% DEF ennemie ! `;
+    const r = summonCreatureFromCache(state, 'Totem de Soin', 'heal_totem');
+    if (r.ok) desc += `💚 **Totem de Soin** invoqué ! Il te soignera de 8% HP max chaque tour ! `;
     else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
-    else if (r.reason === 'already_active') desc += `❌ L'Esprit Vengeur est déjà invoqué ! `;
-    else if (r.reason === 'dead') desc += `❌ L'Esprit Vengeur est mort ce combat ! `;
-    else desc += `❌ Esprit introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
+    else if (r.reason === 'already_active') desc += `❌ Le Totem de Soin est déjà invoqué ! `;
+    else if (r.reason === 'dead') desc += `❌ Le Totem de Soin est mort ce combat ! `;
+    else desc += `❌ Totem introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
   }
   if (skillId === 'inv_1') {
     // state.invPendingChoice est posé par resolveInvocateurSelection() dans
@@ -1934,11 +1934,11 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     // Fallback sur la première créature disponible si absent (ex: 1 seul choix).
     const activeNames = new Set(state.invActiveCreatures.map(c => c.name));
     const chosenName = state.invPendingChoice || (state.invCollectionCache || []).find(
-      c => !activeNames.has(c.creature_name) && !state.invDeadThisCombat?.has(c.creature_name)
+      c => c.creature_source !== 'starter' && !activeNames.has(c.creature_name) && !state.invDeadThisCombat?.has(c.creature_name)
     )?.creature_name;
     state.invPendingChoice = null;
     if (!chosenName) {
-      desc += `❌ Aucune créature disponible à invoquer ! `;
+      desc += `❌ Aucune créature capturée disponible ! Utilise Capture d'Âme pour en capturer. `;
     } else {
       const r = summonCreatureFromCache(state, chosenName);
       if (r.ok) desc += `🔮 **${chosenName}** invoqué ! `;
@@ -3320,7 +3320,7 @@ async function runAutoFight(
 
 // ─── COMBAT EMBED & ROW ───────────────────────────────────────────────────────
 const CREATURE_EMOJI_COMBAT = {
-  'Loup des Ombres': '🐺', 'Golem de Pierre': '🪨', 'Esprit Vengeur': '👻',
+  'Loup des Ombres': '🐺', 'Golem de Pierre': '🪨', 'Totem de Soin': '💚',
   'Gobelin': '👺', 'Araignée Géante': '🕷️', 'Fantôme': '👻',
   'Squelette': '💀', 'Troll des Cavernes': '🧌', 'Chevalier Noir': '⚫',
   'Dragon Rouge': '🐉', 'Démon des Abysses': '😈', 'Liche Ancienne': '☠️', 'Spectre du Néant': '🌌',
@@ -3491,7 +3491,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
 
 // Sorts ultimes déjà utilisés → marqués indisponibles (cooldown infini) sans
 // modifier state.skillCooldowns, qui doit rester intact pour la logique de combat.
-function effectiveSkillCooldowns(state) {
+export function effectiveSkillCooldowns(state) {
   const { availSkills, skillCooldowns, ultUsed, necUltUsed } = state;
   const cds = { ...skillCooldowns };
   const ultExhausted = ultUsed || necUltUsed || (state.ultUsesRemaining !== undefined && state.ultUsesRemaining <= 0);
@@ -3537,7 +3537,7 @@ async function resolveInvocateurSelection(msg, state, player, skillId) {
   if (skillId === 'inv_1') {
     const activeNames = new Set(state.invActiveCreatures.map(c => c.name));
     candidates = (state.invCollectionCache || [])
-      .filter(c => !activeNames.has(c.creature_name) && !state.invDeadThisCombat?.has(c.creature_name))
+      .filter(c => c.creature_source !== 'starter' && !activeNames.has(c.creature_name) && !state.invDeadThisCombat?.has(c.creature_name))
       .map(c => {
         const preview = computeCreatureStats(state, c);
         return { name: c.creature_name, atk: preview.atk, hp: preview.hp, ability: c.ability };
@@ -3952,7 +3952,16 @@ async function handleCombatTurn(btn, state, msg, player) {
       }
     } else {
       for (const creature of [...state.invActiveCreatures]) {
-        if (!creature.isAlive || !tgtInv || !tgtInv.alive) continue;
+        if (!creature.isAlive) continue;
+
+        if (creature.ability === 'heal_totem') {
+          const healAmt = Math.floor(maxHp * 0.08);
+          pHp = Math.min(maxHp, pHp + healAmt);
+          combatLog.push(`💚 **${creature.name}** → soigne **+${healAmt}** HP !`);
+          continue;
+        }
+
+        if (!tgtInv || !tgtInv.alive) continue;
 
         const packBonus = state.invPackInstinct
           ? 1 + (state.invActiveCreatures.filter(c => c.isAlive).length * state.invPackInstinct)
@@ -4665,9 +4674,9 @@ async function handleCombatTurn(btn, state, msg, player) {
         }
         mobMdmg = 0;
       }
-      // Invocateur — créature avec shieldChance (Golem de Pierre) absorbe le coup
-      const invTank = state.invActiveCreatures?.find(c => c.isAlive && c.shieldChance);
-      if (invTank && mobMdmg > 0 && Math.random() < invTank.shieldChance) {
+      // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
+      const invTank = state.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
+      if (invTank && mobMdmg > 0) {
         invTank.hp = Math.max(0, invTank.hp - mobMdmg);
         combatLog.push(`🪨 **${invTank.name}** absorbe **${mobMdmg}** dégâts pour **${_player}**${invTank.hp <= 0 ? ' — détruit' : ''}`);
         if (invTank.hp <= 0) {

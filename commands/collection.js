@@ -8,7 +8,41 @@ import {
   ComponentType,
 } from 'discord.js';
 import { pool, getPlayer } from '../utils/database.js';
-import { CREATURE_ABILITIES, ensureSummonerStarters } from '../utils/game.js';
+import { CREATURE_ABILITIES, CREATURE_SCALING, CREATURE_MASTERY_MULTIPLIERS, computeStats, ensureSummonerStarters } from '../utils/game.js';
+
+// Stats affichées = stats réelles de combat (recalculées depuis l'ATK/HP max
+// actuels du joueur, comme au moment de l'invocation — voir attack.js), pas
+// les valeurs figées en DB qui ne servent plus que de référence pour les
+// créatures capturées (base_atk/base_hp).
+async function fetchEquippedForPreview(player) {
+  async function fetchItem(invId) {
+    if (!invId) return null;
+    const { rows } = await pool.query(
+      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+       FROM items i JOIN inventory inv ON inv.item_id = i.id WHERE inv.id = $1`,
+      [invId]
+    );
+    return rows[0] || null;
+  }
+  const [weapon, armor, accessory] = await Promise.all([
+    fetchItem(player.equipped_weapon),
+    fetchItem(player.equipped_armor),
+    fetchItem(player.equipped_accessory),
+  ]);
+  return { weapon, armor, accessory };
+}
+
+function previewCreatureStats(row, effectiveAtk, playerMaxHp) {
+  const scaling = CREATURE_SCALING[row.creature_name];
+  const rawAtk = scaling
+    ? Math.floor(effectiveAtk * scaling.atkPct)
+    : Math.floor(effectiveAtk * ((row.base_atk || 20) / 100));
+  const hp = scaling
+    ? Math.floor(playerMaxHp * scaling.hpPct)
+    : Math.floor(playerMaxHp * ((row.base_hp || 100) / 500));
+  const masteryMult = CREATURE_MASTERY_MULTIPLIERS[(row.mastery_level || 1) - 1] || 1.0;
+  return { atk: Math.floor(rawAtk * masteryMult), hp };
+}
 
 const CREATURE_EMOJI = {
   'Loup des Ombres':   '🐺',
@@ -109,11 +143,17 @@ export async function execute(interaction) {
 
   const maxCollection = player.level >= 20 ? 7 : 6;
 
+  const { weapon, armor, accessory } = await fetchEquippedForPreview(player);
+  const { atk: effectiveAtk, maxHp: playerMaxHp } = computeStats(player, weapon, armor, accessory);
+
   const lines = creatures.map((c) => {
     const emoji = CREATURE_EMOJI[c.creature_name] || '✨';
     const captured = c.creature_source !== 'starter' ? ' (capturée)' : '';
     const ability = SHORT_ABILITY_LABEL[c.ability] || CREATURE_ABILITIES[c.ability] || c.ability;
-    return `${emoji} **${c.creature_name}**${captured} ★${c.mastery_level} — ATK: ${Math.floor(c.atk)} | HP: ${c.max_hp} | Capacité: ${ability}`;
+    const isDead = c.hp <= 0;
+    const preview = previewCreatureStats(c, effectiveAtk, playerMaxHp);
+    const deadTag = isDead ? ' 💀 (restaurée au prochain combat)' : '';
+    return `${emoji} **${c.creature_name}**${captured} ★${c.mastery_level} — ATK: ${preview.atk} | HP: ${preview.hp} | Capacité: ${ability}${deadTag}`;
   });
 
   const embed = new EmbedBuilder()
@@ -167,11 +207,16 @@ export async function execute(interaction) {
 
     if (i.componentType === ComponentType.Button && i.customId === 'coll_release') {
       await i.deferUpdate();
-      const options = creatures.map((c) => ({
-        label: `${c.creature_name} (★${c.mastery_level})`,
-        value: String(c.id),
-        description: `ATK ${Math.floor(c.atk)} | HP ${c.max_hp}`,
-      }));
+      const { weapon: relWeapon, armor: relArmor, accessory: relAccessory } = await fetchEquippedForPreview(player);
+      const relStats = computeStats(player, relWeapon, relArmor, relAccessory);
+      const options = creatures.map((c) => {
+        const preview = previewCreatureStats(c, relStats.atk, relStats.maxHp);
+        return {
+          label: `${c.creature_name} (★${c.mastery_level})`,
+          value: String(c.id),
+          description: `ATK ${preview.atk} | HP ${preview.hp}`,
+        };
+      });
       const selectRow = new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId('coll_release_select')

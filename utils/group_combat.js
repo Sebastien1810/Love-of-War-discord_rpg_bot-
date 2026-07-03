@@ -510,6 +510,7 @@ async function processGroupTurn(state, customId, group, client) {
       pHp: currentMember.hp,
       maxHp: currentMember.maxHp,
       baseAtk: effectiveAtk,
+      itemSummonPower: stats.summonPower || 0,
       username: currentMember.username,
       mHp: target.hp, mAtk: target.atk, mDef: target.def, monsterMaxHp: target.maxHp,
       poisonTurns: target.poisonTurns || 0, poisonDmg: target.poisonDmg || 0,
@@ -605,12 +606,13 @@ async function processGroupTurn(state, customId, group, client) {
           const packBonus = restPs.invPackInstinct
             ? 1 + (restPs.invActiveCreatures.filter(c => c.isAlive).length * restPs.invPackInstinct)
             : 1.0;
+          const summonMult = 1 + ((restPs.itemSummonPower || 0) / 100);
           let creatureDmg;
           if (creature.ignoreDefPct) {
             const defIgnored = Math.floor(target.def * creature.ignoreDefPct);
-            creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus) - target.def + defIgnored);
+            creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus * summonMult) - target.def + defIgnored);
           } else {
-            creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus) - Math.floor(target.def * 0.5));
+            creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus * summonMult) - Math.floor(target.def * 0.5));
           }
           const attacks = creature.doubleAttack ? 2 : (creature.tripleAttackThisTurn ? 3 : 1);
           let totalCreatureDmg = 0;
@@ -839,6 +841,12 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
     // Invocateur — précharge la collection une seule fois ici (comme en solo),
     // pour éviter tout accès DB depuis applySkillSideEffects (synchrone).
     if (m.specialization === 'invocateur') {
+      // Créatures mortes lors d'un combat précédent (hp=0 en DB) — restaurées
+      // à max_hp avant chaque nouveau combat (voir startCombat en solo).
+      await pool.query(
+        `UPDATE summoner_collection SET hp = max_hp WHERE user_id = $1 AND hp <= 0`,
+        [m.user_id]
+      ).catch(() => {});
       let { rows: collRows } = await pool.query(
         'SELECT * FROM summoner_collection WHERE user_id = $1',
         [m.user_id]

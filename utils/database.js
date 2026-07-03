@@ -578,6 +578,21 @@ export async function initDatabase() {
       `);
     }
 
+    // ─── ITEMS SUMMON_POWER UNIVERSELS (idempotent) ──────────────────────────
+    // Accessoires — bonus ATK invocations, utilisables par Nécromancien,
+    // Forgeur, Rôdeur et Invocateur (tout ce qui invoque des créatures/tourelles).
+    const { rows: summonItemCheck } = await client.query(
+      "SELECT 1 FROM items WHERE name = 'Amulette des Morts'"
+    );
+    if (!summonItemCheck.length) {
+      await client.query(`
+        INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_key) VALUES
+        ('Amulette des Morts',   'accessory', 'rare',      0,  5,  15, 'summon_power', 20, 'ruins'),
+        ('Orbe des Invocations', 'accessory', 'epic',     10, 10,  20, 'summon_power', 35, 'castle'),
+        ('Couronne du Seigneur', 'accessory', 'legendary',15, 20,  40, 'summon_power', 50, 'dragon')
+      `);
+    }
+
     // ─── SEED DONJONS (idempotent) ────────────────────────────────────────────
     const { rows: dungeonCount } = await client.query("SELECT COUNT(*) FROM dungeons");
     if (parseInt(dungeonCount[0].count) === 0) {

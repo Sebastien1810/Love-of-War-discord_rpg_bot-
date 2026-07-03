@@ -346,9 +346,10 @@ export const REPLACEMENT_SKILLS = {
   ],
   // ── INVOCATEUR — accessible à toutes les classes via Kael l'Étranger ───────
   invocateur: [
-    { id: 'inv_rep1', name: 'Invoquer Loup des Ombres', emoji: '🐺', unlockLevel: 1,  cooldownTurns: 3, desc: 'Invoque le Loup des Ombres — attaque 2× par tour pour 25% ATK chacune.' },
-    { id: 'inv_rep2', name: 'Invoquer Golem de Pierre', emoji: '🪨', unlockLevel: 8,  cooldownTurns: 3, desc: 'Invoque le Golem de Pierre — absorbe 30% chance les coups à ta place.' },
-    { id: 'inv_rep3', name: 'Invoquer Esprit Vengeur',  emoji: '👻', unlockLevel: 15, cooldownTurns: 3, desc: 'Invoque l\'Esprit Vengeur — attaque en ignorant 40% DEF ennemie.' },
+    { id: 'inv_rep1', name: 'Frappe du Pacte',          emoji: '🤝', unlockLevel: 1,  cooldownTurns: 2, desc: 'Attaque directe : 120% ATK + 15% bonus par créature active (max +45% à 3 créatures).' },
+    { id: 'inv_rep2', name: 'Invoquer Loup des Ombres', emoji: '🐺', unlockLevel: 8,  cooldownTurns: 3, desc: 'Invoque le Loup des Ombres — attaque 2× par tour pour 25% ATK chacune.' },
+    { id: 'inv_rep3', name: 'Invoquer Golem de Pierre', emoji: '🪨', unlockLevel: 15, cooldownTurns: 3, desc: 'Invoque le Golem de Pierre — absorbe 30% chance les coups à ta place.' },
+    { id: 'inv_rep4', name: 'Invoquer Esprit Vengeur',  emoji: '👻', unlockLevel: 20, cooldownTurns: 3, desc: 'Invoque l\'Esprit Vengeur — attaque en ignorant 40% DEF ennemie.' },
   ],
 };
 
@@ -1710,6 +1711,15 @@ export const CREATURE_ABILITIES = {
 
 // Multiplicateur de maîtrise des créatures (identique aux sorts)
 export const CREATURE_MASTERY_MULTIPLIERS = [1.0, 1.10, 1.20, 1.35, 1.50];
+
+// Stats des 3 créatures de départ — recalculées à chaque invocation depuis
+// l'ATK/HP max du joueur au moment du combat (au lieu des valeurs figées en DB),
+// pour que les créatures restent pertinentes à tout niveau de progression.
+export const CREATURE_SCALING = {
+  'Loup des Ombres': { atkPct: 0.45, hpPct: 0.25 },
+  'Golem de Pierre':  { atkPct: 0.20, hpPct: 0.60 },
+  'Esprit Vengeur':   { atkPct: 0.65, hpPct: 0.20 },
+};
 
 // ─── TUTORIEL NOUVEAUX JOUEURS ────────────────────────────────────────────────
 export async function sendTutorialTip(userId, flag, channel, message) {

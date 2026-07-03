@@ -54,6 +54,7 @@ import {
   CREATURE_MASTERY_MULTIPLIERS,
   getMasteryLevel,
   CREATURE_ABILITIES,
+  CREATURE_SCALING,
   ensureSummonerStarters,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
@@ -596,6 +597,15 @@ export async function processInvocateurPostCombat(player, state, monster) {
       }
     }
   }
+
+  // Créatures mortes ce combat — marquées hp=0 en DB (jamais supprimées de la
+  // collection). Restaurées automatiquement au combat suivant (voir startCombat).
+  for (const name of (state.invDeadThisCombat || [])) {
+    await pool.query(
+      'UPDATE summoner_collection SET hp = 0 WHERE user_id = $1 AND creature_name = $2',
+      [player.user_id, name]
+    ).catch(() => {});
+  }
 }
 
 // ─── MULTI-MOB HELPERS ───────────────────────────────────────────────────────
@@ -1047,9 +1057,14 @@ export function computeSkillDamage(
   // ── INVOCATEUR ───────────────────────────────────────────────────────────────
   // Tous les sorts Invocateur n'infligent pas de dégâts directs au joueur —
   // leurs dégâts viennent des créatures invoquées, gérées dans le tick dédié.
-  if (skillId === "inv_rep1") return 0;
+  if (skillId === "inv_rep1") {
+    const activeCount = state?.invActiveCreatures?.length || 0;
+    const mult = 1.20 + (activeCount * 0.15);
+    return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * mult);
+  }
   if (skillId === "inv_rep2") return 0;
   if (skillId === "inv_rep3") return 0;
+  if (skillId === "inv_rep4") return 0;
   if (skillId === "inv_1") return 0;
   if (skillId === "inv_2") return 0;
   if (skillId === "inv_3") return 0;
@@ -1207,6 +1222,24 @@ export function computeSkillDamage(
   return calcDamage(atk, mDef, { ignoreDef });
 }
 
+// ─── INVOCATEUR — stats d'une créature recalculées depuis l'ATK/HP max du ──────
+// joueur au moment du combat (au lieu des valeurs figées en DB) : les 3
+// créatures de départ ont un ratio fixe (CREATURE_SCALING), les créatures
+// capturées scalent selon leurs base_atk/base_hp propres.
+function computeCreatureStats(state, row) {
+  const effectiveAtk = state.baseAtk || 10;
+  const playerMaxHp = state.maxHp || 100;
+  const scaling = CREATURE_SCALING[row.creature_name];
+  const rawAtk = scaling
+    ? Math.floor(effectiveAtk * scaling.atkPct)
+    : Math.floor(effectiveAtk * ((row.base_atk || 20) / 100));
+  const hp = scaling
+    ? Math.floor(playerMaxHp * scaling.hpPct)
+    : Math.floor(playerMaxHp * ((row.base_hp || 100) / 500));
+  const masteryMult = CREATURE_MASTERY_MULTIPLIERS[(row.mastery_level || 1) - 1] || 1.0;
+  return { atk: Math.floor(rawAtk * masteryMult), hp, masteryMult };
+}
+
 // ─── INVOCATEUR — invoque une créature depuis la collection préchargée ────────
 // (state.invCollectionCache, chargée une fois au début du combat — voir startCombat)
 function summonCreatureFromCache(state, creatureName, abilityOverride, extraFields = {}) {
@@ -1216,14 +1249,14 @@ function summonCreatureFromCache(state, creatureName, abilityOverride, extraFiel
   const row = (state.invCollectionCache || []).find(c => c.creature_name === creatureName);
   if (!row) return { ok: false, reason: 'not_found' };
 
-  const masteryMult = CREATURE_MASTERY_MULTIPLIERS[(row.mastery_level || 1) - 1] || 1.0;
+  const { atk, hp, masteryMult } = computeCreatureStats(state, row);
   const creature = {
     id: row.id,
     name: row.creature_name,
     ability: abilityOverride || row.ability,
-    atk: Math.floor(row.atk * masteryMult),
-    hp: row.hp,
-    maxHp: row.max_hp,
+    atk,
+    hp,
+    maxHp: hp,
     def: row.def,
     atkMult: 1.0,
     masteryMult,
@@ -1865,6 +1898,11 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
 
   // ── INVOCATEUR ─────────────────────────────────────────────────────────────
   if (skillId === 'inv_rep1') {
+    const activeCount = state.invActiveCreatures?.length || 0;
+    const bonusPct = activeCount * 15;
+    desc += `🤝 Frappe du Pacte — 120%${bonusPct ? ` +${bonusPct}%` : ''} ATK${activeCount ? ` (${activeCount} créature(s) active(s))` : ''} ! `;
+  }
+  if (skillId === 'inv_rep2') {
     const r = summonCreatureFromCache(state, 'Loup des Ombres', 'double_attack', { doubleAttack: true });
     if (r.ok) desc += `🐺 **Loup des Ombres** invoqué ! ATK: ${r.creature.atk} × 2/tour ! `;
     else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
@@ -1872,7 +1910,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     else if (r.reason === 'dead') desc += `❌ Le Loup des Ombres est mort ce combat ! `;
     else desc += `❌ Loup des Ombres introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
   }
-  if (skillId === 'inv_rep2') {
+  if (skillId === 'inv_rep3') {
     const r = summonCreatureFromCache(state, 'Golem de Pierre', 'tank', { shieldChance: 0.30 });
     if (r.ok) desc += `🪨 **Golem de Pierre** invoqué ! Il absorbera les coups (30% chance) ! `;
     else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
@@ -1880,7 +1918,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     else if (r.reason === 'dead') desc += `❌ Le Golem de Pierre est mort ce combat ! `;
     else desc += `❌ Golem introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
   }
-  if (skillId === 'inv_rep3') {
+  if (skillId === 'inv_rep4') {
     const r = summonCreatureFromCache(state, 'Esprit Vengeur', 'ignore_def_40', { ignoreDefPct: 0.40 });
     if (r.ok) desc += `👻 **Esprit Vengeur** invoqué ! Il ignore 40% DEF ennemie ! `;
     else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
@@ -1970,10 +2008,10 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
       state.invUltUsed = true;
       let summoned = 0;
       for (const row of (state.invCollectionCache || [])) {
-        const masteryMult = CREATURE_MASTERY_MULTIPLIERS[(row.mastery_level || 1) - 1] || 1.0;
+        const { atk, hp, masteryMult } = computeCreatureStats(state, row);
         state.invActiveCreatures.push({
           id: row.id, name: row.creature_name, ability: row.ability,
-          atk: Math.floor(row.atk * masteryMult), hp: row.hp, maxHp: row.max_hp, def: row.def,
+          atk, hp, maxHp: hp, def: row.def,
           atkMult: 1.0, masteryMult, masteryLevel: row.mastery_level || 1, isAlive: true, tempTurns: 3,
         });
         state.invCreaturesThatFought?.add(row.creature_name);
@@ -2463,6 +2501,12 @@ async function startCombat(state, msg, player, mode) {
     let invCollectionCache = [];
     let invCaptureModePending = false;
     if (player.specialization === 'invocateur') {
+      // Créatures mortes lors d'un combat précédent (hp=0 en DB) — jamais
+      // perdues définitivement, elles sont restaurées à max_hp avant chaque combat.
+      await pool.query(
+        `UPDATE summoner_collection SET hp = max_hp WHERE user_id = $1 AND hp <= 0`,
+        [userId]
+      ).catch(() => {});
       const { rows: collRows } = await pool.query(
         'SELECT * FROM summoner_collection WHERE user_id = $1',
         [userId]
@@ -2519,6 +2563,7 @@ async function startCombat(state, msg, player, mode) {
       phase: "combat_interactive",
       userId,
       username: player.username,
+      specialization: player.specialization || null,
       skillPage: 0,
       // Multi-mobs
       monsters: generatedMobs,
@@ -3320,12 +3365,17 @@ function buildCombatEmbed(state, spriteFilename = null) {
   if (namedStr) monsterSection.push(namedStr);
   if (traitStr) monsterSection.push(traitStr);
 
+  // Invocateur — mode Capture d'Âme actif : indique quels monstres sont capturables
+  const captureModeOn = state.specialization === 'invocateur' && state.invCaptureMode === true;
+  const captureMark = (mob) => (captureModeOn && CAPTURABLE_MONSTERS[mob.baseName || mob.name]) ? '🔮 ' : '';
+  const captureTag = (mob) => (captureModeOn && CAPTURABLE_MONSTERS[mob.baseName || mob.name]) ? ' (capturable)' : '';
+
   if (monsters?.length > 1) {
     for (const mob of monsters) {
       if (mob.alive) {
         const isTarget = mob.id === (targetIndex ?? 0);
         const targetMark = isTarget ? ' **◄ CIBLE**' : '';
-        monsterSection.push(`${mob.emoji} **${mob.name}** ${hpBar(mob.hp, mob.maxHp, 8)} ${mob.hp}/${mob.maxHp}${targetMark}`);
+        monsterSection.push(`${captureMark(mob)}${mob.emoji} **${mob.name}** ${hpBar(mob.hp, mob.maxHp, 8)} ${mob.hp}/${mob.maxHp}${targetMark}${captureTag(mob)}`);
         const mobStates = [
           mob.bleedTurns > 0 ? `🩸 Saignement (${mob.bleedTurns})` : "",
           mob.cursed ? `🟣 Maudit` : "",
@@ -3344,7 +3394,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
     const hp = monsters?.[0]?.hp ?? mHp;
     const maxH = monsters?.[0]?.maxHp ?? monsterMaxHp;
     if (m.skill_name) monsterSection.push(`⚡ **${m.skill_name}** (CD:${m.skill_cooldown})`);
-    monsterSection.push(`${m.emoji}${variantLabel} **${m.name}** ${hpBar(hp, maxH, 8)} ${hp}/${maxH}`);
+    monsterSection.push(`${captureMark(m)}${m.emoji}${variantLabel} **${m.name}** ${hpBar(hp, maxH, 8)} ${hp}/${maxH}${captureTag(m)}`);
     const mono = monsters?.[0];
     const mobStates = [
       mono?.bleedTurns > 0 ? `🩸 Saignement (${mono.bleedTurns})` : "",
@@ -3476,7 +3526,10 @@ async function resolveInvocateurSelection(msg, state, player, skillId) {
     const activeNames = new Set(state.invActiveCreatures.map(c => c.name));
     candidates = (state.invCollectionCache || [])
       .filter(c => !activeNames.has(c.creature_name) && !state.invDeadThisCombat?.has(c.creature_name))
-      .map(c => ({ name: c.creature_name, atk: Math.floor(c.atk), hp: c.max_hp, ability: c.ability }));
+      .map(c => {
+        const preview = computeCreatureStats(state, c);
+        return { name: c.creature_name, atk: preview.atk, hp: preview.hp, ability: c.ability };
+      });
   } else if (skillId === 'inv_5') {
     candidates = state.invActiveCreatures
       .filter(c => c.isAlive)
@@ -3738,7 +3791,8 @@ async function handleCombatTurn(btn, state, msg, player) {
       const times = isDouble ? 2 : 1;
       for (let t = 0; t < times; t++) {
         const effectiveDef = tgtMob ? Math.floor(tgtMob.def * (1 - (u.ignoreDefPct || 0))) : Math.floor(mDef * (1 - (u.ignoreDefPct || 0)));
-        const uAtkMod = necAtkBonus * (u.atkMult || 1);
+        const summonMult = 1 + ((state.itemSummonPower || 0) / 100);
+        const uAtkMod = necAtkBonus * (u.atkMult || 1) * summonMult;
         const udmg = Math.max(1, Math.floor(u.atk * uAtkMod) - effectiveDef);
         if (u.role === 'minor_lich' && tgtMob) {
           const debP = u.debuffPct || 0.15;
@@ -3809,7 +3863,8 @@ async function handleCombatTurn(btn, state, msg, player) {
     const critMult = state.wolfCritThisTurn ? 2 : 1;
     const tripleCount = state.wolfTripleThisTurn ? 3 : 1;
     const predatorMult = state.rngPredator ? 1.30 : 1;
-    const wolfDmg = Math.floor(atk * (state.wolfAtk || 0.25) * furyMult * critMult * predatorMult) * totalWolves * tripleCount;
+    const summonMult = 1 + ((state.itemSummonPower || 0) / 100);
+    const wolfDmg = Math.floor(atk * (state.wolfAtk || 0.25) * furyMult * critMult * predatorMult * summonMult) * totalWolves * tripleCount;
     mHp -= wolfDmg;
     if (state.monsters?.[state.targetIndex]) state.monsters[state.targetIndex].hp = Math.max(0, mHp);
     if (state.wolfExtraTurns > 0) state.wolfExtraTurns--;
@@ -3823,9 +3878,10 @@ async function handleCombatTurn(btn, state, msg, player) {
     const tgtFor = state.monsters?.[state.targetIndex];
     const attackTimes = state.forSalveThisTurn ? 2 : 1;
     state.forSalveThisTurn = false;
+    const forSummonMult = 1 + ((state.itemSummonPower || 0) / 100);
     for (const turret of state.forTurrets) {
       for (let at = 0; at < attackTimes; at++) {
-        const tAtk = Math.max(1, Math.floor(turret.atk * (turret.atkMult || 1)) - Math.floor(mDef * 0.3));
+        const tAtk = Math.max(1, Math.floor(turret.atk * (turret.atkMult || 1) * forSummonMult) - Math.floor(mDef * 0.3));
         if (tgtFor && tgtFor.alive) {
           tgtFor.hp = Math.max(0, tgtFor.hp - tAtk);
           mHp = tgtFor.hp;
@@ -3833,7 +3889,7 @@ async function handleCombatTurn(btn, state, msg, player) {
           if (tgtFor.hp <= 0) checkMobDeath(tgtFor, state, combatLog, true);
         } else mHp = Math.max(0, mHp - tAtk);
         if (state.forDoubleShot && Math.random() < 0.30) {
-          const bonus = Math.max(1, Math.floor(turret.atk * (turret.atkMult || 1)) - Math.floor(mDef * 0.3));
+          const bonus = Math.max(1, Math.floor(turret.atk * (turret.atkMult || 1) * forSummonMult) - Math.floor(mDef * 0.3));
           if (tgtFor && tgtFor.alive) { tgtFor.hp = Math.max(0, tgtFor.hp - bonus); mHp = tgtFor.hp; }
           else mHp = Math.max(0, mHp - bonus);
         }
@@ -3889,13 +3945,14 @@ async function handleCombatTurn(btn, state, msg, player) {
         const packBonus = state.invPackInstinct
           ? 1 + (state.invActiveCreatures.filter(c => c.isAlive).length * state.invPackInstinct)
           : 1.0;
+        const summonMult = 1 + ((state.itemSummonPower || 0) / 100);
 
         let creatureDmg;
         if (creature.ignoreDefPct) {
           const defIgnored = Math.floor(tgtInv.def * creature.ignoreDefPct);
-          creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus) - tgtInv.def + defIgnored);
+          creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus * summonMult) - tgtInv.def + defIgnored);
         } else {
-          creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus) - Math.floor(tgtInv.def * 0.5));
+          creatureDmg = Math.max(1, Math.floor(creature.atk * creature.atkMult * packBonus * summonMult) - Math.floor(tgtInv.def * 0.5));
         }
 
         const attacks = creature.doubleAttack ? 2 : (creature.tripleAttackThisTurn ? 3 : 1);
@@ -4104,8 +4161,8 @@ async function handleCombatTurn(btn, state, msg, player) {
       'cha_rep2','cha_rep3',
       'for_rep1','for_rep2','for_rep4','for_rep5',
       'pal_r3',
-      // Invocateur — invocations et buffs/debuffs purs (nec_rep2 exclu exprès : drain avec dégâts)
-      'inv_rep1','inv_rep2','inv_rep3',
+      // Invocateur — invocations et buffs/debuffs purs (inv_rep1 exclu exprès : dégâts directs)
+      'inv_rep2','inv_rep3','inv_rep4',
       'inv_1','inv_2','inv_3','inv_4','inv_5','inv_6','inv_7','inv_8','inv_ult',
       'inv_choice_12a','inv_choice_15a','inv_choice_21a','inv_choice_21b',
     ]);

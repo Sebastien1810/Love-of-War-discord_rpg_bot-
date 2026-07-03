@@ -592,7 +592,7 @@ function handleMobHpZero(mHp, state, combatLog, isNecro) {
 }
 
 // ─── checkMobDeath — marque un mob mort, absorbe l'âme, retarget, détecte victoire ──
-function checkMobDeath(mob, state, combatLog, isNecro = false) {
+export function checkMobDeath(mob, state, combatLog, isNecro = false) {
   if (!mob || mob.hp > 0 || !mob.alive) return false;
   mob.hp = 0;
   mob.alive = false;

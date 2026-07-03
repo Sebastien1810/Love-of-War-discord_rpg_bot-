@@ -7,7 +7,7 @@ import {
 } from 'discord.js';
 import { pool } from './database.js';
 import { activePvpUsers } from './pvp.js';
-import { activeCombatUsers, rollLootForVictory, computeSkillDamage } from '../commands/attack.js';
+import { activeCombatUsers, rollLootForVictory, computeSkillDamage, applySkillSideEffects, checkMobDeath } from '../commands/attack.js';
 import {
   computeStats,
   getPlayerSkillsWithChoices,
@@ -47,6 +47,54 @@ async function fetchEquipped(member) {
 
 function parseSkillId(customId, userId) {
   return parseSkillIdFromCustomId(customId, 'gc', userId);
+}
+
+// État persistant PAR JOUEUR entre ses tours (buffs/debuffs/invocations propres
+// à ce membre). Les DoT infligés à un monstre (poison/brûlure) vivent sur le
+// monstre lui-même (state.monsters[i]), pas ici — ce sont des effets partagés,
+// pas des effets subis par le joueur.
+function createPlayerState() {
+  return {
+    // Buffs/debuffs sur le joueur
+    immuneTurns: 0,
+    dmgReducePct: 0, dmgReduceTurns: 0,
+    absorbPct: 0, absorbTurns: 0, absorbUsed: false,
+    brsRageAtkBonus: 0, brsRageTurns: 0,
+    brsLifestealPct: 0, brsLifestealTurns: 0,
+    brdAtkBuff: 0, brdAtkBuffTurns: 0,
+    dkAtkMult: 1, dkAtkTurns: 0,
+    dkConvertPct: 0, dkConvertTurns: 0,
+    ignoreDefTurns: 0,
+    barRegenTurns: 0,
+    familiarTurns: 0, familiarAtk: 0, familiarCount: 0,
+    condemned: false, condemnedTurns: 0,
+    // Débuff monstre posé par ce joueur (def réduite + durée + valeur d'origine)
+    mDefPreDebuff: 0, mDefDebuffPct: 0, mDefDebuffTurns: 0,
+    // Cooldowns de sorts (déjà gérés séparément dans state.skillCooldowns,
+    // conservé ici pour compat avec applySkillSideEffects qui le référence)
+    skillCooldowns: {},
+    // Nécromancien
+    necUndeads: [], necMaxUndead: 3, necDeathBonus: 0,
+    necMiasmeActive: false, necMiasmeDmg: 0,
+    necEliteSummons: false, necSkeletonWarrior: false, necArcherFast: false,
+    necAutoSummon: false, necLifeLink: false, necDeathAura: false, necUltUsed: false,
+    // Forgeur
+    forTurrets: [], forBombTicks: [], forMaxTurrets: 5,
+    forArmorActive: false, forArmorAbsorbPct: 0, forSalveThisTurn: false, forSuraTurns: 0,
+    // Rôdeur
+    wolfActive: false, wolfAtk: 0,
+    wolfExtraTurns: 0, wolfExtraCount: 0,
+    wolfFuryTurns: 0, wolfFuryMult: 3,
+    wolfCritThisTurn: false, wolfTripleThisTurn: false,
+    // Élémentaliste
+    eleFireActive: false, eleFireTurns: 0,
+    eleIceActive: false, eleIceTurns: 0,
+    eleLightningActive: false, eleLightningTurns: 0,
+    // Chasseur de primes
+    bntGoldBonus: 1, bntXpBonus: 1, bntExtraLoot: 0,
+    // Maîtrise
+    masteryMap: {},
+  };
 }
 
 // Sous-objet des cooldowns d'un membre, extrait de state.skillCooldowns
@@ -152,6 +200,23 @@ async function processMonstersTurn(state, client) {
     state.victory = false;
     return;
   }
+
+  // Poison/brûlure infligés par les joueurs — tick une fois par round complet
+  for (const mob of state.monsters.filter(m => m.alive)) {
+    if (mob.poisonTurns > 0) {
+      mob.hp = Math.max(0, mob.hp - mob.poisonDmg);
+      mob.poisonTurns--;
+      state.logs.push(`☠️ **${mob.name}** — poison **${mob.poisonDmg}** dégâts`);
+      checkMobDeath(mob, state, state.logs, false);
+    }
+    if (mob.alive && mob.burnTurns > 0) {
+      mob.hp = Math.max(0, mob.hp - mob.burnDmg);
+      mob.burnTurns--;
+      state.logs.push(`🔥 **${mob.name}** — brûlure **${mob.burnDmg}** dégâts`);
+      checkMobDeath(mob, state, state.logs, false);
+    }
+  }
+  if (state.combatOver) return;
 
   for (const mob of state.monsters.filter(m => m.alive)) {
     const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
@@ -330,40 +395,132 @@ async function processGroupTurn(state, customId, group, client) {
     state.skillPages = state.skillPages || {};
     state.skillPages[currentMember.user_id] = 0;
 
+    const ps = state.playerStates[currentMember.user_id];
+
+    // ─── Tick des buffs/debuffs du joueur en début de tour ─────────────────────
+    if (ps.immuneTurns > 0) ps.immuneTurns--;
+    if (ps.dmgReduceTurns > 0) ps.dmgReduceTurns--; else ps.dmgReducePct = 0;
+    if (ps.absorbTurns > 0) ps.absorbTurns--; else ps.absorbPct = 0;
+    if (ps.brsRageTurns > 0) { ps.brsRageTurns--; if (ps.brsRageTurns === 0) ps.brsRageAtkBonus = 0; }
+    if (ps.brsLifestealTurns > 0) ps.brsLifestealTurns--; else ps.brsLifestealPct = 0;
+    if (ps.brdAtkBuffTurns > 0) { ps.brdAtkBuffTurns--; if (ps.brdAtkBuffTurns === 0) ps.brdAtkBuff = 0; }
+    if (ps.dkAtkTurns > 0) { ps.dkAtkTurns--; if (ps.dkAtkTurns === 0) ps.dkAtkMult = 1; }
+    if (ps.dkConvertTurns > 0) ps.dkConvertTurns--; else ps.dkConvertPct = 0;
+    if (ps.ignoreDefTurns > 0) ps.ignoreDefTurns--;
+    if (ps.wolfFuryTurns > 0) ps.wolfFuryTurns--;
+    if (ps.wolfExtraTurns > 0) ps.wolfExtraTurns--;
+    if (ps.eleFireTurns > 0)      { ps.eleFireTurns--;      if (!ps.eleFireTurns) ps.eleFireActive = false; }
+    if (ps.eleIceTurns > 0)       { ps.eleIceTurns--;       if (!ps.eleIceTurns) ps.eleIceActive = false; }
+    if (ps.eleLightningTurns > 0) { ps.eleLightningTurns--; if (!ps.eleLightningTurns) ps.eleLightningActive = false; }
+    if (ps.condemnedTurns > 0) { ps.condemnedTurns--; if (ps.condemnedTurns === 0) ps.condemned = false; }
+    if (ps.forSuraTurns > 0) ps.forSuraTurns--;
+
+    // Débuff DEF posé par ce joueur sur le monstre courant — revert à expiration
+    if (ps.mDefDebuffTurns > 0 && ps.mDefDebuffTurns < 999) {
+      ps.mDefDebuffTurns--;
+      if (ps.mDefDebuffTurns === 0 && ps.mDefPreDebuff) {
+        if (target) target.def = ps.mDefPreDebuff;
+        ps.mDefPreDebuff = 0;
+      }
+    }
+
+    // Régénération (Barde)
+    if (ps.barRegenTurns > 0) {
+      const barRegen = Math.floor(currentMember.maxHp * 0.05);
+      currentMember.hp = Math.min(currentMember.maxHp, currentMember.hp + barRegen);
+      ps.barRegenTurns--;
+      state.logs.push(`🎻 **${currentMember.username}** — Mélodie Guerrière +${barRegen} HP`);
+    }
+
+    // Multiplicateurs d'ATK actifs (Rage Berserker, buff Barde, Pacte DK)
+    const brsRageMult = ps.brsRageTurns > 0 ? 1 + (ps.brsRageAtkBonus || 0) / 100 : 1;
+    const brdMult = ps.brdAtkBuffTurns > 0 ? 1 + (ps.brdAtkBuff || 0) / 100 : 1;
+    const dkMult = ps.dkAtkTurns > 0 ? (ps.dkAtkMult || 1) : 1;
+    const effectiveAtk = Math.floor(stats.atk * brsRageMult * brdMult * dkMult);
+    const effIgnoreDef = ps.ignoreDefTurns > 0 ? 100 : 0;
+
     let dmg;
+    let sideDesc = '';
+    // Contexte hybride passé à applySkillSideEffects/checkMobDeath : combine
+    // l'état persistant du joueur (ps) avec le contexte du monstre ciblé et
+    // les références partagées (monsters/targetIndex/combatOver).
+    const hybridState = {
+      ...ps,
+      monsters: state.monsters,
+      targetIndex: state.targetIndex,
+      combatOver: state.combatOver,
+      pHp: currentMember.hp,
+      maxHp: currentMember.maxHp,
+      baseAtk: effectiveAtk,
+      username: currentMember.username,
+      mHp: target.hp, mAtk: target.atk, mDef: target.def, monsterMaxHp: target.maxHp,
+      poisonTurns: target.poisonTurns || 0, poisonDmg: target.poisonDmg || 0,
+      burnTurns: target.burnTurns || 0, burnDmg: target.burnDmg || 0,
+      isNamedMonster: target.isNamed || false,
+    };
+
     if (skillId && !(memberCooldowns[skillId] > 0)) {
       const skill = skills.find(s => s.id === skillId);
       if (skill) {
         const pow = skillPower(skillId, currentMember.level);
-        // Vrai calcul de dégâts par sort/spé (identique au solo), au lieu d'un
-        // multiplicateur plat générique. Les mécaniques à état (tourelles,
-        // invocations, poison/brûlure persistants) ne sont pas encore portées
-        // en groupe — ignoreDef=0 et state=null pour ces skills, qui retombent
-        // sur leur comportement de base (souvent 0 dégât pour les sorts utilitaires).
-        dmg = Math.max(0, computeSkillDamage(skillId, pow, stats.atk, target.def, 0, target.hp, target.maxHp));
+        // Vrai calcul de dégâts par sort/spé (identique au solo), avec accès à
+        // l'état du joueur (tourelles/invocations/loup) pour les sorts qui en dépendent.
+        dmg = Math.max(0, computeSkillDamage(skillId, pow, effectiveAtk, target.def, effIgnoreDef, target.hp, target.maxHp, hybridState));
         state.skillCooldowns[`${currentMember.user_id}_${skill.id}`] = skill.cooldownTurns || 3;
+
+        const specs = currentMember.skill_specs || {};
+        sideDesc = applySkillSideEffects(skillId, pow, hybridState, dmg, specs);
+
         state.logs.push(dmg > 0
-          ? `⚡ **${currentMember.username}** utilise **${skill.name}** → **${dmg}** dégâts !`
-          : `⚡ **${currentMember.username}** utilise **${skill.name}** !`);
+          ? `⚡ **${currentMember.username}** utilise **${skill.name}** → **${dmg}** dégâts !${sideDesc ? ' ' + sideDesc : ''}`
+          : `⚡ **${currentMember.username}** utilise **${skill.name}** !${sideDesc ? ' ' + sideDesc : ''}`);
       } else {
-        dmg = Math.max(1, Math.floor(calcDamage(stats.atk, target.def) * (0.85 + Math.random() * 0.30)));
+        dmg = Math.max(1, Math.floor(calcDamage(effectiveAtk, target.def) * (0.85 + Math.random() * 0.30)));
         state.logs.push(`⚔️ **${currentMember.username}** attaque **${target.name}** → **${dmg}** dégâts !`);
       }
     } else {
-      dmg = Math.max(1, Math.floor(calcDamage(stats.atk, target.def) * (0.85 + Math.random() * 0.30)));
+      dmg = Math.max(1, Math.floor(calcDamage(effectiveAtk, target.def) * (0.85 + Math.random() * 0.30)));
       state.logs.push(`⚔️ **${currentMember.username}** attaque **${target.name}** → **${dmg}** dégâts !`);
     }
 
-    target.hp = Math.max(0, target.hp - dmg);
-    if (state.monsters[state.targetIndex]) state.monsters[state.targetIndex].hp = target.hp;
-
-    if (target.hp <= 0) {
-      target.alive = false;
-      target.hp = 0;
-      state.logs.push(`💀 **${target.name}** est vaincu !`);
-      const nextMob = state.monsters.find(m => m.alive);
-      if (nextMob) state.targetIndex = nextMob.id;
+    // Répercute sur le monstre ciblé les effets posés par le sort (debuffs
+    // ATK/DEF, poison/brûlure) — partagés, donc écrits directement sur l'objet.
+    if (target.alive) {
+      target.atk = hybridState.mAtk;
+      target.def = hybridState.mDef;
+      target.poisonTurns = hybridState.poisonTurns;
+      target.poisonDmg = hybridState.poisonDmg;
+      target.burnTurns = hybridState.burnTurns;
+      target.burnDmg = hybridState.burnDmg;
+      // Mémorise la valeur DEF d'avant debuff pour pouvoir la restaurer à expiration
+      if (hybridState.mDefDebuffTurns > 0 && !ps.mDefPreDebuff) {
+        ps.mDefPreDebuff = target.atk === hybridState.mAtk ? target.def : ps.mDefPreDebuff;
+      }
+      target.hp = Math.max(0, target.hp - dmg);
     }
+
+    // Récupère les HP joueur modifiés par applySkillSideEffects (soins/sacrifices/poison propre)
+    currentMember.hp = Math.max(0, Math.min(currentMember.maxHp, hybridState.pHp));
+
+    // Réintègre l'état persistant du joueur (invocations, tourelles, buffs...)
+    // sans les propriétés partagées/contextuelles déjà traitées ci-dessus.
+    const {
+      monsters: _hsMonsters, targetIndex: _hsTargetIndex, combatOver: _hsCombatOver,
+      pHp: _hsPHp, maxHp: _hsMaxHp, baseAtk: _hsBaseAtk, username: _hsUsername,
+      mHp: _hsMHp, mAtk: _hsMAtk, mDef: _hsMDef, monsterMaxHp: _hsMonsterMaxHp,
+      poisonTurns: _hsPoisonTurns, poisonDmg: _hsPoisonDmg, burnTurns: _hsBurnTurns, burnDmg: _hsBurnDmg,
+      isNamedMonster: _hsIsNamedMonster,
+      ...restPs
+    } = hybridState;
+    state.playerStates[currentMember.user_id] = restPs;
+
+    // checkMobDeath marque la mort, absorbe l'âme (necro), retargete et pousse le log —
+    // on lui passe un contexte lié à state pour que le retarget/combatOver soient partagés.
+    const deathCtx = { pHp: currentMember.hp, maxHp: currentMember.maxHp, necSouls: restPs.necSouls, monsters: state.monsters, targetIndex: state.targetIndex, combatOver: state.combatOver };
+    checkMobDeath(target, deathCtx, state.logs, currentMember.specialization === 'necro');
+    state.targetIndex = deathCtx.targetIndex;
+    state.combatOver = deathCtx.combatOver;
+    restPs.necSouls = deathCtx.necSouls;
 
     // Décrémente cooldowns du joueur actuel
     if (state.skillCooldowns) {
@@ -536,10 +693,14 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
     });
   }
 
+  const playerStates = {};
+  for (const m of memberStates) playerStates[m.user_id] = createPlayerState();
+
   const state = {
     groupId,
     monsters,
     members:          memberStates,
+    playerStates,
     targetIndex:      0,
     currentTurnIndex: 0,
     zoneKey:          zone,

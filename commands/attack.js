@@ -54,6 +54,7 @@ import {
   CREATURE_MASTERY_MULTIPLIERS,
   getMasteryLevel,
   CREATURE_ABILITIES,
+  ensureSummonerStarters,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
@@ -1869,7 +1870,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
     else if (r.reason === 'already_active') desc += `❌ Le Loup des Ombres est déjà invoqué ! `;
     else if (r.reason === 'dead') desc += `❌ Le Loup des Ombres est mort ce combat ! `;
-    else desc += `❌ Loup des Ombres introuvable dans ta collection ! `;
+    else desc += `❌ Loup des Ombres introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
   }
   if (skillId === 'inv_rep2') {
     const r = summonCreatureFromCache(state, 'Golem de Pierre', 'tank', { shieldChance: 0.30 });
@@ -1877,7 +1878,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
     else if (r.reason === 'already_active') desc += `❌ Le Golem de Pierre est déjà invoqué ! `;
     else if (r.reason === 'dead') desc += `❌ Le Golem de Pierre est mort ce combat ! `;
-    else desc += `❌ Golem introuvable dans ta collection ! `;
+    else desc += `❌ Golem introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
   }
   if (skillId === 'inv_rep3') {
     const r = summonCreatureFromCache(state, 'Esprit Vengeur', 'ignore_def_40', { ignoreDefPct: 0.40 });
@@ -1885,7 +1886,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     else if (r.reason === 'max') desc += `❌ Maximum de créatures actives atteint ! `;
     else if (r.reason === 'already_active') desc += `❌ L'Esprit Vengeur est déjà invoqué ! `;
     else if (r.reason === 'dead') desc += `❌ L'Esprit Vengeur est mort ce combat ! `;
-    else desc += `❌ Esprit introuvable dans ta collection ! `;
+    else desc += `❌ Esprit introuvable dans ta collection ! Utilise /collection pour vérifier tes créatures. `;
   }
   if (skillId === 'inv_1') {
     // state.invPendingChoice est posé par resolveInvocateurSelection() dans
@@ -2467,6 +2468,17 @@ async function startCombat(state, msg, player, mode) {
         [userId]
       );
       invCollectionCache = collRows;
+      // Filet de sécurité — collection vide malgré la spécialisation (échec
+      // silencieux passé) : insère les 3 créatures de départ et recharge.
+      if (!invCollectionCache.length) {
+        console.warn(`[INVOCATEUR] Collection vide pour ${userId} — insertion des créatures de départ`);
+        await ensureSummonerStarters(userId).catch(err => console.error('[INVOCATEUR] ensureSummonerStarters:', err.message));
+        const { rows: reloaded } = await pool.query(
+          'SELECT * FROM summoner_collection WHERE user_id = $1',
+          [userId]
+        );
+        invCollectionCache = reloaded;
+      }
       invCaptureModePending = !!player.summoner_capture_pending;
       if (invCaptureModePending) {
         await pool.query('UPDATE players SET summoner_capture_pending = false WHERE user_id = $1', [userId]).catch(() => {});

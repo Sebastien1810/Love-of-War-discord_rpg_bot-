@@ -1664,6 +1664,22 @@ export const SUMMONER_STARTER_CREATURES = [
   },
 ];
 
+// Garantit que les 3 créatures de départ existent pour un Invocateur —
+// filet de sécurité si la collection est vide (spécialisation antérieure au
+// try/catch du bouton Kael, ou tout autre échec silencieux passé).
+// Idempotent (ON CONFLICT DO NOTHING), partagé par attack.js et group_combat.js.
+export async function ensureSummonerStarters(userId) {
+  for (const creature of SUMMONER_STARTER_CREATURES) {
+    await pool.query(
+      `INSERT INTO summoner_collection
+        (user_id, creature_name, creature_source, base_atk, base_hp, base_def, atk, hp, max_hp, def, ability)
+       VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $5, $6, $7)
+       ON CONFLICT (user_id, creature_name) DO NOTHING`,
+      [userId, creature.name, creature.source, creature.base_atk, creature.base_hp, creature.base_def, creature.ability],
+    );
+  }
+}
+
 // Monstres capturables et leurs stats de base (avant l'application du malus
 // de capture ×0.5 — voir processVictory)
 export const CAPTURABLE_MONSTERS = {

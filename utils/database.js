@@ -757,6 +757,27 @@ export async function initDatabase() {
       ALTER TABLE players ADD COLUMN IF NOT EXISTS summoner_capture_pending BOOLEAN DEFAULT false;
     `);
 
+    // Réparation — certains joueurs devenus Invocateur avant l'ajout du
+    // try/catch sur le bouton Kael ont pu se retrouver sans leurs 3 créatures
+    // de départ (échec silencieux en cours de boucle). Idempotent (ON CONFLICT
+    // DO NOTHING) — s'exécute à chaque démarrage sans effet si déjà complet.
+    await client.query(`
+      INSERT INTO summoner_collection
+        (user_id, creature_name, creature_source,
+         base_atk, base_hp, base_def,
+         atk, hp, max_hp, def, ability)
+      SELECT p.user_id, c.name, 'starter',
+        c.atk, c.hp, c.def, c.atk, c.hp, c.hp, c.def, c.ability
+      FROM players p
+      CROSS JOIN (VALUES
+        ('Loup des Ombres', 30, 200, 8, 'double_attack'),
+        ('Golem de Pierre', 15, 400, 25, 'tank'),
+        ('Esprit Vengeur', 45, 150, 5, 'ignore_def_40')
+      ) AS c(name, atk, hp, def, ability)
+      WHERE p.specialization = 'invocateur'
+      ON CONFLICT (user_id, creature_name) DO NOTHING;
+    `).catch(err => console.warn('[DB] Réparation collection Invocateur:', err.message));
+
     const { rows: questCount } = await client.query('SELECT COUNT(*) FROM quests');
     if (parseInt(questCount[0].count) === 0) {
       await client.query(`

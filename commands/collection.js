@@ -8,7 +8,7 @@ import {
   ComponentType,
 } from 'discord.js';
 import { pool, getPlayer } from '../utils/database.js';
-import { CREATURE_ABILITIES } from '../utils/game.js';
+import { CREATURE_ABILITIES, ensureSummonerStarters } from '../utils/game.js';
 
 const CREATURE_EMOJI = {
   'Loup des Ombres':   '🐺',
@@ -59,6 +59,53 @@ export async function execute(interaction) {
     'SELECT * FROM summoner_collection WHERE user_id = $1 ORDER BY created_at ASC',
     [userId]
   );
+
+  if (!creatures.length) {
+    const emptyMsg = await interaction.editReply({
+      embeds: [
+        new EmbedBuilder()
+          .setTitle(`📚 Ta Collection — ${player.username}`)
+          .setColor(0x9b59b6)
+          .setDescription(
+            'Ta collection est vide.\nSi tu viens de devenir Invocateur, utilise **/specialize** à nouveau\nou contacte un admin.',
+          ),
+      ],
+      components: [
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId('coll_recover')
+            .setLabel('🔄 Récupérer mes créatures de base')
+            .setStyle(ButtonStyle.Primary),
+        ),
+      ],
+    });
+
+    const emptyCollector = emptyMsg.createMessageComponentCollector({
+      componentType: ComponentType.Button,
+      time: 60000,
+      filter: (i) => i.user.id === userId,
+      max: 1,
+    });
+
+    emptyCollector.on('collect', async (i) => {
+      await i.deferUpdate();
+      await ensureSummonerStarters(userId).catch(err => console.error('[COLLECTION] ensureSummonerStarters:', err.message));
+      await i.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setTitle('🔄 Créatures récupérées !')
+            .setColor(0x2ecc71)
+            .setDescription('🐺 Loup des Ombres\n🪨 Golem de Pierre\n👻 Esprit Vengeur\n\nRelance `/collection` pour les voir.'),
+        ],
+        components: [],
+      });
+    });
+
+    emptyCollector.on('end', (_, reason) => {
+      if (reason === 'time') emptyMsg.edit({ components: [] }).catch(() => {});
+    });
+    return;
+  }
 
   const maxCollection = player.level >= 20 ? 7 : 6;
 

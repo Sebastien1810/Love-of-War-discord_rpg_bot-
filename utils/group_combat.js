@@ -18,6 +18,7 @@ import {
   MONSTER_MATERIALS,
   RARITY,
   processLevelUp,
+  ensureSummonerStarters,
 } from './game.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from './skillButtons.js';
 
@@ -838,10 +839,17 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
     // Invocateur — précharge la collection une seule fois ici (comme en solo),
     // pour éviter tout accès DB depuis applySkillSideEffects (synchrone).
     if (m.specialization === 'invocateur') {
-      const { rows: collRows } = await pool.query(
+      let { rows: collRows } = await pool.query(
         'SELECT * FROM summoner_collection WHERE user_id = $1',
         [m.user_id]
       );
+      // Filet de sécurité — collection vide malgré la spécialisation.
+      if (!collRows.length) {
+        console.warn(`[INVOCATEUR] Collection vide pour ${m.user_id} (groupe) — insertion des créatures de départ`);
+        await ensureSummonerStarters(m.user_id).catch(err => console.error('[INVOCATEUR] ensureSummonerStarters:', err.message));
+        const reloaded = await pool.query('SELECT * FROM summoner_collection WHERE user_id = $1', [m.user_id]);
+        collRows = reloaded.rows;
+      }
       playerStates[m.user_id].invCollectionCache = collRows;
       playerStates[m.user_id].invMaxActive = m.level >= 20 ? 4 : 3;
       playerStates[m.user_id].invMaxCollection = m.level >= 20 ? 7 : 6;

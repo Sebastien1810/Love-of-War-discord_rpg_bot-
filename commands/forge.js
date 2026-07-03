@@ -1,10 +1,95 @@
 import {
   SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   MessageFlags, ContainerBuilder, TextDisplayBuilder, SectionBuilder,
-  ThumbnailBuilder, SeparatorBuilder,
+  ThumbnailBuilder, SeparatorBuilder, StringSelectMenuBuilder, ComponentType,
 } from 'discord.js';
 import { pool, rollItemStats } from '../utils/database.js';
-import { RARITY, SPRITES, getSpriteAttachment, sendTutorialTip } from '../utils/game.js';
+import { RARITY, SPRITES, getSpriteAttachment, sendTutorialTip, ENCHANT_COSTS, ENCHANT_EFFECTS, ENCHANT_MAX } from '../utils/game.js';
+
+// ─── ENCHANTEMENT ─────────────────────────────────────────────────────────────
+// Redirection depuis /inventory : Discord ne permet pas d'invoquer une slash
+// command depuis un bouton, donc /inventory dépose ici l'item que le joueur
+// veut enchanter, et la prochaine ouverture de /forge saute direct à l'écran
+// de confirmation pour cet item.
+export const pendingEnchantPreselect = new Map(); // userId -> invId
+
+function enchantCost(type, currentCount) {
+  const costs = ENCHANT_COSTS[type] || ENCHANT_COSTS.accessory;
+  return currentCount < costs.length ? costs[currentCount] : null;
+}
+
+async function fetchEnchantableItems(userId, player) {
+  const ids = [player.equipped_weapon, player.equipped_armor, player.equipped_accessory].filter(Boolean);
+  if (!ids.length) return [];
+  const { rows } = await pool.query(
+    `SELECT inv.id AS inv_id, inv.enchantments, i.name, i.type, i.rarity
+     FROM inventory inv JOIN items i ON inv.item_id = i.id
+     WHERE inv.id = ANY($1) AND inv.user_id = $2`,
+    [ids, userId]
+  );
+  return rows;
+}
+
+function buildEnchantSelectContainer(items, player) {
+  const options = items.map(it => {
+    const count = (it.enchantments || []).length;
+    const cost = enchantCost(it.type, count);
+    const costStr = cost === null ? 'MAX atteint' : `${cost.toLocaleString()} or`;
+    return {
+      label: `${it.name} — ${count} enchantement(s)`.slice(0, 100),
+      description: `Coût prochain : ${costStr}`.slice(0, 100),
+      value: String(it.inv_id),
+    };
+  });
+  const text = [
+    `⚗️ **Enchanter un item**`,
+    ``,
+    `Choisis l'item équipé à enchanter :`,
+    `💰 **Or :** ${player.gold.toLocaleString()}`,
+  ].join('\n');
+  const c = new ContainerBuilder()
+    .setAccentColor(0x9b59b6)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`forge_enchant_select_${player.user_id}`)
+        .setPlaceholder("Choisis un item à enchanter...")
+        .addOptions(options),
+    ))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_leave_${player.user_id}`).setLabel('❌ Annuler').setStyle(ButtonStyle.Danger),
+    ));
+  return c;
+}
+
+function buildEnchantConfirmContainer(item, player, cost) {
+  const enchants = item.enchantments || [];
+  const list = enchants.length
+    ? enchants.map(e => {
+        const def = ENCHANT_EFFECTS.find(x => x.id === e.effect);
+        return `• ${def?.label || e.effect} — ${def?.description || ''}`;
+      }).join('\n')
+    : 'Aucun';
+  const text = [
+    `⚗️ **Enchanter ${item.name}**`,
+    ``,
+    `Enchantements actuels (${enchants.length}/${ENCHANT_MAX}) :`,
+    list,
+    ``,
+    `💰 **Coût :** ${cost.toLocaleString()} or`,
+    `🎲 L'effet sera aléatoire parmi tous les effets disponibles`,
+    `⚠️ L'effet peut se répéter sur le même item.`,
+  ].join('\n');
+  return new ContainerBuilder()
+    .setAccentColor(0x9b59b6)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_enchant_confirm_${item.inv_id}_${player.user_id}`).setLabel('✅ Confirmer').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`forge_enchant_cancel_${player.user_id}`).setLabel('❌ Annuler').setStyle(ButtonStyle.Secondary),
+    ));
+}
 
 // ─── GARETH ───────────────────────────────────────────────────────────────────
 function getGarethDialogue(player) {
@@ -74,6 +159,7 @@ function buildMainContainer(player, frags, dialogue, thumbnailUrl = null) {
       new ButtonBuilder().setCustomId(`forge_epic_${player.user_id}`).setLabel('Épique → Légendaire').setStyle(ButtonStyle.Success).setDisabled(frags < 40 || player.gold < getForgeCost('epic', player.level).gold),
     ))
     .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_enchant_${player.user_id}`).setLabel('⚗️ Enchanter un item').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId(`forge_talk_${player.user_id}`).setLabel('💬 Parler').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(`forge_leave_${player.user_id}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
     ));
@@ -83,6 +169,16 @@ function infoContainer(color, text) {
   return new ContainerBuilder()
     .setAccentColor(color)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
+}
+
+function infoContainerWithBack(color, text, userId) {
+  return new ContainerBuilder()
+    .setAccentColor(color)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_enchant_cancel_${userId}`).setLabel('🔙 Retour').setStyle(ButtonStyle.Secondary),
+    ));
 }
 
 // ─── EXECUTE ──────────────────────────────────────────────────────────────────
@@ -181,11 +277,28 @@ export async function execute(interaction) {
     return;
   }
 
+  // Redirection depuis /inventory — item pré-sélectionné pour enchantement :
+  // on saute direct à l'écran de confirmation au lieu du menu principal.
+  let initialComponents = null;
+  if (pendingEnchantPreselect.has(userId)) {
+    const preselectInvId = pendingEnchantPreselect.get(userId);
+    pendingEnchantPreselect.delete(userId);
+    const items = await fetchEnchantableItems(userId, player);
+    const preselectItem = items.find(it => it.inv_id === preselectInvId);
+    if (preselectItem) {
+      const count = (preselectItem.enchantments || []).length;
+      const cost = enchantCost(preselectItem.type, count);
+      initialComponents = cost === null
+        ? [infoContainerWithBack(0xe74c3c, `❌ Cet item a déjà ${ENCHANT_MAX} enchantements — maximum atteint !`, userId)]
+        : [buildEnchantConfirmContainer(preselectItem, player, cost)];
+    }
+  }
+
   const dialogue = getGarethDialogue(player);
   const msg = await interaction.editReply({
     flags: MessageFlags.IsComponentsV2,
     files,
-    components: [buildMainContainer(player, frags, dialogue, thumbnailUrl)],
+    components: initialComponents || [buildMainContainer(player, frags, dialogue, thumbnailUrl)],
   });
 
   const collector = msg.createMessageComponentCollector({
@@ -213,6 +326,129 @@ export async function execute(interaction) {
       const fresh = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
       player = fresh.rows[0];
       await interaction.editReply({ flags: MessageFlags.IsComponentsV2, files, components: [buildMainContainer(player, frags, line, thumbnailUrl)] });
+      return;
+    }
+
+    // ── Enchantement ────────────────────────────────────────────────────────
+    if (id === 'forge_enchant') {
+      const items = await fetchEnchantableItems(userId, player);
+      if (!items.length) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, "❌ Tu dois avoir au moins un item équipé pour l'enchanter. Utilise `/inventory` pour équiper un objet.", userId)],
+        });
+        return;
+      }
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildEnchantSelectContainer(items, player)] });
+      return;
+    }
+
+    if (i.componentType === ComponentType.StringSelect && id === 'forge_enchant_select') {
+      const invId = parseInt(i.values[0], 10);
+      const items = await fetchEnchantableItems(userId, player);
+      const item = items.find(it => it.inv_id === invId);
+      if (!item) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainerWithBack(0xe74c3c, '❌ Item introuvable.', userId)] });
+        return;
+      }
+      const count = (item.enchantments || []).length;
+      const cost = enchantCost(item.type, count);
+      if (cost === null) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, `❌ Cet item a déjà ${ENCHANT_MAX} enchantements — maximum atteint !`, userId)],
+        });
+        return;
+      }
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildEnchantConfirmContainer(item, player, cost)] });
+      return;
+    }
+
+    if (id === 'forge_enchant_cancel') {
+      const fresh = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
+      player = fresh.rows[0];
+      await interaction.editReply({
+        flags: MessageFlags.IsComponentsV2,
+        files,
+        components: [buildMainContainer(player, frags, getGarethDialogue(player), thumbnailUrl)],
+      });
+      return;
+    }
+
+    if (id.startsWith('forge_enchant_confirm_')) {
+      const invId = parseInt(id.replace('forge_enchant_confirm_', ''), 10);
+
+      const [{ rows: itemRows }, { rows: goldRows }] = await Promise.all([
+        pool.query(
+          `SELECT inv.id AS inv_id, inv.enchantments, i.name, i.type, i.rarity
+           FROM inventory inv JOIN items i ON inv.item_id = i.id
+           WHERE inv.id = $1 AND inv.user_id = $2`,
+          [invId, userId]
+        ),
+        pool.query('SELECT gold FROM players WHERE user_id=$1', [userId]),
+      ]);
+      const item = itemRows[0];
+      const gold = goldRows[0]?.gold || 0;
+
+      if (!item) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainerWithBack(0xe74c3c, '❌ Item introuvable — a-t-il été déséquipé ?', userId)] });
+        return;
+      }
+      const count = (item.enchantments || []).length;
+      const cost = enchantCost(item.type, count);
+      if (cost === null) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, `❌ Cet item a déjà ${ENCHANT_MAX} enchantements — maximum atteint !`, userId)],
+        });
+        return;
+      }
+      if (gold < cost) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, `❌ Il te faut **${cost.toLocaleString()} or** pour enchanter cet item. Tu as **${gold.toLocaleString()} or**.`, userId)],
+        });
+        return;
+      }
+
+      await pool.query('UPDATE players SET gold = gold - $1 WHERE user_id = $2', [cost, userId]);
+      const effect = ENCHANT_EFFECTS[Math.floor(Math.random() * ENCHANT_EFFECTS.length)];
+      const newEnchant = { effect: effect.id, value: effect.value };
+      const { rows: updatedRows } = await pool.query(
+        `UPDATE inventory SET enchantments = enchantments || $1::jsonb WHERE id = $2 AND user_id = $3 RETURNING enchantments`,
+        [JSON.stringify([newEnchant]), invId, userId]
+      );
+      const finalEnchants = updatedRows[0]?.enchantments || [];
+
+      const fresh = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
+      player = fresh.rows[0];
+
+      const list = finalEnchants.map(e => {
+        const def = ENCHANT_EFFECTS.find(x => x.id === e.effect);
+        return `• ${def?.label || e.effect} — ${def?.description || ''}`;
+      }).join('\n');
+
+      const resultText = [
+        `✨ **Enchantement réussi !**`,
+        `${item.name} reçoit l'effet **${effect.label}** — ${effect.description}`,
+        ``,
+        `Enchantements (${finalEnchants.length}/${ENCHANT_MAX}) :`,
+        list,
+      ].join('\n');
+
+      await interaction.editReply({
+        flags: MessageFlags.IsComponentsV2,
+        components: [
+          new ContainerBuilder()
+            .setAccentColor(0x2ecc71)
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(resultText))
+            .addSeparatorComponents(new SeparatorBuilder())
+            .addActionRowComponents(new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setCustomId(`forge_enchant_cancel_${userId}`).setLabel('🔙 Retour à la Forge').setStyle(ButtonStyle.Secondary),
+              new ButtonBuilder().setCustomId(`forge_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+            )),
+        ],
+      });
       return;
     }
 

@@ -957,6 +957,13 @@ export async function initDatabase() {
       ON CONFLICT (key) DO NOTHING;
     `);
 
+    // ─── ENCHANTEMENTS D'ITEMS (Gareth — /forge) ──────────────────────────────
+    // Stocke les effets enchantés : [{ effect: 'poison_boost', value: 0.25 }, ...]
+    // Max 4 enchantements par item (appliqué côté application, pas en DB).
+    await client.query(`
+      ALTER TABLE inventory ADD COLUMN IF NOT EXISTS enchantments JSONB DEFAULT '[]';
+    `);
+
     console.log("✅ Database initialized");
   } finally {
     client.release();

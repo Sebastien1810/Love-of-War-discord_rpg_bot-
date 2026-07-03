@@ -7,7 +7,8 @@ import {
   ComponentType,
 } from "discord.js";
 import { pool, getPlayer } from "../utils/database.js";
-import { RARITY, EFFECTS, PROFESSIONS, getProfessionXpRequired, sendTutorialTip } from "../utils/game.js";
+import { RARITY, EFFECTS, ENCHANT_EFFECTS, ENCHANT_MAX, PROFESSIONS, getProfessionXpRequired, sendTutorialTip } from "../utils/game.js";
+import { pendingEnchantPreselect } from "./forge.js";
 
 export const data = new SlashCommandBuilder()
   .setName("inventory")
@@ -17,6 +18,16 @@ function getRolledEffectLabel(item, rolledVal) {
   if (!item.effect_1 || !rolledVal) return null;
   const eff = EFFECTS[item.effect_1];
   return eff ? `✦ ${eff.desc(rolledVal)}` : null;
+}
+
+function formatEnchantmentsBlock(item) {
+  const enchants = item.enchantments || [];
+  if (!enchants.length) return "";
+  const lines = enchants.map((e) => {
+    const def = ENCHANT_EFFECTS.find((x) => x.id === e.effect);
+    return `• ${def?.label || e.effect} — ${def?.description || ""}`;
+  });
+  return `\n✨ Enchantements (${enchants.length}/${ENCHANT_MAX}) :\n${lines.join("\n")}`;
 }
 
 function formatRolledItem(item, player) {
@@ -35,7 +46,7 @@ function formatRolledItem(item, player) {
     .join(" | ");
 
   const effLine = getRolledEffectLabel(item, item.rolled_effect_val);
-  return `${r.emoji} **${item.name}**${equipped ? " **[ÉQUIPÉ]**" : ""}\n${stats || "— aucun bonus —"}${effLine ? "\n" + effLine : ""}`;
+  return `${r.emoji} **${item.name}**${equipped ? " **[ÉQUIPÉ]**" : ""}\n${stats || "— aucun bonus —"}${effLine ? "\n" + effLine : ""}${formatEnchantmentsBlock(item)}`;
 }
 
 const POTION_EFFECT_LABEL = { heal_50: "Restaure 50% des HP max", heal_100: "Restaure 100% des HP max" };
@@ -62,7 +73,7 @@ export async function execute(interaction) {
 
   const { rows: items } = await pool.query(
     `
-    SELECT inv.id as inv_id, inv.quantity, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, i.*
+    SELECT inv.id as inv_id, inv.quantity, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, inv.enchantments, i.*
     FROM inventory inv JOIN items i ON inv.item_id = i.id
     WHERE inv.user_id = $1
     ORDER BY CASE i.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, i.name
@@ -314,13 +325,20 @@ export async function execute(interaction) {
             ? `\n❤️ Max HP ${hpDiff}`
             : "";
 
+      const enchantRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`inv_enchant_${item.inv_id}`)
+          .setLabel(`⚗️ Enchanter ${item.name}`.slice(0, 80))
+          .setStyle(ButtonStyle.Secondary),
+      );
+
       await interaction.editReply({
         embeds: [
           new EmbedBuilder()
             .setTitle("✅ Équipé !")
             .setColor(r.color)
             .setDescription(
-              `${r.emoji} **${item.name}** (${r.label}) équipé.${hpStr}${effLine ? "\n" + effLine : ""}`,
+              `${r.emoji} **${item.name}** (${r.label}) équipé.${hpStr}${effLine ? "\n" + effLine : ""}${formatEnchantmentsBlock(item)}`,
             )
             .addFields(
               { name: "⚔️ ATK", value: `+${item.rolled_atk}`, inline: true },
@@ -329,8 +347,23 @@ export async function execute(interaction) {
             ),
           buildEmbed(page),
         ],
-        components: buildRows(page),
+        components: [...buildRows(page), enchantRow],
       });
+    } else if (btn.customId.startsWith("inv_enchant_")) {
+      const invId = parseInt(btn.customId.replace("inv_enchant_", ""), 10);
+      const item = items.find((i) => i.inv_id === invId);
+      if (!item) return;
+
+      pendingEnchantPreselect.set(userId, invId);
+
+      const redirectEmbed = new EmbedBuilder()
+        .setTitle("⚗️ Item sélectionné pour enchantement")
+        .setColor(0x9b59b6)
+        .setDescription(
+          `**${item.name}** est prêt à être enchanté !\nUtilise \`/forge\` puis clique sur **⚗️ Enchanter un item** — il sera automatiquement pré-sélectionné.`,
+        );
+
+      await interaction.editReply({ embeds: [redirectEmbed, buildEmbed(page)], components: buildRows(page) });
     }
   });
 

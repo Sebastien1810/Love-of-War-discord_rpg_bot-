@@ -92,7 +92,7 @@ export async function execute(interaction) {
   async function fetchEquipped(invId) {
     if (!invId) return null;
     const { rows } = await pool.query(
-      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, inv.enchantments
        FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1`,
       [invId],
     );
@@ -125,7 +125,10 @@ export async function execute(interaction) {
       totalHp  > 0 ? `❤️+${totalHp}`  : null,
     ].filter(Boolean).join(" ");
     const fx = formatItemEffects(item);
-    return `${r.emoji} **${item.name}**\n${stats || "—"}${fx ? "\n" + fx : ""}`;
+    const enchants = item.enchantments || [];
+    const sparkle = enchants.length ? "✨ " : "";
+    const enchantSuffix = enchants.length ? ` — ${enchants.length} enchantement${enchants.length > 1 ? "s" : ""}` : "";
+    return `${r.emoji} ${sparkle}**${item.name}**${enchantSuffix}\n${stats || "—"}${fx ? "\n" + fx : ""}`;
   }
 
   // ── Spécialisation ────────────────────────────────────────────────────────

@@ -103,7 +103,7 @@ async function getEquipped(player) {
   async function fetchInvItem(invId) {
     if (!invId) return null;
     const { rows } = await pool.query(
-      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val
+      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, inv.enchantments
        FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1`,
       [invId],
     );

@@ -70,7 +70,7 @@ export async function applyPvpResult({ p1Id, p2Id, winnerId, isDraw, mise, forfe
 async function fetchEquippedItem(invId) {
   if (!invId) return null;
   const { rows } = await pool.query(
-    'SELECT i.*,inv.rolled_atk,inv.rolled_def,inv.rolled_hp,inv.rolled_effect_val FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1',
+    'SELECT i.*,inv.rolled_atk,inv.rolled_def,inv.rolled_hp,inv.rolled_effect_val,inv.enchantments FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1',
     [invId],
   );
   return rows[0] || null;

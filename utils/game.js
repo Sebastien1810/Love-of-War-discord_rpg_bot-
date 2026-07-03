@@ -964,6 +964,59 @@ export const EFFECTS = {
   mana_shield:      { label: "Bouclier de Mana",         desc: (v) => `25% chance d'absorber ${v}% des dégâts reçus` },
 };
 
+// ─── ENCHANTEMENTS (Gareth — /forge) ──────────────────────────────────────────
+// Coût en or selon le type d'item et le nombre d'effets déjà présents (index =
+// enchantments.length AVANT l'ajout). Max 4 enchantements par item.
+export const ENCHANT_COSTS = {
+  weapon:    [100000, 200000, 400000, 800000],
+  armor:     [50000,  100000, 200000, 400000],
+  accessory: [50000,  100000, 200000, 400000],
+};
+export const ENCHANT_MAX = 4;
+
+// Pool complet des effets enchantables — un effet est tiré au hasard à chaque
+// enchantement (peut se répéter sur le même item). `value` est une fraction
+// (0.10 = +10%), convertie en points de pourcentage à la consommation pour
+// rester cohérent avec le reste du système d'effets (voir getStatBonus/computeStats).
+export const ENCHANT_EFFECTS = [
+  // Offensifs
+  { id: 'atk_boost',        label: 'Puissance',              value: 0.10, description: '+10% ATK' },
+  { id: 'crit_chance',      label: 'Précision Critique',     value: 0.10, description: '+10% chance crit' },
+  { id: 'crit_devastation', label: 'Dévastation',            value: 0.20, description: 'Plafond crit +0.2×' },
+  { id: 'ignore_def',       label: 'Pénétration',            value: 0.10, description: 'Ignore 10% DEF' },
+  { id: 'lifesteal',        label: 'Vol de Vie',             value: 0.08, description: '+8% lifesteal' },
+  { id: 'soul_harvest',     label: 'Moisson d\'Âmes',        value: 0.05, description: '+5% ATK par kill' },
+  // Défensifs
+  { id: 'def_boost',        label: 'Robustesse',             value: 0.10, description: '+10% DEF' },
+  { id: 'hp_boost',         label: 'Vitalité',               value: 0.10, description: '+10% HP max' },
+  { id: 'adaptive_armor',   label: 'Armure Adaptative',      value: 0.10, description: 'DEF +X% selon HP manquants' },
+  { id: 'mana_shield',      label: 'Bouclier Runique',       value: 0.15, description: 'Absorbe 15% dégâts magiques' },
+  { id: 'heal_power',       label: 'Guérison',               value: 0.15, description: '+15% efficacité soins' },
+  // Invocations
+  { id: 'summon_power',     label: 'Maîtrise des Pactes',    value: 0.20, description: '+20% dégâts invocations' },
+  { id: 'turret_power',     label: 'Surpuissance Mécanique', value: 0.20, description: '+20% dégâts tourelles' },
+  // Élémentaires
+  { id: 'elemental_amp',    label: 'Amplification',          value: 0.20, description: '+20% dégâts élémentaires' },
+  { id: 'poison_boost',     label: 'Toxine',                 value: 0.25, description: '+25% dégâts poison' },
+  { id: 'rage_fuel',        label: 'Furie',                  value: 0.10, description: '+10% ATK par dégât reçu' },
+];
+
+// effect enchant → clé d'effet équivalente lue par getStatBonus/effectSum
+// (crit_chance est l'alias enchantement de l'effet d'item 'crit_bonus').
+const ENCHANT_EFFECT_ALIAS = { crit_chance: 'crit_bonus' };
+
+// Somme, en points de pourcentage (× 100, cohérent avec effect_1_val/rolled_effect_val),
+// des enchantements d'un item correspondant à effectKey.
+function enchantBonus(item, effectKey) {
+  if (!item?.enchantments?.length) return 0;
+  let sum = 0;
+  for (const e of item.enchantments) {
+    const key = ENCHANT_EFFECT_ALIAS[e.effect] || e.effect;
+    if (key === effectKey) sum += (e.value || 0) * 100;
+  }
+  return sum;
+}
+
 export const TRAITS = {
   none:          { label: null,                   desc: null },
   double_attack: { label: "Double Attaque",        desc: "Attaque deux fois si HP > 50%" },
@@ -1182,6 +1235,7 @@ export function getStatBonus(weapon, armor, effectKey, accessory = null) {
     if (item.effect_1 === effectKey && item.rolled_effect_val) val += item.rolled_effect_val;
     if (item.effect_2 === effectKey && item.effect_2_val)      val += item.effect_2_val;
     if (item.effect_3 === effectKey && item.effect_3_val)      val += item.effect_3_val;
+    val += enchantBonus(item, effectKey);
   }
   return val;
 }
@@ -1195,21 +1249,30 @@ export function computeStats(player, weapon, armor, accessory = null) {
     if (item.effect_1 === key) v += n(item.rolled_effect_val ?? item.effect_1_val);
     if (item.effect_2 === key) v += n(item.effect_2_val);
     if (item.effect_3 === key) v += n(item.effect_3_val);
+    v += enchantBonus(item, key);
     return sum + v;
   }, 0);
+  // Enchantements atk_boost/def_boost/hp_boost — bonus % multiplicatif global,
+  // appliqué après tous les bonus plats (base + équipement).
+  const enchantMult = (key) => 1 + items.reduce((sum, item) => sum + enchantBonus(item, key) / 100, 0);
+
+  const flatAtk = n(player.atk)
+    + n(weapon?.atk_bonus)    + n(weapon?.rolled_atk)
+    + n(armor?.atk_bonus)     + n(armor?.rolled_atk)
+    + n(accessory?.atk_bonus) + n(accessory?.rolled_atk);
+  const flatDef = n(player.def)
+    + n(weapon?.def_bonus)    + n(weapon?.rolled_def)
+    + n(armor?.def_bonus)     + n(armor?.rolled_def)
+    + n(accessory?.def_bonus) + n(accessory?.rolled_def);
+  const flatMaxHp = n(player.max_hp)
+    + n(weapon?.hp_bonus)    + n(weapon?.rolled_hp)
+    + n(armor?.hp_bonus)     + n(armor?.rolled_hp)
+    + n(accessory?.hp_bonus) + n(accessory?.rolled_hp);
+
   return {
-    atk: n(player.atk)
-      + n(weapon?.atk_bonus)    + n(weapon?.rolled_atk)
-      + n(armor?.atk_bonus)     + n(armor?.rolled_atk)
-      + n(accessory?.atk_bonus) + n(accessory?.rolled_atk),
-    def: n(player.def)
-      + n(weapon?.def_bonus)    + n(weapon?.rolled_def)
-      + n(armor?.def_bonus)     + n(armor?.rolled_def)
-      + n(accessory?.def_bonus) + n(accessory?.rolled_def),
-    maxHp: n(player.max_hp)
-      + n(weapon?.hp_bonus)    + n(weapon?.rolled_hp)
-      + n(armor?.hp_bonus)     + n(armor?.rolled_hp)
-      + n(accessory?.hp_bonus) + n(accessory?.rolled_hp),
+    atk: Math.floor(flatAtk * enchantMult('atk_boost')),
+    def: Math.floor(flatDef * enchantMult('def_boost')),
+    maxHp: Math.floor(flatMaxHp * enchantMult('hp_boost')),
     critReduction:   Math.min(effectSum('crit_reduction'), 60),
     poisonBoost:     effectSum('poison_boost'),
     summonPower:     effectSum('summon_power'),

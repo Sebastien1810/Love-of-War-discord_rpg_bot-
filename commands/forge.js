@@ -4,7 +4,7 @@ import {
   ThumbnailBuilder, SeparatorBuilder, StringSelectMenuBuilder, ComponentType,
 } from 'discord.js';
 import { pool, rollItemStats } from '../utils/database.js';
-import { RARITY, SPRITES, getSpriteAttachment, sendTutorialTip, ENCHANT_COSTS, ENCHANT_EFFECTS, ENCHANT_MAX } from '../utils/game.js';
+import { RARITY, SPRITES, getSpriteAttachment, sendTutorialTip, ENCHANT_COSTS, ENCHANT_EFFECTS, ENCHANT_MAX, getUpgradeCost, rollUpgradeBonus, EFFECT_CHANGE_COST } from '../utils/game.js';
 
 // ─── ENCHANTEMENT ─────────────────────────────────────────────────────────────
 // Redirection depuis /inventory : Discord ne permet pas d'invoquer une slash
@@ -91,6 +91,128 @@ function buildEnchantConfirmContainer(item, player, cost) {
     ));
 }
 
+// ─── AMÉLIORATION D'ITEM ────────────────────────────────────────────────────────
+// Fetch complet des items équipés (stats roulées + upgrade + enchantements),
+// utilisé par les 2 nouveaux systèmes (amélioration ET changement d'effet).
+async function fetchEquippedItemsFull(userId, player) {
+  const ids = [player.equipped_weapon, player.equipped_armor, player.equipped_accessory].filter(Boolean);
+  if (!ids.length) return [];
+  const { rows } = await pool.query(
+    `SELECT inv.id AS inv_id, inv.enchantments, inv.rolled_atk, inv.rolled_def, inv.rolled_hp,
+            inv.upgrade_count, inv.upgrade_bonus, i.name, i.type, i.rarity
+     FROM inventory inv JOIN items i ON inv.item_id = i.id
+     WHERE inv.id = ANY($1) AND inv.user_id = $2`,
+    [ids, userId]
+  );
+  return rows;
+}
+
+function buildUpgradeSelectContainer(items, player) {
+  const options = items.map(it => {
+    const cost = getUpgradeCost(it.upgrade_count);
+    return {
+      label: `${it.name} — Amélioration ${it.upgrade_count} — Coût: ${cost.toLocaleString()} or`.slice(0, 100),
+      description: `Bonus cumulatif actuel : +${it.upgrade_bonus}%`.slice(0, 100),
+      value: String(it.inv_id),
+    };
+  });
+  const text = [
+    `⬆️ **Améliorer un item**`,
+    ``,
+    `Choisis l'item équipé à améliorer :`,
+    `💰 **Or :** ${player.gold.toLocaleString()}`,
+  ].join('\n');
+  return new ContainerBuilder()
+    .setAccentColor(0xe67e22)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`forge_upgrade_select_${player.user_id}`)
+        .setPlaceholder("Choisis un item à améliorer...")
+        .addOptions(options),
+    ))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_leave_${player.user_id}`).setLabel('❌ Annuler').setStyle(ButtonStyle.Danger),
+    ));
+}
+
+function buildUpgradeConfirmContainer(item, player, cost) {
+  const text = [
+    `⬆️ **Améliorer ${item.name}**`,
+    ``,
+    `Améliorations actuelles : ${item.upgrade_count}`,
+    `Bonus cumulatif actuel : +${item.upgrade_bonus}% stats`,
+    ``,
+    `Cette amélioration ajoutera entre **+3%** et **+15%** à toutes les stats de l'item.`,
+    ``,
+    `💰 **Coût :** ${cost.toLocaleString()} or`,
+    `🎲 Le bonus est aléatoire entre +3% et +15%`,
+  ].join('\n');
+  return new ContainerBuilder()
+    .setAccentColor(0xe67e22)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_upgrade_confirm_${item.inv_id}_${player.user_id}`).setLabel('✅ Confirmer').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`forge_enchant_cancel_${player.user_id}`).setLabel('❌ Annuler').setStyle(ButtonStyle.Secondary),
+    ));
+}
+
+// ─── CHANGEMENT D'EFFET ─────────────────────────────────────────────────────────
+function buildEffectChangeSelectContainer(items, player) {
+  const enchantedItems = items.filter(it => (it.enchantments || []).length > 0);
+  const options = enchantedItems.map(it => ({
+    label: `${it.name} — ${it.enchantments.length} enchantement(s)`.slice(0, 100),
+    value: String(it.inv_id),
+  }));
+  const text = [
+    `🔄 **Changer un effet**`,
+    ``,
+    `Choisis l'item équipé à modifier :`,
+    `💰 **Or :** ${player.gold.toLocaleString()}`,
+  ].join('\n');
+  return new ContainerBuilder()
+    .setAccentColor(0x9b59b6)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`forge_effect_select_${player.user_id}`)
+        .setPlaceholder("Choisis un item à modifier...")
+        .addOptions(options),
+    ))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_leave_${player.user_id}`).setLabel('❌ Annuler').setStyle(ButtonStyle.Danger),
+    ));
+}
+
+function buildEffectChangeConfirmContainer(item, player) {
+  const enchants = item.enchantments || [];
+  const list = enchants.map(e => {
+    const def = ENCHANT_EFFECTS.find(x => x.id === e.effect);
+    return `• ${def?.label || e.effect} — ${def?.description || ''}`;
+  }).join('\n');
+  const text = [
+    `🔄 **Changer un effet — ${item.name}**`,
+    ``,
+    `Effets actuels :`,
+    list,
+    ``,
+    `💰 **Coût :** ${EFFECT_CHANGE_COST.toLocaleString()} or`,
+    `⚠️ Un effet aléatoire sera **REMPLACÉ** par un autre effet aléatoire.`,
+    `Tu ne peux pas choisir lequel sera remplacé ni le remplaçant.`,
+  ].join('\n');
+  return new ContainerBuilder()
+    .setAccentColor(0x9b59b6)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`forge_effect_confirm_${item.inv_id}_${player.user_id}`).setLabel('✅ Confirmer').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`forge_enchant_cancel_${player.user_id}`).setLabel('❌ Annuler').setStyle(ButtonStyle.Secondary),
+    ));
+}
+
 // ─── GARETH ───────────────────────────────────────────────────────────────────
 function getGarethDialogue(player) {
   if (Math.random() < 0.2) {
@@ -160,6 +282,8 @@ function buildMainContainer(player, frags, dialogue, thumbnailUrl = null) {
     ))
     .addActionRowComponents(new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`forge_enchant_${player.user_id}`).setLabel('⚗️ Enchanter un item').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`forge_upgrade_${player.user_id}`).setLabel('⬆️ Améliorer un item').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`forge_effect_${player.user_id}`).setLabel('🔄 Changer un effet').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId(`forge_talk_${player.user_id}`).setLabel('💬 Parler').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(`forge_leave_${player.user_id}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
     ));
@@ -433,6 +557,223 @@ export async function execute(interaction) {
         `${item.name} reçoit l'effet **${effect.label}** — ${effect.description}`,
         ``,
         `Enchantements (${finalEnchants.length}/${ENCHANT_MAX}) :`,
+        list,
+      ].join('\n');
+
+      await interaction.editReply({
+        flags: MessageFlags.IsComponentsV2,
+        components: [
+          new ContainerBuilder()
+            .setAccentColor(0x2ecc71)
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(resultText))
+            .addSeparatorComponents(new SeparatorBuilder())
+            .addActionRowComponents(new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setCustomId(`forge_enchant_cancel_${userId}`).setLabel('🔙 Retour à la Forge').setStyle(ButtonStyle.Secondary),
+              new ButtonBuilder().setCustomId(`forge_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+            )),
+        ],
+      });
+      return;
+    }
+
+    // ── Amélioration d'item ────────────────────────────────────────────────────
+    if (id === 'forge_upgrade') {
+      const items = await fetchEquippedItemsFull(userId, player);
+      if (!items.length) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, "❌ Tu dois avoir au moins un item équipé pour l'améliorer. Utilise `/inventory` pour équiper un objet.", userId)],
+        });
+        return;
+      }
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildUpgradeSelectContainer(items, player)] });
+      return;
+    }
+
+    if (i.componentType === ComponentType.StringSelect && id === 'forge_upgrade_select') {
+      const invId = parseInt(i.values[0], 10);
+      const items = await fetchEquippedItemsFull(userId, player);
+      const item = items.find(it => it.inv_id === invId);
+      if (!item) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainerWithBack(0xe74c3c, '❌ Item introuvable.', userId)] });
+        return;
+      }
+      const cost = getUpgradeCost(item.upgrade_count);
+      if (player.gold < cost) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, `❌ Il te faut **${cost.toLocaleString()} or** pour améliorer cet item. Tu as **${player.gold.toLocaleString()} or**.`, userId)],
+        });
+        return;
+      }
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildUpgradeConfirmContainer(item, player, cost)] });
+      return;
+    }
+
+    if (id.startsWith('forge_upgrade_confirm_')) {
+      const invId = parseInt(id.replace('forge_upgrade_confirm_', ''), 10);
+
+      const [{ rows: itemRows }, { rows: goldRows }] = await Promise.all([
+        pool.query(
+          `SELECT inv.id AS inv_id, inv.upgrade_count, inv.upgrade_bonus, i.name
+           FROM inventory inv JOIN items i ON inv.item_id = i.id
+           WHERE inv.id = $1 AND inv.user_id = $2`,
+          [invId, userId]
+        ),
+        pool.query('SELECT gold FROM players WHERE user_id=$1', [userId]),
+      ]);
+      const item = itemRows[0];
+      const gold = goldRows[0]?.gold || 0;
+
+      if (!item) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainerWithBack(0xe74c3c, '❌ Item introuvable — a-t-il été déséquipé ?', userId)] });
+        return;
+      }
+      const cost = getUpgradeCost(item.upgrade_count);
+      if (gold < cost) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, `❌ Il te faut **${cost.toLocaleString()} or** pour améliorer cet item. Tu as **${gold.toLocaleString()} or**.`, userId)],
+        });
+        return;
+      }
+
+      await pool.query('UPDATE players SET gold = gold - $1 WHERE user_id = $2', [cost, userId]);
+      const bonus = rollUpgradeBonus();
+      const { rows: updatedRows } = await pool.query(
+        `UPDATE inventory SET
+           upgrade_count = upgrade_count + 1,
+           upgrade_bonus = upgrade_bonus + $1,
+           rolled_atk = ROUND(rolled_atk * (1 + $1 / 100.0)),
+           rolled_def = ROUND(rolled_def * (1 + $1 / 100.0)),
+           rolled_hp  = ROUND(rolled_hp  * (1 + $1 / 100.0))
+         WHERE id = $2 AND user_id = $3
+         RETURNING upgrade_count, upgrade_bonus`,
+        [bonus, invId, userId]
+      );
+      const updated = updatedRows[0];
+
+      const fresh = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
+      player = fresh.rows[0];
+
+      const nextCost = getUpgradeCost(updated.upgrade_count);
+      const resultText = [
+        `✨ **Amélioration réussie !**`,
+        `${item.name} gagne **+${bonus}%** sur toutes ses stats !`,
+        ``,
+        `Bonus cumulatif : +${updated.upgrade_bonus}%`,
+        `Prochaine amélioration : ${nextCost.toLocaleString()} or`,
+      ].join('\n');
+
+      await interaction.editReply({
+        flags: MessageFlags.IsComponentsV2,
+        components: [
+          new ContainerBuilder()
+            .setAccentColor(0x2ecc71)
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(resultText))
+            .addSeparatorComponents(new SeparatorBuilder())
+            .addActionRowComponents(new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setCustomId(`forge_enchant_cancel_${userId}`).setLabel('🔙 Retour à la Forge').setStyle(ButtonStyle.Secondary),
+              new ButtonBuilder().setCustomId(`forge_leave_${userId}`).setLabel('❌ Partir').setStyle(ButtonStyle.Danger),
+            )),
+        ],
+      });
+      return;
+    }
+
+    // ── Changement d'effet ─────────────────────────────────────────────────────
+    if (id === 'forge_effect') {
+      const items = await fetchEquippedItemsFull(userId, player);
+      const enchantedItems = items.filter(it => (it.enchantments || []).length > 0);
+      if (!enchantedItems.length) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, "❌ Aucun de tes items équipés n'a d'enchantement à remplacer. Utilise **⚗️ Enchanter un item** d'abord.", userId)],
+        });
+        return;
+      }
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildEffectChangeSelectContainer(items, player)] });
+      return;
+    }
+
+    if (i.componentType === ComponentType.StringSelect && id === 'forge_effect_select') {
+      const invId = parseInt(i.values[0], 10);
+      const items = await fetchEquippedItemsFull(userId, player);
+      const item = items.find(it => it.inv_id === invId);
+      if (!item) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainerWithBack(0xe74c3c, '❌ Item introuvable.', userId)] });
+        return;
+      }
+      if (!(item.enchantments || []).length) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainerWithBack(0xe74c3c, '❌ Cet item n\'a aucun enchantement à remplacer.', userId)] });
+        return;
+      }
+      if (player.gold < EFFECT_CHANGE_COST) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, `❌ Il te faut **${EFFECT_CHANGE_COST.toLocaleString()} or** pour changer un effet. Tu as **${player.gold.toLocaleString()} or**.`, userId)],
+        });
+        return;
+      }
+      await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [buildEffectChangeConfirmContainer(item, player)] });
+      return;
+    }
+
+    if (id.startsWith('forge_effect_confirm_')) {
+      const invId = parseInt(id.replace('forge_effect_confirm_', ''), 10);
+
+      const [{ rows: itemRows }, { rows: goldRows }] = await Promise.all([
+        pool.query(
+          `SELECT inv.id AS inv_id, inv.enchantments, i.name
+           FROM inventory inv JOIN items i ON inv.item_id = i.id
+           WHERE inv.id = $1 AND inv.user_id = $2`,
+          [invId, userId]
+        ),
+        pool.query('SELECT gold FROM players WHERE user_id=$1', [userId]),
+      ]);
+      const item = itemRows[0];
+      const gold = goldRows[0]?.gold || 0;
+      const enchants = item?.enchantments || [];
+
+      if (!item || !enchants.length) {
+        await interaction.editReply({ flags: MessageFlags.IsComponentsV2, components: [infoContainerWithBack(0xe74c3c, '❌ Item introuvable ou sans enchantement — a-t-il été déséquipé ?', userId)] });
+        return;
+      }
+      if (gold < EFFECT_CHANGE_COST) {
+        await interaction.editReply({
+          flags: MessageFlags.IsComponentsV2,
+          components: [infoContainerWithBack(0xe74c3c, `❌ Il te faut **${EFFECT_CHANGE_COST.toLocaleString()} or** pour changer un effet. Tu as **${gold.toLocaleString()} or**.`, userId)],
+        });
+        return;
+      }
+
+      await pool.query('UPDATE players SET gold = gold - $1 WHERE user_id = $2', [EFFECT_CHANGE_COST, userId]);
+      const indexToReplace = Math.floor(Math.random() * enchants.length);
+      const oldEnchant = enchants[indexToReplace];
+      const newEffect = ENCHANT_EFFECTS[Math.floor(Math.random() * ENCHANT_EFFECTS.length)];
+      const newEnchants = [...enchants];
+      newEnchants[indexToReplace] = { effect: newEffect.id, value: newEffect.value };
+
+      await pool.query(
+        `UPDATE inventory SET enchantments = $1::jsonb WHERE id = $2 AND user_id = $3`,
+        [JSON.stringify(newEnchants), invId, userId]
+      );
+
+      const fresh = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
+      player = fresh.rows[0];
+
+      const oldDef = ENCHANT_EFFECTS.find(x => x.id === oldEnchant.effect);
+      const list = newEnchants.map(e => {
+        const def = ENCHANT_EFFECTS.find(x => x.id === e.effect);
+        return `• ${def?.label || e.effect}`;
+      }).join('\n');
+
+      const resultText = [
+        `🔄 **Effet modifié !**`,
+        ``,
+        `~~${oldDef?.label || oldEnchant.effect}~~ → **${newEffect.label}**`,
+        ``,
+        `Effets actuels :`,
         list,
       ].join('\n');
 

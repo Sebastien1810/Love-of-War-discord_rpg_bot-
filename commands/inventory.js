@@ -30,12 +30,18 @@ function formatEnchantmentsBlock(item) {
   return `\n✨ Enchantements (${enchants.length}/${ENCHANT_MAX}) :\n${lines.join("\n")}`;
 }
 
+function formatUpgradeBlock(item) {
+  if (!(item.upgrade_count > 0)) return "";
+  return `\n⬆️ Amélioré ${item.upgrade_count}× (+${item.upgrade_bonus}% stats cumulatif)`;
+}
+
 function formatRolledItem(item, player) {
   const r = RARITY[item.rarity];
   const equipped =
     item.inv_id === player.equipped_weapon ||
     item.inv_id === player.equipped_armor ||
     item.inv_id === player.equipped_accessory;
+  const upgradeTag = item.upgrade_count > 0 ? ` ⬆️x${item.upgrade_count}` : "";
 
   const stats = [
     item.rolled_atk > 0 ? `⚔️ +${item.rolled_atk}` : null,
@@ -46,7 +52,7 @@ function formatRolledItem(item, player) {
     .join(" | ");
 
   const effLine = getRolledEffectLabel(item, item.rolled_effect_val);
-  return `${r.emoji} **${item.name}**${equipped ? " **[ÉQUIPÉ]**" : ""}\n${stats || "— aucun bonus —"}${effLine ? "\n" + effLine : ""}${formatEnchantmentsBlock(item)}`;
+  return `${r.emoji} **${item.name}**${upgradeTag}${equipped ? " **[ÉQUIPÉ]**" : ""}\n${stats || "— aucun bonus —"}${effLine ? "\n" + effLine : ""}${formatEnchantmentsBlock(item)}${formatUpgradeBlock(item)}`;
 }
 
 const POTION_EFFECT_LABEL = { heal_50: "Restaure 50% des HP max", heal_100: "Restaure 100% des HP max" };
@@ -73,7 +79,7 @@ export async function execute(interaction) {
 
   const { rows: items } = await pool.query(
     `
-    SELECT inv.id as inv_id, inv.quantity, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, inv.enchantments, i.*
+    SELECT inv.id as inv_id, inv.quantity, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, inv.enchantments, inv.upgrade_count, inv.upgrade_bonus, i.*
     FROM inventory inv JOIN items i ON inv.item_id = i.id
     WHERE inv.user_id = $1
     ORDER BY CASE i.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END, i.name

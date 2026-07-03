@@ -92,7 +92,7 @@ export async function execute(interaction) {
   async function fetchEquipped(invId) {
     if (!invId) return null;
     const { rows } = await pool.query(
-      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, inv.enchantments
+      `SELECT i.*, inv.rolled_atk, inv.rolled_def, inv.rolled_hp, inv.rolled_effect_val, inv.enchantments, inv.upgrade_count, inv.upgrade_bonus
        FROM items i JOIN inventory inv ON inv.item_id=i.id WHERE inv.id=$1`,
       [invId],
     );
@@ -126,9 +126,9 @@ export async function execute(interaction) {
     ].filter(Boolean).join(" ");
     const fx = formatItemEffects(item);
     const enchants = item.enchantments || [];
-    const sparkle = enchants.length ? "✨ " : "";
+    const badges = `${enchants.length ? "✨" : ""}${item.upgrade_count > 0 ? "⬆️" : ""}`;
     const enchantSuffix = enchants.length ? ` — ${enchants.length} enchantement${enchants.length > 1 ? "s" : ""}` : "";
-    return `${r.emoji} ${sparkle}**${item.name}**${enchantSuffix}\n${stats || "—"}${fx ? "\n" + fx : ""}`;
+    return `${r.emoji} ${badges ? badges + " " : ""}**${item.name}**${enchantSuffix}\n${stats || "—"}${fx ? "\n" + fx : ""}`;
   }
 
   // ── Spécialisation ────────────────────────────────────────────────────────

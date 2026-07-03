@@ -984,6 +984,17 @@ export async function initDatabase() {
       ALTER TABLE inventory ADD COLUMN IF NOT EXISTS enchantments JSONB DEFAULT '[]';
     `);
 
+    // ─── AMÉLIORATION D'ITEMS (Gareth — /forge) ───────────────────────────────
+    // upgrade_count : nombre d'améliorations déjà effectuées sur CETTE instance
+    // d'item (sert à calculer le coût de la prochaine — voir getUpgradeCost()).
+    // upgrade_bonus : bonus cumulatif en points de pourcentage (ex: 27 = +27%
+    // sur les stats de base) — additionné à chaque amélioration, pas une
+    // fraction (cohérent avec rollUpgradeBonus() qui roll 3 à 15).
+    await client.query(`
+      ALTER TABLE inventory ADD COLUMN IF NOT EXISTS upgrade_count INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE inventory ADD COLUMN IF NOT EXISTS upgrade_bonus FLOAT NOT NULL DEFAULT 0;
+    `);
+
     console.log("✅ Database initialized");
   } finally {
     client.release();

@@ -1005,6 +1005,23 @@ export const ENCHANT_EFFECTS = [
   { id: 'rage_fuel',        label: 'Furie',                  value: 0.01, description: 'Réduit un CD aléatoire de 1 tour par frappe' },
 ];
 
+// ─── AMÉLIORATION D'ITEMS (Gareth — /forge) ───────────────────────────────────
+// Coût en or de la prochaine amélioration, selon le nombre d'améliorations déjà
+// effectuées sur cette instance d'item — double à chaque palier (1000, 2000,
+// 4000, 8000...).
+export function getUpgradeCost(upgradeCount) {
+  return 1000 * Math.pow(2, upgradeCount);
+}
+
+// Bonus aléatoire (en points de pourcentage) appliqué aux stats de base de
+// l'item à chaque amélioration — entre 3 et 15 inclus.
+export function rollUpgradeBonus() {
+  return Math.floor(Math.random() * 13) + 3;
+}
+
+// Coût fixe pour remplacer un enchantement existant par un autre aléatoire.
+export const EFFECT_CHANGE_COST = 2000;
+
 // effect enchant → clé d'effet équivalente lue par getStatBonus/effectSum
 // (crit_chance est l'alias enchantement de l'effet d'item 'crit_bonus').
 const ENCHANT_EFFECT_ALIAS = { crit_chance: 'crit_bonus' };

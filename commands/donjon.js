@@ -25,6 +25,9 @@ import {
   MASTERY_NAMES,
   MONSTER_MATERIALS,
   ensureSummonerStarters,
+  sendZoneWarning,
+  stealRandomEquippedItem,
+  generateMidasLegendaryItem,
 } from '../utils/game.js';
 import {
   activeCombatUsers,
@@ -107,6 +110,7 @@ async function generateRoomMonster(zone, hpMult = 1.3, atkMult = 1.2) {
   if (!rows.length) return null;
   const base = rows[0];
   const rawHp = Math.floor(parseInt(base.hp) * hpMult);
+  const mobAtk = Math.floor(parseInt(base.atk) * atkMult);
   return {
     id: 0,
     name:   base.name,
@@ -114,11 +118,19 @@ async function generateRoomMonster(zone, hpMult = 1.3, atkMult = 1.2) {
     emoji:  base.emoji || '👹',
     hp:     rawHp,
     maxHp:  rawHp,
-    atk:    Math.floor(parseInt(base.atk) * atkMult),
+    atk:    mobAtk,
     def:    parseInt(base.def),
     alive:  true,
     xpReward:  Math.floor(parseInt(base.xp_reward) * 1.5),
     goldReward: Math.floor((parseInt(base.gold_min) + parseInt(base.gold_max)) / 2 * 1.5),
+    // Le donjon ne portait aucun trait de monstre jusqu'ici — requis pour les
+    // mécaniques zones 30+ (absorption_invoc, malediction_croissante,
+    // eradicator, gold_steal_pct, phase_shield, regen_15, reflect_15, midas_king).
+    trait: base.trait || null,
+    baseAtk: mobAtk,
+    curseTurns: 0,
+    midasTouches: 0,
+    phaseShieldThisTurn: false,
   };
 }
 
@@ -136,6 +148,13 @@ function buildBossMonster(config) {
     xpReward:  Math.floor(config.boss.hp * 0.8),
     goldReward: Math.floor(config.boss.hp * 0.5),
     isBossMonster: true,
+    // Boss de donjon endgame (Roi de Midas, Le Transcendant, L'Éradicateur...)
+    // — trait optionnel défini dans DUNGEON_CONFIG[zone].boss.trait.
+    trait: config.boss.trait || null,
+    baseAtk: config.boss.atk,
+    curseTurns: 0,
+    midasTouches: 0,
+    phaseShieldThisTurn: false,
   };
 }
 
@@ -160,10 +179,24 @@ function buildDungeonEmbed(state, config) {
     state.bossBurnTurns > 0 ? `🔥 Brûlure (${state.bossBurnTurns})` : '',
   ].filter(Boolean).join(' | ');
 
+  // Zones 30+ — indicateur de mécanique active (même liste qu'en solo/groupe).
+  const mobMechanicTag = (() => {
+    switch (monster.trait) {
+      case 'gold_steal_pct':          return "💰 Vol d'or actif";
+      case 'malediction_croissante':  return `😈 Malédiction ×${monster.curseTurns || 0} (+${(monster.curseTurns || 0) * 10}% ATK)`;
+      case 'midas_king':              return `👑 Toucher ×${monster.midasTouches || 0} (+${(monster.midasTouches || 0) * 5}% ATK)`;
+      case 'regen_15':                return "💚 Regen 15%/tour";
+      case 'reflect_15':              return "🔄 Renvoi 15%";
+      case 'phase_shield':            return monster.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
+      default: return "";
+    }
+  })();
+
   const mobStates = [
     state.poisonTurns > 0 ? `☠️ Poison (${state.poisonTurns})` : '',
     state.burnTurns > 0 ? `🔥 Brûlure (${state.burnTurns})` : '',
     state.monsterSkipTurns > 0 ? `⏳ Gelé (${state.monsterSkipTurns})` : '',
+    mobMechanicTag,
   ].filter(Boolean).join(' | ');
 
   const conditional = [];
@@ -251,7 +284,24 @@ async function completeDungeon(msg, state, player, config, zone) {
   const userId = player.user_id;
 
   const xpGained   = Math.floor(1000 * config.xp_mult);
-  const goldGained  = Math.floor(500  * config.xp_mult);
+  let goldGained  = Math.floor(500  * config.xp_mult);
+
+  // midas_king (Royaume de Midas) — vaincre le Roi en boss de donjon double
+  // l'or gagné et offre un item légendaire à 2 effets (même mécanique qu'en
+  // combat normal — voir le tour du monstre plus bas dans ce fichier).
+  let midasCompletionLine = '';
+  if (config.boss?.trait === 'midas_king') {
+    goldGained *= 2;
+    try {
+      const midasItem = await generateMidasLegendaryItem(userId);
+      midasCompletionLine = midasItem
+        ? `\n👑 Les trésors du Roi sont à toi ! Or ×2 + **${midasItem.name}** obtenu (${midasItem.effLabels.join(' + ')}) !`
+        : `\n👑 Les trésors du Roi sont à toi ! Or ×2 !`;
+    } catch (err) {
+      console.error('[MIDAS] Erreur génération item légendaire (donjon):', err.message);
+      midasCompletionLine = `\n👑 Les trésors du Roi sont à toi ! Or ×2 !`;
+    }
+  }
 
   // Récupère l'item exclusif
   const { rows: itemRows } = await pool.query(
@@ -350,6 +400,7 @@ async function completeDungeon(msg, state, player, config, zone) {
       `**${config.name}** vaincu !\n\n` +
       `+${xpGained} XP | +${goldGained} 💰` +
       lootText +
+      midasCompletionLine +
       levelUpText +
       `\n\n⏰ Cooldown : **15 minutes** avant de pouvoir y retourner.`
     );
@@ -757,6 +808,18 @@ export async function execute(interaction) {
       return interaction.editReply({ content: '❌ Tu es en duel PVP !' });
     }
 
+    // Zones 30+ — avertissement à la première entrée (sendTutorialTip est
+    // verrouillé < niveau 10, inapplicable ici — voir sendZoneWarning).
+    const ZONE_WARNINGS = {
+      void_primordial: ['entered_void_primordial', "🌑 **Le Vide Primordial** — Tes invocations seront dévorées ici. Nécromancien, Forgeur, Invocateur : soyez vigilants."],
+      midas_kingdom:   ['entered_midas_kingdom', "👑 **Royaume de Midas** — Les monstres volent ton or. Si tu perds contre le Roi, il prendra un de tes items équipés pour toujours."],
+      beyond:          ['entered_beyond', "✨ **L'Au-delà** — La zone finale. Les monstres se régénèrent, renvoient tes dégâts et ignorent parfois tes attaques. Seuls les meilleurs survivent."],
+    };
+    if (ZONE_WARNINGS[zone]) {
+      const [flag, message] = ZONE_WARNINGS[zone];
+      await sendZoneWarning(userId, flag, interaction.channel, message).catch(() => {});
+    }
+
     const { rows: cooldownRows } = await pool.query(
       `SELECT dc.last_completed FROM dungeon_cooldowns dc
        JOIN dungeons d ON d.id = dc.dungeon_id
@@ -1070,6 +1133,9 @@ export async function execute(interaction) {
             const skill = state.availSkills.find(s => s.id === skillId);
             if (skill && !(cds[skillId] > 0)) {
               skIdUsed = skillId;
+              // transcendent_boss (Au-delà) — mémorise le dernier sort utilisé
+              // pour que Le Transcendant puisse le recopier contre toi à son tour.
+              state.lastPlayerSkill = skillId;
               const pow = skillPower(skillId, player.level);
               pdmg = Math.max(0, computeSkillDamage(skillId, pow, state.baseAtk, target.def, effIgnoreDef, target.hp, target.maxHp, state));
               state.skillCooldowns[skillId] = skill.cooldownTurns || 3;
@@ -1094,7 +1160,20 @@ export async function execute(interaction) {
           }
 
           if (target.alive) {
+            // phase_shield (Au-delà) — le mob était intangible pendant son
+            // tour précédent (30% chance) : ton attaque de ce tour est annulée.
+            if (target.phaseShieldThisTurn) {
+              state.combatLog.push(`🛡️ **${target.name}** était en phase — ton attaque est annulée !`);
+              pdmg = 0;
+              target.phaseShieldThisTurn = false;
+            }
             target.hp = Math.max(0, target.hp - pdmg);
+            // reflect_15 (Au-delà) — renvoie 15% des dégâts encaissés au joueur.
+            if (target.trait === 'reflect_15' && pdmg > 0) {
+              const reflected = Math.floor(pdmg * 0.15);
+              state.pHp = Math.max(0, state.pHp - reflected);
+              state.combatLog.push(`🔄 **${target.name}** renvoie **${reflected}** dégâts !`);
+            }
             if (target.hp <= 0) checkMobDeath(target, state, state.combatLog, player.specialization === 'necro');
           }
 
@@ -1350,6 +1429,61 @@ export async function execute(interaction) {
         const adaptiveArmorBonus = Math.floor(state.pDef * ((state.itemAdaptiveArmor || 0) / 100) * hpMissingPct);
         const effectivePDef = state.pDef + adaptiveArmorBonus;
 
+        // ── Zones 30+ — mécaniques de début de tour monstre (même comportement
+        // qu'en solo/groupe — voir attack.js/group_combat.js) ──────────────────
+        if (target.trait === 'absorption_invoc') {
+          let absorbed = null;
+          if (state.necUndeads?.length) {
+            state.necUndeads.shift();
+            absorbed = 'un mort-vivant';
+          } else if (state.forTurrets?.length) {
+            state.forTurrets.shift();
+            absorbed = 'une tourelle';
+          } else if (state.invActiveCreatures?.length) {
+            const victim = state.invActiveCreatures.shift();
+            absorbed = victim.name;
+          } else if (state.wolfActive) {
+            state.wolfActive = false;
+            absorbed = 'le loup';
+          }
+          state.combatLog.push(absorbed
+            ? `🌑 **${target.name}** absorbe **${absorbed}** dans le vide !`
+            : `🌑 **${target.name}** scrute le vide... rien à absorber.`);
+        }
+
+        if (target.trait === 'malediction_croissante') {
+          target.curseTurns = (target.curseTurns || 0) + 1;
+          target.atk = Math.floor((target.baseAtk || target.atk) * (1 + target.curseTurns * 0.10));
+          state.combatLog.push(`😈 **${target.name}** gagne +10% ATK ! (×${target.curseTurns} stacks → ATK: ${target.atk})`);
+        }
+
+        if (target.trait === 'eradicator' && state.turn === 1) {
+          const destroyed = [];
+          if (state.necUndeads?.length) { destroyed.push(`${state.necUndeads.length} mort(s)-vivant(s)`); state.necUndeads = []; }
+          if (state.forTurrets?.length) { destroyed.push(`${state.forTurrets.length} tourelle(s)`); state.forTurrets = []; }
+          if (state.invActiveCreatures?.length) { destroyed.push(...state.invActiveCreatures.map(c => c.name)); state.invActiveCreatures = []; }
+          if (state.wolfActive) { destroyed.push('le loup'); state.wolfActive = false; }
+          if (destroyed.length) state.combatLog.push(`💀 **${target.name}** annihile : ${destroyed.join(', ')} !`);
+        }
+
+        if (target.trait === 'regen_15' && target.hp > 0) {
+          const regenAmt = Math.floor(target.maxHp * 0.15);
+          target.hp = Math.min(target.maxHp, target.hp + regenAmt);
+          state.combatLog.push(`💚 **${target.name}** régénère **${regenAmt}** HP !`);
+        }
+
+        if (target.trait === 'phase_shield' && Math.random() < 0.30) {
+          target.phaseShieldThisTurn = true;
+          state.combatLog.push(`🛡️ **${target.name}** entre en phase — ta prochaine attaque sera annulée !`);
+        }
+
+        if (target.trait === 'midas_king') {
+          target.midasTouches = (target.midasTouches || 0) + 1;
+          target.atk = Math.floor((target.baseAtk || target.atk) * (1 + target.midasTouches * 0.05));
+          const touched = ['ton arme', 'ton armure', 'ton accessoire'][Math.floor(Math.random() * 3)];
+          state.combatLog.push(`👑 **${target.name}** touche ${touched} — +5% ATK (total +${target.midasTouches * 5}%) !`);
+        }
+
         if (state.isBoss) {
           const bossSkillRoll = Math.random();
           if (zone === 'dragon' && bossSkillRoll < 0.3) {
@@ -1406,6 +1540,19 @@ export async function execute(interaction) {
         // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
         mobDmg = applyGolemAbsorb(state, mobDmg, state.combatLog, player.username);
 
+        // gold_steal_pct (Royaume de Midas) — vol immédiat en DB de 5-15% de
+        // l'or ACTUEL du joueur, distinct du trait gold_steal générique.
+        if (target.trait === 'gold_steal_pct' && mobDmg > 0) {
+          const { rows: goldRowsDng } = await pool.query('SELECT gold FROM players WHERE user_id = $1', [userId]);
+          const currentGoldDng = goldRowsDng[0]?.gold || 0;
+          const stealPctDng = Math.random() * 0.10 + 0.05;
+          const stolenDng = Math.floor(currentGoldDng * stealPctDng);
+          if (stolenDng > 0) {
+            await pool.query('UPDATE players SET gold = GREATEST(0, gold - $1) WHERE user_id = $2', [stolenDng, userId]);
+            state.combatLog.push(`💰 **${target.name}** vous vole **${stolenDng}** or !`);
+          }
+        }
+
         state.pHp = Math.max(0, state.pHp - mobDmg);
 
         if (state.pHp <= 0) {
@@ -1417,15 +1564,68 @@ export async function execute(interaction) {
           const respawnHp = Math.max(1, Math.floor(state.maxHp * 0.15));
           await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [respawnHp, userId]).catch(() => {});
 
+          // midas_king (Royaume de Midas) — défaite contre le Roi = vol
+          // définitif d'un item équipé au hasard, + notification en DM.
+          let midasStolenLineDng = '';
+          if (target.trait === 'midas_king') {
+            try {
+              const { rows: freshPlayerRowsDng } = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
+              const stolenDngItem = freshPlayerRowsDng[0] ? await stealRandomEquippedItem(freshPlayerRowsDng[0]) : null;
+              if (stolenDngItem) {
+                midasStolenLineDng = `\n👑 Le Roi de Midas s'empare de **${stolenDngItem.itemName}** — perdu à jamais !`;
+                try {
+                  const user = await msg.client.users.fetch(userId);
+                  await user.send(`👑 Le **Roi de Midas** t'a vaincu et s'est emparé de ton **${stolenDngItem.itemName}** (${stolenDngItem.slotLabel}) — cet objet est perdu à jamais.`).catch(() => {});
+                } catch {}
+              }
+            } catch (err) {
+              console.error('[MIDAS] Erreur vol item (donjon):', err.message);
+            }
+          }
+
           const deadEmbed = new EmbedBuilder()
             .setTitle('💀 Tu es mort !')
             .setColor(0x2c3e50)
             .setDescription(
               `Tu tombes face à **${target.name}** à la salle **${state.room}/${state.totalRooms}**.\n` +
-              `Tu respawn à ${respawnHp} HP. Soigne-toi avant de repartir !`
+              `Tu respawn à ${respawnHp} HP. Soigne-toi avant de repartir !${midasStolenLineDng}`
             );
           await msg.edit({ embeds: [deadEmbed], components: [] }).catch(() => {});
           return;
+        }
+
+        // transcendent_boss (Au-delà) — copie le dernier sort du joueur et le
+        // lui inflige, après son attaque normale. Rien au tour 1, rien si le
+        // dernier sort ne produit pas de dégâts directs (heals/buffs purs).
+        if (target.trait === 'transcendent_boss' && state.lastPlayerSkill && state.turn > 1 && state.pHp > 0) {
+          try {
+            const transPow = skillPower(state.lastPlayerSkill, player.level);
+            const skillDmg = computeSkillDamage(state.lastPlayerSkill, transPow, target.atk, effectivePDef, 0, state.pHp, state.maxHp, state);
+            if (skillDmg > 0) {
+              state.pHp = Math.max(0, state.pHp - skillDmg);
+              const skDef = state.availSkills.find(s => s.id === state.lastPlayerSkill);
+              state.combatLog.push(`✨ **${target.name}** copie **${skDef?.name || state.lastPlayerSkill}** — **${skillDmg}** dégâts sur toi !`);
+              if (state.pHp <= 0) {
+                state.pHp = 0;
+                state.combatOver = true;
+                collector.stop('dead');
+                endDungeon();
+                const respawnHpTrans = Math.max(1, Math.floor(state.maxHp * 0.15));
+                await pool.query('UPDATE players SET hp = $1 WHERE user_id = $2', [respawnHpTrans, userId]).catch(() => {});
+                const deadEmbedTrans = new EmbedBuilder()
+                  .setTitle('💀 Tu es mort !')
+                  .setColor(0x2c3e50)
+                  .setDescription(
+                    `**${target.name}** a copié ton dernier sort et t'a achevé à la salle **${state.room}/${state.totalRooms}**.\n` +
+                    `Tu respawn à ${respawnHpTrans} HP. Soigne-toi avant de repartir !`
+                  );
+                await msg.edit({ embeds: [deadEmbedTrans], components: [] }).catch(() => {});
+                return;
+              }
+            }
+          } catch (err) {
+            console.error('[TRANSCENDENT] Erreur copie sort (donjon):', err.message);
+          }
         }
 
         await msg.edit({

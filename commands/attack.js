@@ -57,6 +57,9 @@ import {
   CREATURE_ABILITIES,
   CREATURE_SCALING,
   ensureSummonerStarters,
+  sendZoneWarning,
+  stealRandomEquippedItem,
+  generateMidasLegendaryItem,
 } from "../utils/game.js";
 import { launchGroupCombat } from '../utils/group_combat.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from '../utils/skillButtons.js';
@@ -675,6 +678,12 @@ function generateMonstersForInteractive(zone, dbRows, count, playerLevel) {
       alive: true,
       trait: scaled.trait || null,
       extraTraits: [],
+      // Zones 30+ — état requis par malediction_croissante/midas_king (ATK de
+      // référence pour le calcul cumulatif) et par phase_shield (flag par tour).
+      baseAtk: atk,
+      curseTurns: 0,
+      midasTouches: 0,
+      phaseShieldThisTurn: false,
       skillName: scaled.skill_name || null,
       skillDmgMult: parseFloat(scaled.skill_dmg_mult) || 1.0,
       skillCooldown: parseInt(scaled.skill_cooldown) || 3,
@@ -809,6 +818,30 @@ export function applyGolemLethalAbsorb(state, combatLog, playerName, mobName) {
     state.invDeadThisCombat?.add(invTank.name);
   }
   return true;
+}
+
+// ─── ROYAUME DE MIDAS — bonus de victoire (or ×2 + item légendaire) ───────────
+// Partagé par tous les points d'appel de processVictoryMulti/processVictory
+// (interactif, mode auto — voir aussi group_combat.js/donjon.js pour leurs
+// propres flux de victoire). Mute `outcome.goldEarned` et pousse un log —
+// pas de carte de butin dédiée dans showVictoryMulti (l'item n'a pas la forme
+// attendue par formatItemEffects, ses 2 effets vivent dans `enchantments`),
+// mais l'item est bien créé et visible immédiatement via /inventory.
+async function applyMidasVictoryBonus(defeatedMobs, outcome, userId, combatLog) {
+  const hasMidasKing = (defeatedMobs || []).some(m => m?.trait === 'midas_king');
+  if (!hasMidasKing) return;
+  outcome.goldEarned = (outcome.goldEarned || 0) * 2;
+  try {
+    const item = await generateMidasLegendaryItem(userId);
+    if (item) {
+      combatLog?.push(`👑 Les trésors du Roi sont à toi ! Or ×2 + **${item.name}** obtenu (${item.effLabels.join(' + ')}) !`);
+    } else {
+      combatLog?.push(`👑 Les trésors du Roi sont à toi ! Or ×2 !`);
+    }
+  } catch (err) {
+    console.error('[MIDAS] Erreur génération item légendaire:', err.message);
+    combatLog?.push(`👑 Les trésors du Roi sont à toi ! Or ×2 !`);
+  }
 }
 
 async function processVictoryMulti(state, player, userId) {
@@ -1374,6 +1407,38 @@ function summonCreatureFromCache(state, creatureName, abilityOverride, extraFiel
   return { ok: true, creature };
 }
 
+// ─── ROYAUME DE MIDAS — mob bonus attiré par Contrat de Sang/Tir Ciblé ────────
+// "Stats = moyenne zone" : pas de roster figé pour cette zone en base, donc on
+// dérive la moyenne des monstres RÉELLEMENT présents dans ce combat (déjà
+// générés depuis la zone actuelle) plutôt que de fabriquer des stats fictives.
+function spawnMidasBonusMob(state) {
+  if (state.zoneKey !== 'midas_kingdom' || !state.monsters) return '';
+  if (state.monsters.length >= 3 || Math.random() >= 0.20) return '';
+  const alive = state.monsters.filter(m => m.alive);
+  const sample = alive.length ? alive : state.monsters;
+  const avgHp  = Math.max(1, Math.floor(sample.reduce((s, m) => s + m.maxHp, 0) / sample.length));
+  const avgAtk = Math.max(1, Math.floor(sample.reduce((s, m) => s + m.atk, 0) / sample.length));
+  const avgDef = Math.max(0, Math.floor(sample.reduce((s, m) => s + m.def, 0) / sample.length));
+  const newId = state.monsters.length;
+  const extraMob = {
+    id: newId,
+    name: 'Voleur de Midas',
+    baseName: 'Voleur de Midas',
+    emoji: '💰',
+    hp: avgHp, maxHp: avgHp, atk: avgAtk, def: avgDef,
+    alive: true,
+    trait: 'gold_steal_pct',
+    extraTraits: [],
+    baseAtk: avgAtk, curseTurns: 0, midasTouches: 0, phaseShieldThisTurn: false,
+    skillName: null, skillDmgMult: 1.0, skillCooldown: 3, currentSkillCd: 0,
+    xpReward: 10, goldMin: 5, goldMax: 20, lootChance: 0.1, lootBonus: 0,
+    lootGuaranteed: false, fragsBonus: 0, zoneKey: state.zoneKey,
+    isNamed: false, monsterLevel: 1, soulAbsorbed: false, resurrected: false,
+  };
+  state.monsters.push(extraMob);
+  return `🎯 Ton aura de chasseur attire un **${extraMob.name}** ! `;
+}
+
 // ─── EFFETS SECONDAIRES SKILL ─────────────────────────────────────────────────
 export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   let desc = "";
@@ -1931,6 +1996,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === 'cha_rep1') {
     state.markedTarget = true; state.markedBonus = 0.15;
     desc += `🎯 Tir Ciblé — 160% ATK + Cible marquée (+15% dégâts permanent) ! `;
+    desc += spawnMidasBonusMob(state);
   }
   if (skillId === 'cha_rep2') {
     if (!state.mDefPreDebuff) state.mDefPreDebuff = state.mDef;
@@ -1945,6 +2011,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
     state.bntXpBonus = Math.max(state.bntXpBonus || 1, 1.50);
     state.bntExtraLoot = Math.max(state.bntExtraLoot || 0, 0.30);
     desc += `📜 Contrat de Sang — Gold/XP +50% + 30% loot garanti ! `;
+    desc += spawnMidasBonusMob(state);
   }
   if (skillId === 'cha_rep4') {
     const isNamedBoss = state.isNamedMonster;
@@ -2499,6 +2566,17 @@ function getMonsterSprite(monsterName) {
 async function startCombat(state, msg, player, mode) {
   console.log(`[COMBAT] startCombat mode=${mode} player=${player.username} class=${player.class} zone=${state.zoneKey}`);
   const userId = player.user_id;
+  // Zones 30+ — avertissement à la première entrée (sendTutorialTip est
+  // verrouillé < niveau 10, inapplicable ici — voir sendZoneWarning).
+  const ZONE_WARNINGS = {
+    void_primordial: ['entered_void_primordial', "🌑 **Le Vide Primordial** — Tes invocations seront dévorées ici. Nécromancien, Forgeur, Invocateur : soyez vigilants."],
+    midas_kingdom:   ['entered_midas_kingdom', "👑 **Royaume de Midas** — Les monstres volent ton or. Si tu perds contre le Roi, il prendra un de tes items équipés pour toujours."],
+    beyond:          ['entered_beyond', "✨ **L'Au-delà** — La zone finale. Les monstres se régénèrent, renvoient tes dégâts et ignorent parfois tes attaques. Seuls les meilleurs survivent."],
+  };
+  if (ZONE_WARNINGS[state.zoneKey]) {
+    const [flag, message] = ZONE_WARNINGS[state.zoneKey];
+    await sendZoneWarning(userId, flag, msg.channel, message).catch(() => {});
+  }
   const { weapon, armor, accessory } = await getEquipped(player);
   console.log(`[COMBAT] équipement OK weapon=${weapon?.name||'aucun'} armor=${armor?.name||'aucun'}`);
   const { rows: monsters } = await pool.query(
@@ -3485,6 +3563,19 @@ function buildCombatEmbed(state, spriteFilename = null) {
     if (!isCapturableMob(mob)) return '';
     return captureModeOn ? ' *(capturable — MODE CAPTURE)*' : ' *(capturable)*';
   };
+  // Zones 30+ — indicateur de mécanique active sous les HP du mob.
+  const mobMechanicTag = (mob) => {
+    if (!mob) return "";
+    switch (mob.trait) {
+      case 'gold_steal_pct':          return "💰 Vol d'or actif";
+      case 'malediction_croissante':  return `😈 Malédiction ×${mob.curseTurns || 0} (+${(mob.curseTurns || 0) * 10}% ATK)`;
+      case 'midas_king':              return `👑 Toucher ×${mob.midasTouches || 0} (+${(mob.midasTouches || 0) * 5}% ATK)`;
+      case 'regen_15':                return "💚 Regen 15%/tour";
+      case 'reflect_15':              return "🔄 Renvoi 15%";
+      case 'phase_shield':            return mob.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
+      default: return "";
+    }
+  };
 
   if (monsters?.length > 1) {
     for (const mob of monsters) {
@@ -3498,6 +3589,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
           mob.skipNextTurn ? `😱 Terrorisé` : "",
           (mob.silenced || mob.silenceTurns > 0) ? `🔇 Silencié (${mob.silenceTurns || 1})` : "",
           mob.dominated ? `👑 Dominé` : "",
+          mobMechanicTag(mob),
         ].filter(Boolean).join(" | ");
         if (mobStates) monsterSection.push(`  ↳ ${mobStates}`);
       } else {
@@ -3518,6 +3610,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
       mono?.skipNextTurn ? `😱 Terrorisé` : "",
       (mono?.silenced || mono?.silenceTurns > 0) ? `🔇 Silencié (${mono.silenceTurns || 1})` : "",
       mono?.dominated ? `👑 Dominé` : "",
+      mobMechanicTag(mono),
       globalMobStates,
     ].filter(Boolean).join(" | ");
     if (mobStates) monsterSection.push(mobStates);
@@ -3968,6 +4061,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (state.combatOver) {
       state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
       const outcome = await processVictoryMulti(state, player, userId);
+      await applyMidasVictoryBonus(state.monsters, outcome, userId, combatLog);
       state.processing = false;
       return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
     }
@@ -4030,6 +4124,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (state.combatOver) {
       state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
       const outcome = await processVictoryMulti(state, player, userId);
+      await applyMidasVictoryBonus(state.monsters, outcome, userId, combatLog);
       state.processing = false;
       return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
     }
@@ -4132,6 +4227,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     if (state.combatOver) {
       state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
       const outcome = await processVictoryMulti(state, player, userId);
+      await applyMidasVictoryBonus(state.monsters, outcome, userId, combatLog);
       state.processing = false;
       return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
     }
@@ -4162,6 +4258,7 @@ async function handleCombatTurn(btn, state, msg, player) {
         state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
         if (state.monsters) {
           const outcome = await processVictoryMulti(state, player, userId);
+      await applyMidasVictoryBonus(state.monsters, outcome, userId, combatLog);
           state.processing = false;
           return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
         }
@@ -4180,13 +4277,24 @@ async function handleCombatTurn(btn, state, msg, player) {
     const fc =
       variant.key === "normal" ? 0.7 : variant.key === "ancient" ? 0.1 : 0.3;
     if (Math.random() < fc) {
+      // Royaume de Midas — fuir coûte 10% de l'or actuel (immédiat, en DB).
+      let fleeStealLine = '';
+      if (zoneKey === 'midas_kingdom') {
+        const { rows: goldRowsFlee } = await pool.query('SELECT gold FROM players WHERE user_id=$1', [userId]);
+        const fleeGold = goldRowsFlee[0]?.gold || 0;
+        const fleeSteal = Math.floor(fleeGold * 0.10);
+        if (fleeSteal > 0) {
+          await pool.query('UPDATE players SET gold = GREATEST(0, gold - $1) WHERE user_id=$2', [fleeSteal, userId]);
+          fleeStealLine = `\nTu perds **${fleeSteal}** or en fuyant !`;
+        }
+      }
       await pool.query(
         "UPDATE players SET attacks_used=attacks_used+1 WHERE user_id=$1",
         [userId],
       );
       state.phase = "replay"; state.processing = false;
       return safeEdit(msg, {
-        embeds: [new EmbedBuilder().setTitle("🏃 Fuite réussie").setColor(0x95a5a6).setDescription("Vous fuyez dans les ombres.")],
+        embeds: [new EmbedBuilder().setTitle("🏃 Fuite réussie").setColor(0x95a5a6).setDescription(`Vous fuyez dans les ombres.${fleeStealLine}`)],
         components: [replayRow(zoneKey)],
       });
     }
@@ -4246,6 +4354,9 @@ async function handleCombatTurn(btn, state, msg, player) {
     ) { state.processing = false; return; }
     const pow = skillPower(skId, player.level);
     skillCooldowns[skId] = sk.cooldownTurns;
+    // transcendent_boss (Au-delà) — mémorise le dernier sort utilisé pour que
+    // Le Transcendant puisse le recopier contre toi à son tour.
+    state.lastPlayerSkill = skId;
     if (skId.endsWith("_ult")) {
       state.ultUsed = true;
       state.ultUsesRemaining = Math.max(0, (state.ultUsesRemaining || 1) - 1);
@@ -4463,7 +4574,15 @@ async function handleCombatTurn(btn, state, msg, player) {
   }
   // Cible marquée : +15% dégâts permanent ce combat
   if (state.markedTarget && state.markedBonus > 0 && pdmg > 0) pdmg = Math.floor(pdmg * (1 + state.markedBonus));
-  const pdmgEff = Math.floor(pdmg * (1 - effectResist) * ((statusTgt?.cursed && statusTgt?.curseDmgMult) ? statusTgt.curseDmgMult : 1));
+  let pdmgEff = Math.floor(pdmg * (1 - effectResist) * ((statusTgt?.cursed && statusTgt?.curseDmgMult) ? statusTgt.curseDmgMult : 1));
+  // phase_shield (Au-delà) — le mob est passé intangible pendant son tour
+  // précédent (30% chance) : ton attaque de ce tour est totalement annulée.
+  // Flag consommé ici (une seule fois), pas de reset séparé nécessaire.
+  if (statusTgt?.phaseShieldThisTurn) {
+    combatLog.push(`🛡️ **${statusTgt.name}** était en phase — ton attaque est annulée !`);
+    pdmgEff = 0;
+    statusTgt.phaseShieldThisTurn = false;
+  }
   // Trait counter : le monstre riposte si les dégâts > 30 — passe par le même
   // pipeline tank que le tour normal des monstres (Golem de Pierre absorbe
   // en priorité), sinon la riposte touchait pHp directement en bypassant le Golem.
@@ -4477,6 +4596,12 @@ async function handleCombatTurn(btn, state, msg, player) {
     }
   }
   mHp -= pdmgEff;
+  // reflect_15 (Au-delà) — renvoie 15% des dégâts encaissés directement au joueur.
+  if (statusTgt?.trait === 'reflect_15' && pdmgEff > 0) {
+    const reflected = Math.floor(pdmgEff * 0.15);
+    pHp = Math.max(0, pHp - reflected);
+    combatLog.push(`🔄 **${statusTgt.name}** renvoie **${reflected}** dégâts !`);
+  }
 
   // ── AoE skills : applique pdmg aux autres mobs vivants ────────────────────
   const AOE_SKILLS = ['w4', 'a3', 'a6', 'ele_2', 'ele_7', 'a_ult', 'm6'];
@@ -4565,6 +4690,7 @@ async function handleCombatTurn(btn, state, msg, player) {
       state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
       if (state.monsters) {
         const outcome = await processVictoryMulti(state, player, userId);
+      await applyMidasVictoryBonus(state.monsters, outcome, userId, combatLog);
         state.processing = false;
         return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
       }
@@ -4622,6 +4748,67 @@ async function handleCombatTurn(btn, state, msg, player) {
           continue;
         }
       }
+      // ── Zones 30+ — mécaniques de début de tour monstre ──────────────────────
+      // Scopées à !mob.isProxy : le combat interactif passe toujours par le
+      // tableau state.monsters (voir processVictoryMulti, 3 sessions plus tôt),
+      // le chemin "proxy" mono-mob est du code mort qui ne peut de toute façon
+      // pas porter d'état persistant (curseTurns/baseAtk/midasTouches) d'un
+      // tour à l'autre puisqu'il est reconstruit à neuf à chaque tour.
+      if (!mob.isProxy) {
+        if (mob.trait === 'absorption_invoc') {
+          let absorbed = null;
+          if (state.necUndeads?.length) {
+            const victim = state.necUndeads.shift();
+            absorbed = _UNDEAD_LABEL[victim.role] || victim.role || 'un mort-vivant';
+          } else if (state.forTurrets?.length) {
+            state.forTurrets.shift();
+            absorbed = 'une tourelle';
+          } else if (state.invActiveCreatures?.length) {
+            const victim = state.invActiveCreatures.shift();
+            absorbed = victim.name;
+          } else if (state.wolfActive) {
+            state.wolfActive = false;
+            absorbed = 'le loup';
+          }
+          combatLog.push(absorbed
+            ? `🌑 **${_mName}** absorbe **${absorbed}** dans le vide !`
+            : `🌑 **${_mName}** scrute le vide... rien à absorber.`);
+        }
+
+        if (mob.trait === 'malediction_croissante') {
+          mob.curseTurns = (mob.curseTurns || 0) + 1;
+          mob.atk = Math.floor((mob.baseAtk || mob.atk) * (1 + mob.curseTurns * 0.10));
+          combatLog.push(`😈 **${_mName}** gagne +10% ATK ! (×${mob.curseTurns} stacks → ATK: ${mob.atk})`);
+        }
+
+        if (mob.trait === 'eradicator' && state.turn === 1) {
+          const destroyed = [];
+          if (state.necUndeads?.length) { destroyed.push(`${state.necUndeads.length} mort(s)-vivant(s)`); state.necUndeads = []; }
+          if (state.forTurrets?.length) { destroyed.push(`${state.forTurrets.length} tourelle(s)`); state.forTurrets = []; }
+          if (state.invActiveCreatures?.length) { destroyed.push(...state.invActiveCreatures.map(c => c.name)); state.invActiveCreatures = []; }
+          if (state.wolfActive) { destroyed.push('le loup'); state.wolfActive = false; }
+          if (destroyed.length) combatLog.push(`💀 **${_mName}** annihile : ${destroyed.join(', ')} !`);
+        }
+
+        if (mob.trait === 'regen_15' && mob.hp > 0) {
+          const regenAmt = Math.floor(mob.maxHp * 0.15);
+          mob.hp = Math.min(mob.maxHp, mob.hp + regenAmt);
+          combatLog.push(`💚 **${_mName}** régénère **${regenAmt}** HP !`);
+        }
+
+        if (mob.trait === 'phase_shield' && Math.random() < 0.30) {
+          mob.phaseShieldThisTurn = true;
+          combatLog.push(`🛡️ **${_mName}** entre en phase — ta prochaine attaque sera annulée !`);
+        }
+
+        if (mob.trait === 'midas_king') {
+          mob.midasTouches = (mob.midasTouches || 0) + 1;
+          mob.atk = Math.floor((mob.baseAtk || mob.atk) * (1 + mob.midasTouches * 0.05));
+          const touched = ['ton arme', 'ton armure', 'ton accessoire'][Math.floor(Math.random() * 3)];
+          combatLog.push(`👑 **${_mName}** touche ${touched} — +5% ATK (total +${mob.midasTouches * 5}%) !`);
+        }
+      }
+
       let mobAtk = mob.isProxy ? ((base.trait === "enrage" || extraTraits?.includes("enrage")) && mHp/monsterMaxHp < 0.5 ? Math.floor(mAtk*2) : mAtk) : ((mob.trait === "enrage") && mob.hp/mob.maxHp < 0.5 ? Math.floor(mob.atk*2) : mob.atk);
       let mobMdmg = 0, mobLabel = "";
       // Skill du mob
@@ -4714,6 +4901,19 @@ async function handleCombatTurn(btn, state, msg, player) {
       }
       if (state.itemAbsorbPct > 0 && !state.itemAbsorbUsed) { mobMdmg = Math.floor(mobMdmg * (1 - state.itemAbsorbPct/100)); state.itemAbsorbUsed = true; mobLabel += ` [Absorb-${state.itemAbsorbPct}%]`; }
       if ((mob.isProxy ? (base.trait === 'gold_steal' || extraTraits?.includes('gold_steal')) : mob.trait === 'gold_steal') && mobMdmg > 0) { const stolen = Math.floor(Math.random()*5)+3; state.goldStolen=(state.goldStolen||0)+stolen; mobLabel+=` [Vole ${stolen}💰]`; }
+      // gold_steal_pct (Royaume de Midas) — vol immédiat en DB d'un % de l'or
+      // ACTUEL du joueur, distinct de gold_steal ci-dessus qui vole un montant
+      // fixe déduit de la récompense de fin de combat (state.goldStolen).
+      if (!mob.isProxy && mob.trait === 'gold_steal_pct' && mobMdmg > 0) {
+        const { rows: goldRowsMidas } = await pool.query('SELECT gold FROM players WHERE user_id = $1', [userId]);
+        const currentGoldMidas = goldRowsMidas[0]?.gold || 0;
+        const stealPct = Math.random() * 0.10 + 0.05; // 5-15%
+        const stolenMidas = Math.floor(currentGoldMidas * stealPct);
+        if (stolenMidas > 0) {
+          await pool.query('UPDATE players SET gold = GREATEST(0, gold - $1) WHERE user_id = $2', [stolenMidas, userId]);
+          combatLog.push(`💰 **${_mName}** vous vole **${stolenMidas}** or !`);
+        }
+      }
       if (state.absorbTurns > 0 && mob === attackingMobs[0]) { mobMdmg = Math.floor(mobMdmg * 0.25); state.absorbTurns--; mobLabel += ' [Bouclier Pal]'; }
       if (state.dmgReduceTurns > 0 && mob === attackingMobs[0]) { mobMdmg = Math.floor(mobMdmg * (1-(state.dmgReducePct||40)/100)); state.dmgReduceTurns--; }
       if (state.dkConvertTurns > 0 && mob === attackingMobs[0]) { const healed=Math.floor(mobMdmg*(state.dkConvertPct||50)/100); pHp=Math.min(pHp+healed*(state.dkDarkLord?1.40:1),maxHp); state.dkConvertTurns--; mobLabel+=` [Drain +${healed}]`; }
@@ -4828,6 +5028,23 @@ async function handleCombatTurn(btn, state, msg, player) {
       const _mobLogTag = mobLabel.trim() ? ` ${mobLabel.trim()}` : '';
       if (mobMdmg > 0) combatLog.push(`${mob.emoji} **${_mName}** → **${_player}** — **${mobMdmg}** dégâts${_mobLogTag}`);
       else if (_mobLogTag) combatLog.push(`${mob.emoji} **${_mName}** → **${_player}** — Bloqué${_mobLogTag}`);
+      // transcendent_boss (Au-delà) — copie le dernier sort du joueur et le lui
+      // inflige, après son attaque normale. Rien au tour 1 (aucun sort encore
+      // joué) ; les sorts sans dégât direct (heals/buffs purs) ne déclenchent
+      // rien (skillDmg <= 0), conforme au comportement demandé.
+      if (!mob.isProxy && mob.trait === 'transcendent_boss' && state.lastPlayerSkill && state.turn > 1 && pHp > 0) {
+        try {
+          const transPow = skillPower(state.lastPlayerSkill, player.level);
+          const skillDmg = computeSkillDamage(state.lastPlayerSkill, transPow, mob.atk, effectivePDef, 0, pHp, maxHp, state);
+          if (skillDmg > 0) {
+            pHp = Math.max(0, pHp - skillDmg);
+            const skDef = availSkills.find(s => s.id === state.lastPlayerSkill);
+            combatLog.push(`✨ **${_mName}** copie **${skDef?.name || state.lastPlayerSkill}** — **${skillDmg}** dégâts sur toi !`);
+          }
+        } catch (err) {
+          console.error('[TRANSCENDENT] Erreur copie sort:', err.message);
+        }
+      }
       if (isWarriorClass && mobMdmg > 0 && immuneTurns <= 0) {
         if ((state.resistanceStacks||0) < (state.maxResistanceStacks||5)) state.resistanceStacks = (state.resistanceStacks||0)+1;
       }
@@ -4929,10 +5146,29 @@ async function handleCombatTurn(btn, state, msg, player) {
       [parseInt(state.maxHp * 0.15)||1, userId, parseInt(state.goldStolen, 10)||0],
     );
     await resetNoDeathProgress(userId).catch(() => {});
+    // midas_king (Royaume de Midas) — défaite contre le Roi = vol définitif
+    // d'un item équipé au hasard (arme/armure/accessoire), + notification en DM.
+    let midasStolenLine = '';
+    const isMidasKing = base.trait === 'midas_king' || state.monsters?.some(m => m.trait === 'midas_king');
+    if (isMidasKing) {
+      try {
+        const { rows: freshPlayerRows } = await pool.query('SELECT * FROM players WHERE user_id=$1', [userId]);
+        const stolen = freshPlayerRows[0] ? await stealRandomEquippedItem(freshPlayerRows[0]) : null;
+        if (stolen) {
+          midasStolenLine = `\n👑 Le Roi de Midas s'empare de **${stolen.itemName}** — perdu à jamais !`;
+          try {
+            const user = await msg.client.users.fetch(userId);
+            await user.send(`👑 Le **Roi de Midas** t'a vaincu et s'est emparé de ton **${stolen.itemName}** (${stolen.slotLabel}) — cet objet est perdu à jamais.`).catch(() => {});
+          } catch {}
+        }
+      } catch (err) {
+        console.error('[MIDAS] Erreur vol item:', err.message);
+      }
+    }
     const iDefeatEmbed = new EmbedBuilder()
       .setTitle(`💀 Défaite — ${base.emoji} ${base.name}`)
       .setColor(0xe74c3c)
-      .setDescription(combatLog.slice(-3).join("\n") || "Combat terminé !")
+      .setDescription((combatLog.slice(-3).join("\n") || "Combat terminé !") + midasStolenLine)
       .addFields({ name: "😵", value: `Réveil à **${respHp}** HP.`, inline: true });
     const iDefeatSprite = getMonsterSprite(base.name);
     if (iDefeatSprite) iDefeatEmbed.setThumbnail(`attachment://${iDefeatSprite.filename}`);
@@ -4946,6 +5182,7 @@ async function handleCombatTurn(btn, state, msg, player) {
     state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
     if (state.monsters) {
       const outcome = await processVictoryMulti(state, player, userId);
+      await applyMidasVictoryBonus(state.monsters, outcome, userId, combatLog);
       state.processing = false;
       return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
     }
@@ -4960,6 +5197,7 @@ async function handleCombatTurn(btn, state, msg, player) {
   if (state.monsters && !state.monsters.some(m => m.alive)) {
     state.phase = "replay"; state.mHp = 0; state.pHp = pHp;
     const outcome = await processVictoryMulti(state, player, userId);
+    await applyMidasVictoryBonus(state.monsters, outcome, userId, combatLog);
     state.processing = false;
     return showVictoryMulti(msg, state, outcome, player, pHp, maxHp, combatLog, zoneKey);
   }

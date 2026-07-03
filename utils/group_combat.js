@@ -22,6 +22,9 @@ import {
   RARITY,
   processLevelUp,
   ensureSummonerStarters,
+  stealRandomEquippedItem,
+  generateMidasLegendaryItem,
+  sendZoneWarning,
 } from './game.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from './skillButtons.js';
 
@@ -146,6 +149,21 @@ function getNextAliveIndex(state) {
 }
 
 // ─── DISPLAY ──────────────────────────────────────────────────────────────────
+// Zones 30+ — indicateur de mécanique active sous les HP du mob (même liste
+// que buildCombatEmbed en solo, voir commands/attack.js).
+function mobMechanicTag(mob) {
+  if (!mob) return "";
+  switch (mob.trait) {
+    case 'gold_steal_pct':          return "💰 Vol d'or actif";
+    case 'malediction_croissante':  return `😈 Malédiction ×${mob.curseTurns || 0} (+${(mob.curseTurns || 0) * 10}% ATK)`;
+    case 'midas_king':              return `👑 Toucher ×${mob.midasTouches || 0} (+${(mob.midasTouches || 0) * 5}% ATK)`;
+    case 'regen_15':                return "💚 Regen 15%/tour";
+    case 'reflect_15':              return "🔄 Renvoi 15%";
+    case 'phase_shield':            return mob.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
+    default: return "";
+  }
+}
+
 function buildGroupCombatDisplay(state) {
   const currentMember = state.members[state.currentTurnIndex];
   let display = `⚔️ **Combat de groupe** — Tour ${state.turn}\n`;
@@ -171,6 +189,8 @@ function buildGroupCombatDisplay(state) {
     const bar = hpBar(mob.hp, mob.maxHp, 8);
     const isTarget = mob.id === state.targetIndex ? ' **◄ CIBLE**' : '';
     display += `${mob.emoji} **${mob.name}** \`${bar}\` ${mob.hp}/${mob.maxHp}${isTarget}\n`;
+    const mechanicTag = mobMechanicTag(mob);
+    if (mechanicTag) display += `  ↳ ${mechanicTag}\n`;
   }
 
   if (state.logs.length > 0) {
@@ -247,13 +267,69 @@ async function processMonstersTurn(state, client) {
 
   for (const mob of state.monsters.filter(m => m.alive)) {
     const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
+    const targetPs = state.playerStates?.[target.user_id];
+
+    // ── Zones 30+ — mécaniques de début de tour monstre (voir attack.js pour
+    // le détail, même comportement porté ici) ──────────────────────────────
+    if (mob.trait === 'absorption_invoc') {
+      let absorbed = null;
+      if (targetPs?.necUndeads?.length) {
+        targetPs.necUndeads.shift();
+        absorbed = 'un mort-vivant';
+      } else if (targetPs?.forTurrets?.length) {
+        targetPs.forTurrets.shift();
+        absorbed = 'une tourelle';
+      } else if (targetPs?.invActiveCreatures?.length) {
+        const victim = targetPs.invActiveCreatures.shift();
+        absorbed = victim.name;
+      } else if (targetPs?.wolfActive) {
+        targetPs.wolfActive = false;
+        absorbed = 'le loup';
+      }
+      state.logs.push(absorbed
+        ? `🌑 **${mob.name}** absorbe **${absorbed}** de **${target.username}** dans le vide !`
+        : `🌑 **${mob.name}** scrute le vide... rien à absorber.`);
+    }
+
+    if (mob.trait === 'malediction_croissante') {
+      mob.curseTurns = (mob.curseTurns || 0) + 1;
+      mob.atk = Math.floor((mob.baseAtk || mob.atk) * (1 + mob.curseTurns * 0.10));
+      state.logs.push(`😈 **${mob.name}** gagne +10% ATK ! (×${mob.curseTurns} stacks → ATK: ${mob.atk})`);
+    }
+
+    if (mob.trait === 'eradicator' && state.turn === 1) {
+      const destroyed = [];
+      if (targetPs?.necUndeads?.length) { destroyed.push(`${targetPs.necUndeads.length} mort(s)-vivant(s)`); targetPs.necUndeads = []; }
+      if (targetPs?.forTurrets?.length) { destroyed.push(`${targetPs.forTurrets.length} tourelle(s)`); targetPs.forTurrets = []; }
+      if (targetPs?.invActiveCreatures?.length) { destroyed.push(...targetPs.invActiveCreatures.map(c => c.name)); targetPs.invActiveCreatures = []; }
+      if (targetPs?.wolfActive) { destroyed.push('le loup'); targetPs.wolfActive = false; }
+      if (destroyed.length) state.logs.push(`💀 **${mob.name}** annihile (${target.username}) : ${destroyed.join(', ')} !`);
+    }
+
+    if (mob.trait === 'regen_15' && mob.hp > 0) {
+      const regenAmt = Math.floor(mob.maxHp * 0.15);
+      mob.hp = Math.min(mob.maxHp, mob.hp + regenAmt);
+      state.logs.push(`💚 **${mob.name}** régénère **${regenAmt}** HP !`);
+    }
+
+    if (mob.trait === 'phase_shield' && Math.random() < 0.30) {
+      mob.phaseShieldThisTurn = true;
+      state.logs.push(`🛡️ **${mob.name}** entre en phase — sa prochaine attaque reçue sera annulée !`);
+    }
+
+    if (mob.trait === 'midas_king') {
+      mob.midasTouches = (mob.midasTouches || 0) + 1;
+      mob.atk = Math.floor((mob.baseAtk || mob.atk) * (1 + mob.midasTouches * 0.05));
+      const touched = ['ton arme', 'ton armure', 'ton accessoire'][Math.floor(Math.random() * 3)];
+      state.logs.push(`👑 **${mob.name}** touche ${touched} de **${target.username}** — +5% ATK (total +${mob.midasTouches * 5}%) !`);
+    }
+
     // Ignorait totalement la DEF du joueur ciblé (contrairement au solo/donjon) —
     // calcMobDamage() applique la même mitigation DEF (à 75%) que les autres
     // modes de combat, avec le même plancher de 15% ATK garanti.
     let dmg = calcMobDamage(mob.atk, target.def || 0);
 
     // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
-    const targetPs = state.playerStates?.[target.user_id];
     const invTank = targetPs?.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
     if (invTank) {
       invTank.hp = Math.max(0, invTank.hp - dmg);
@@ -275,6 +351,37 @@ async function processMonstersTurn(state, client) {
     target.hp = Math.max(0, target.hp - dmg);
     state.logs.push(`👹 **${mob.name}** frappe **${target.username}** → **${dmg}** dégâts !`);
 
+    // gold_steal_pct (Royaume de Midas) — vole 5-15% de l'or ACTUEL du membre
+    // touché, en DB immédiatement. "Vole l'or de TOUS les membres touchés" :
+    // chaque mob ne touche qu'une cible par tour, mais sur plusieurs mobs/tours
+    // différents membres sont visés, donc cumulativement tous les touchés perdent de l'or.
+    if (mob.trait === 'gold_steal_pct' && dmg > 0) {
+      const { rows: goldRowsGroup } = await pool.query('SELECT gold FROM players WHERE user_id = $1', [target.user_id]);
+      const currentGoldGroup = goldRowsGroup[0]?.gold || 0;
+      const stealPctGroup = Math.random() * 0.10 + 0.05; // 5-15%
+      const stolenGroup = Math.floor(currentGoldGroup * stealPctGroup);
+      if (stolenGroup > 0) {
+        await pool.query('UPDATE players SET gold = GREATEST(0, gold - $1) WHERE user_id = $2', [stolenGroup, target.user_id]);
+        state.logs.push(`💰 **${mob.name}** vole **${stolenGroup}** or à **${target.username}** !`);
+      }
+    }
+
+    // transcendent_boss (Au-delà) — copie le dernier sort du membre ciblé et le
+    // lui inflige, après l'attaque normale. Rien au tour 1, rien si le dernier
+    // sort ne produit pas de dégâts directs (heals/buffs purs).
+    if (mob.trait === 'transcendent_boss' && targetPs?.lastPlayerSkill && state.turn > 1 && target.hp > 0) {
+      try {
+        const transPow = skillPower(targetPs.lastPlayerSkill, target.level);
+        const skillDmg = computeSkillDamage(targetPs.lastPlayerSkill, transPow, mob.atk, target.def || 0, 0, target.hp, target.maxHp, state);
+        if (skillDmg > 0) {
+          target.hp = Math.max(0, target.hp - skillDmg);
+          state.logs.push(`✨ **${mob.name}** copie le dernier sort de **${target.username}** — **${skillDmg}** dégâts !`);
+        }
+      } catch (err) {
+        console.error('[TRANSCENDENT] Erreur copie sort (groupe):', err.message);
+      }
+    }
+
     if (target.hp <= 0) {
       target.hp = 0;
       target.alive = false;
@@ -284,6 +391,24 @@ async function processMonstersTurn(state, client) {
         'UPDATE players SET hp = $1 WHERE user_id = $2',
         [Math.max(1, Math.floor(target.maxHp * 0.15)), target.user_id]
       );
+      // midas_king (Royaume de Midas) — être mis KO par le Roi coûte un item
+      // équipé au hasard, perdu à jamais (même mécanique qu'en solo).
+      if (mob.trait === 'midas_king') {
+        try {
+          const stolen = await stealRandomEquippedItem(target);
+          if (stolen) {
+            state.logs.push(`👑 Le Roi de Midas s'empare de **${stolen.itemName}** (${target.username}) — perdu à jamais !`);
+            if (client) {
+              try {
+                const user = await client.users.fetch(target.user_id);
+                await user.send(`👑 Le **Roi de Midas** t'a mis KO et s'est emparé de ton **${stolen.itemName}** (${stolen.slotLabel}) — cet objet est perdu à jamais.`).catch(() => {});
+              } catch {}
+            }
+          }
+        } catch (err) {
+          console.error('[MIDAS] Erreur vol item (groupe):', err.message);
+        }
+      }
       if (client) {
         try {
           const user = await client.users.fetch(target.user_id);
@@ -311,7 +436,29 @@ async function endGroupCombat(state, group, client) {
     const totalXp   = state.monsters.reduce((s, m) => s + (m.xpReward  || 0), 0);
     const totalGold = state.monsters.reduce((s, m) => s + (m.goldReward || 0), 0);
     const shareXp   = Math.max(1, Math.floor(totalXp  * 0.6));
-    const shareGold = Math.max(1, Math.floor(totalGold * 0.6));
+    let shareGold   = Math.max(1, Math.floor(totalGold * 0.6));
+
+    // midas_king (Royaume de Midas) — vaincre le Roi double l'or partagé et
+    // offre un item légendaire à 2 effets à un membre survivant au hasard
+    // (un seul, pas un par membre — évite de distribuer un légendaire gratuit
+    // à tout le groupe).
+    let midasVictoryLine = '';
+    if (state.monsters.some(m => m.trait === 'midas_king')) {
+      shareGold *= 2;
+      const aliveMembers = state.members.filter(m => m.alive && !m.spectating);
+      const luckyMember = aliveMembers[Math.floor(Math.random() * aliveMembers.length)];
+      if (luckyMember) {
+        try {
+          const item = await generateMidasLegendaryItem(luckyMember.user_id);
+          midasVictoryLine = item
+            ? `\n👑 Les trésors du Roi sont à toi, **${luckyMember.username}** ! Or ×2 + **${item.name}** obtenu (${item.effLabels.join(' + ')}) !`
+            : `\n👑 Les trésors du Roi sont à vous ! Or ×2 !`;
+        } catch (err) {
+          console.error('[MIDAS] Erreur génération item légendaire (groupe):', err.message);
+          midasVictoryLine = `\n👑 Les trésors du Roi sont à vous ! Or ×2 !`;
+        }
+      }
+    }
 
     // Loot individuel — chaque membre vivant a son propre tirage d'objet ET
     // son propre jet de matériaux (40% par type dropable ce combat), au lieu
@@ -410,7 +557,7 @@ async function endGroupCombat(state, group, client) {
     let itemLine = itemLines.length ? '\n' + itemLines.join('\n') : '';
 
     await state.combatMsg.edit({
-      content: `🏆 **Victoire !** Le groupe a vaincu tous les ennemis !\n\n**Récompenses**\n${rewardLines}${matLine}${itemLine}`,
+      content: `🏆 **Victoire !** Le groupe a vaincu tous les ennemis !\n\n**Récompenses**\n${rewardLines}${matLine}${itemLine}${midasVictoryLine}`,
       components: [],
     }).catch(() => {});
 
@@ -524,6 +671,9 @@ async function processGroupTurn(state, customId, group, client) {
       monsters: state.monsters,
       targetIndex: state.targetIndex,
       combatOver: state.combatOver,
+      // zoneKey requis par spawnMidasBonusMob() (cha_rep1/cha_rep3) dans
+      // applySkillSideEffects — absent du contexte hybride jusqu'ici.
+      zoneKey: state.zoneKey,
       pHp: currentMember.hp,
       maxHp: currentMember.maxHp,
       baseAtk: effectiveAtk,
@@ -558,6 +708,9 @@ async function processGroupTurn(state, customId, group, client) {
       const skill = skills.find(s => s.id === skillId);
       if (skill) {
         const pow = skillPower(skillId, currentMember.level);
+        // transcendent_boss (Au-delà) — mémorise le dernier sort de CE membre
+        // pour que Le Transcendant puisse le recopier contre lui à son tour.
+        ps.lastPlayerSkill = skillId;
         // Vrai calcul de dégâts par sort/spé (identique au solo), avec accès à
         // l'état du joueur (tourelles/invocations/loup) pour les sorts qui en dépendent.
         dmg = Math.max(0, computeSkillDamage(skillId, pow, effectiveAtk, target.def, effIgnoreDef, target.hp, target.maxHp, hybridState));
@@ -607,7 +760,23 @@ async function processGroupTurn(state, customId, group, client) {
       if (hybridState.mDefDebuffTurns > 0 && !ps.mDefPreDebuff) {
         ps.mDefPreDebuff = target.atk === hybridState.mAtk ? target.def : ps.mDefPreDebuff;
       }
+      // phase_shield (Au-delà) — le mob était intangible pendant son tour
+      // précédent (30% chance) : l'attaque de ce membre est annulée.
+      if (target.phaseShieldThisTurn) {
+        state.logs.push(`🛡️ **${target.name}** était en phase — l'attaque de **${currentMember.username}** est annulée !`);
+        dmg = 0;
+        target.phaseShieldThisTurn = false;
+      }
       target.hp = Math.max(0, target.hp - dmg);
+      // reflect_15 (Au-delà) — renvoie 15% des dégâts encaissés au membre
+      // attaquant. Écrit dans hybridState.pHp (pas currentMember.hp directement)
+      // — currentMember.hp est réassigné juste en dessous depuis hybridState.pHp,
+      // une écriture directe ici serait silencieusement écrasée.
+      if (target.trait === 'reflect_15' && dmg > 0) {
+        const reflected = Math.floor(dmg * 0.15);
+        hybridState.pHp = Math.max(0, hybridState.pHp - reflected);
+        state.logs.push(`🔄 **${target.name}** renvoie **${reflected}** dégâts sur **${currentMember.username}** !`);
+      }
     }
 
     // Récupère les HP joueur modifiés par applySkillSideEffects (soins/sacrifices/poison propre)
@@ -929,6 +1098,18 @@ function startGroupCollector(state, group, client) {
 async function startGroupFight(interaction, group, members, playerCache, zone) {
   const groupId = group.id;
 
+  // Zones 30+ — avertissement à la première entrée (une fois pour le membre
+  // qui lance le combat, pas un message par membre pour éviter le spam de canal).
+  const ZONE_WARNINGS = {
+    void_primordial: ['entered_void_primordial', "🌑 **Le Vide Primordial** — Tes invocations seront dévorées ici. Nécromancien, Forgeur, Invocateur : soyez vigilants."],
+    midas_kingdom:   ['entered_midas_kingdom', "👑 **Royaume de Midas** — Les monstres volent votre or. Si le groupe perd contre le Roi, il prendra un item équipé à celui qu'il aura mis KO — pour toujours."],
+    beyond:          ['entered_beyond', "✨ **L'Au-delà** — La zone finale. Les monstres se régénèrent, renvoient vos dégâts et ignorent parfois vos attaques. Seuls les meilleurs survivent."],
+  };
+  if (ZONE_WARNINGS[zone] && members[0]) {
+    const [flag, message] = ZONE_WARNINGS[zone];
+    await sendZoneWarning(members[0].user_id, flag, interaction.channel, message).catch(() => {});
+  }
+
   const baseMobCount = rollMobCount(zone);
   const mobCount = Math.min(baseMobCount + Math.floor(members.length / 2), 5);
 
@@ -951,13 +1132,14 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
   for (let i = 0; i < mobCount; i++) {
     const base = monsterRows[Math.floor(Math.random() * monsterRows.length)];
     const rawHp = Math.floor(parseInt(base.hp) * hpMult);
+    const mobAtk = Math.floor(parseInt(base.atk) * atkMult);
     monsters.push({
       id: i,
       name: base.name,
       emoji: base.emoji || '👹',
       hp: rawHp,
       maxHp: rawHp,
-      atk: Math.floor(parseInt(base.atk) * atkMult),
+      atk: mobAtk,
       def: parseInt(base.def),
       alive: true,
       isNamed:      base.is_named || false,
@@ -965,6 +1147,14 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
       variantKey:   null,
       xpReward:     Math.floor(parseInt(base.xp_reward) * hpMult),
       goldReward:   Math.floor(((parseInt(base.gold_min) + parseInt(base.gold_max)) / 2) * hpMult),
+      // Le combat de groupe ne portait aucun trait de monstre jusqu'ici — requis
+      // pour les mécaniques zones 30+ (absorption_invoc, malediction_croissante,
+      // eradicator, gold_steal_pct, phase_shield, regen_15, reflect_15, midas_king).
+      trait: base.trait || null,
+      baseAtk: mobAtk,
+      curseTurns: 0,
+      midasTouches: 0,
+      phaseShieldThisTurn: false,
     });
   }
 

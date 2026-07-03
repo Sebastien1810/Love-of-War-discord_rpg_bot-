@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AttachmentBuilder } from 'discord.js';
-import { pool } from './database.js';
+import { pool, rollItemStats } from './database.js';
 
 // ─── CLASSES ─────────────────────────────────────────────────────────────────
 export const CLASSES = {
@@ -1052,6 +1052,20 @@ export const TRAITS = {
   def_reduce:    { label: "Malédiction",           desc: "Réduit votre DEF de 20% dès le début" },
   def_growth:    { label: "Écailles",              desc: "DEF +10% à chaque tour" },
   fire_breath:   { label: "Souffle de Feu",        desc: "Attaque massive tous les 3 tours" },
+  // ── Zones 30+ (Vide Primordial / Royaume de Midas / Au-delà) ───────────────
+  // gold_steal_pct est DISTINCT de gold_steal (ci-dessus) : gold_steal vole un
+  // montant fixe (~3-7 or), gold_steal_pct vole 5-15% de l'or ACTUEL du joueur —
+  // même clé aurait changé le comportement des monstres gold_steal existants
+  // dans toutes les autres zones.
+  absorption_invoc:     { label: "Absorption",           desc: "Détruit une invocation active à chaque tour" },
+  malediction_croissante:{ label: "Malédiction Croissante", desc: "ATK +10% cumulatif à chaque tour" },
+  eradicator:            { label: "Éradicateur",          desc: "Détruit toutes les invocations au 1er tour" },
+  gold_steal_pct:        { label: "Pillard",              desc: "Vole 5-15% de votre or à chaque attaque" },
+  phase_shield:          { label: "Bouclier de Phase",    desc: "30% chance par tour d'annuler votre prochaine attaque" },
+  regen_15:              { label: "Régénération",         desc: "Récupère 15% de ses HP max à chaque tour" },
+  reflect_15:            { label: "Renvoi",               desc: "Renvoie 15% des dégâts reçus" },
+  midas_king:            { label: "Toucher de Midas",     desc: "ATK +5% cumulatif à chaque tour" },
+  transcendent_boss:     { label: "Transcendant",         desc: "Copie votre dernier sort utilisé contre vous" },
 };
 
 export function xpForNextLevel(level) {
@@ -1893,4 +1907,87 @@ export async function sendTutorialTip(userId, flag, channel, message) {
     );
     await channel.send(`💡 **Astuce** | ${message}`).catch(() => {});
   } catch {}
+}
+
+// ─── AVERTISSEMENTS ZONES ENDGAME (30+) ───────────────────────────────────────
+// sendTutorialTip() ci-dessus est verrouillé aux joueurs < niveau 10 (onboarding
+// uniquement) — les zones 30+ (Vide Primordial, Royaume de Midas, Au-delà) ne
+// peuvent être atteintes qu'à bien plus haut niveau, donc sendTutorialTip()
+// s'y tairait toujours silencieusement. Même mécanique de flag (réutilise la
+// colonne tutorial_flags, sans le verrou de niveau) mais fonction séparée pour
+// ne pas changer le comportement de l'onboarding existant.
+export async function sendZoneWarning(userId, flag, channel, message) {
+  try {
+    const { rows } = await pool.query(
+      'SELECT tutorial_flags FROM players WHERE user_id=$1', [userId]
+    );
+    if (!rows[0]) return;
+    const flags = rows[0].tutorial_flags || {};
+    if (flags[flag]) return;
+    await pool.query(
+      "UPDATE players SET tutorial_flags = tutorial_flags || $1::jsonb WHERE user_id=$2",
+      [JSON.stringify({ [flag]: true }), userId]
+    );
+    await channel.send(`⚠️ ${message}`).catch(() => {});
+  } catch {}
+}
+
+// ─── ROYAUME DE MIDAS — vol d'équipement à la défaite ─────────────────────────
+// Choisit un slot équipé au hasard, supprime l'item de l'inventaire et
+// déséquipe le joueur. Retourne { itemName, slot } ou null si rien d'équipé.
+// Partagé par attack.js/group_combat.js/donjon.js pour un comportement identique.
+export async function stealRandomEquippedItem(player) {
+  const SLOT_LABEL = { equipped_weapon: 'arme', equipped_armor: 'armure', equipped_accessory: 'accessoire' };
+  const slots = Object.keys(SLOT_LABEL).filter(s => player[s]);
+  if (!slots.length) return null;
+  const slot = slots[Math.floor(Math.random() * slots.length)];
+  const invId = player[slot];
+  const { rows } = await pool.query(
+    `SELECT i.name FROM inventory inv JOIN items i ON inv.item_id = i.id WHERE inv.id = $1`,
+    [invId]
+  );
+  const itemName = rows[0]?.name || 'un objet';
+  await pool.query('DELETE FROM inventory WHERE id = $1', [invId]);
+  await pool.query(`UPDATE players SET ${slot} = NULL WHERE user_id = $1`, [player.user_id]);
+  return { itemName, slot, slotLabel: SLOT_LABEL[slot] };
+}
+
+// ─── ROYAUME DE MIDAS — butin de victoire (item légendaire, 2 effets aléatoires) ──
+// Pas de colonne de nom par-exemplaire sur `inventory` — on crée une entrée
+// catalogue dédiée "Trésor de Midas — X" (même modèle que tout item du jeu)
+// plutôt qu'une migration de schéma pour ce seul cas d'usage.
+export async function generateMidasLegendaryItem(userId) {
+  const { rows: legendaryItems } = await pool.query(
+    "SELECT * FROM items WHERE rarity = 'legendary' AND type != 'consumable' ORDER BY RANDOM() LIMIT 1"
+  );
+  const baseItem = legendaryItems[0];
+  if (!baseItem) return null;
+
+  // 2 effets aléatoires DIFFÉRENTS parmi ENCHANT_EFFECTS
+  const shuffled = [...ENCHANT_EFFECTS].sort(() => Math.random() - 0.5);
+  const [eff1, eff2] = shuffled;
+  const enchantments = [
+    { effect: eff1.id, value: eff1.value },
+    { effect: eff2.id, value: eff2.value },
+  ];
+  const midasName = `Trésor de Midas — ${baseItem.name}`;
+
+  const { rows: newItemRows } = await pool.query(
+    `INSERT INTO items (name, type, rarity, atk_bonus, def_bonus, hp_bonus, effect_1, effect_1_val, zone_key, description)
+     VALUES ($1, $2, 'legendary', $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [
+      midasName, baseItem.type,
+      baseItem.atk_bonus, baseItem.def_bonus, baseItem.hp_bonus,
+      baseItem.effect_1, baseItem.effect_1_val,
+      'midas_kingdom', `Butin du Roi de Midas.`,
+    ]
+  );
+  const newItem = newItemRows[0];
+  const rolled = rollItemStats(baseItem);
+  const { rows: invRows } = await pool.query(
+    `INSERT INTO inventory (user_id, item_id, rolled_atk, rolled_def, rolled_hp, rolled_effect_val, enchantments)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb) RETURNING id`,
+    [userId, newItem.id, rolled.rolled_atk, rolled.rolled_def, rolled.rolled_hp, rolled.rolled_effect_val, JSON.stringify(enchantments)]
+  );
+  return { name: midasName, invId: invRows[0].id, effLabels: [eff1.label, eff2.label] };
 }

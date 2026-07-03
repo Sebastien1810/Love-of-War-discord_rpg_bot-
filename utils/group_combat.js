@@ -197,33 +197,41 @@ async function endGroupCombat(state, group, client) {
     const shareXp   = Math.max(1, Math.floor(totalXp  * 0.6));
     const shareGold = Math.max(1, Math.floor(totalGold * 0.6));
 
-    // Drops matériaux partagés
-    const droppedMaterials = {};
-    for (const mob of state.monsters) {
-      const matName = MONSTER_MATERIALS[mob.name];
-      if (matName && Math.random() < 0.40) {
-        droppedMaterials[matName] = (droppedMaterials[matName] || 0) + 1;
-      }
-    }
-    const matEntries = Object.entries(droppedMaterials);
-
-    // Item drops individuels (80% du taux normal)
-    const GRP_MULTS = [1.0, 0.6, 0.3];
+    // Loot individuel — chaque membre vivant a son propre tirage d'objet ET
+    // son propre jet de matériaux (40% par type dropable ce combat), au lieu
+    // d'un tirage unique partagé par mob assigné à un membre au hasard.
     const GROUP_DROP_MULT = 0.8;
     const aliveMids = state.members.filter(m => m.alive && !m.spectating).map(m => m.user_id);
+    const materialTypes = [...new Set(
+      state.monsters.map(mob => MONSTER_MATERIALS[mob.name]).filter(Boolean)
+    )];
+    const refMob = state.monsters.find(m => m.isNamed) || state.monsters[0];
     const itemLines = [];
-    if (aliveMids.length) {
-      for (let mobIdx = 0; mobIdx < state.monsters.length; mobIdx++) {
-        const mob = state.monsters[mobIdx];
-        const dropMult = GRP_MULTS[Math.min(mobIdx, GRP_MULTS.length - 1)] * GROUP_DROP_MULT;
-        const recipientId = aliveMids[Math.floor(Math.random() * aliveMids.length)];
-        const item = await rollLootForVictory(
-          state.zoneKey, mob.isNamed, mob.variantKey || null,
-          recipientId, dropMult, mob.lootGuaranteed || false
-        );
-        if (item) {
-          const recip = state.members.find(m => m.user_id === recipientId);
-          itemLines.push(`🎁 ${RARITY[item.rarity]?.emoji || ''} **${item.name}** → **${recip?.username || recipientId}**`);
+    const matLines = [];
+
+    for (const memberId of aliveMids) {
+      const recip = state.members.find(m => m.user_id === memberId);
+
+      const item = await rollLootForVictory(
+        state.zoneKey, refMob?.isNamed || false, refMob?.variantKey || null,
+        memberId, GROUP_DROP_MULT, refMob?.lootGuaranteed || false
+      );
+      if (item) {
+        itemLines.push(`🎁 ${RARITY[item.rarity]?.emoji || ''} **${item.name}** → **${recip?.username || memberId}**`);
+      }
+
+      for (const matName of materialTypes) {
+        if (Math.random() < 0.40) {
+          const matResult = await pool.query('SELECT id FROM materials WHERE name = $1', [matName]);
+          if (matResult.rows.length) {
+            await pool.query(
+              `INSERT INTO player_materials (user_id, material_id, quantity)
+               VALUES ($1, $2, 1)
+               ON CONFLICT (user_id, material_id) DO UPDATE SET quantity = player_materials.quantity + 1`,
+              [memberId, matResult.rows[0].id]
+            );
+            matLines.push(`**${recip?.username || memberId}** : ${matName}`);
+          }
         }
       }
     }
@@ -258,26 +266,13 @@ async function endGroupCombat(state, group, client) {
          WHERE user_id = $8`,
         [newHp, result.xp, result.level, result.atk, result.def, result.max_hp, shareGold, m.user_id]
       );
-      for (const [matName, qty] of matEntries) {
-        const matResult = await pool.query('SELECT id FROM materials WHERE name = $1', [matName]);
-        if (matResult.rows.length) {
-          await pool.query(
-            `INSERT INTO player_materials (user_id, material_id, quantity)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (user_id, material_id) DO UPDATE SET quantity = player_materials.quantity + $3`,
-            [m.user_id, matResult.rows[0].id, qty]
-          );
-        }
-      }
       rewardLines += `**${m.username}** : +${shareXp} XP | +${shareGold} 💰\n`;
       if (result.leveledUp) {
         rewardLines += `⭐ **${m.username}** passe au niveau **${result.levelsGained[result.levelsGained.length - 1]}** !\n`;
       }
     }
 
-    let matLine = matEntries.length
-      ? '\n🧪 **Matériaux** : ' + matEntries.map(([n, q]) => `${n} ×${q}`).join(' | ')
-      : '';
+    let matLine = matLines.length ? '\n🧪 **Matériaux**\n' + matLines.join('\n') : '';
     let itemLine = itemLines.length ? '\n' + itemLines.join('\n') : '';
 
     await state.combatMsg.edit({
@@ -482,25 +477,29 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
     return interaction.editReply({ content: '❌ Aucun monstre trouvé pour cette zone.', components: [] }).catch(() => {});
   }
 
-  const hpScale = 1 + members.length * 0.35;
+  // Scaling par taille de groupe — l'ATK ne scalait pas du tout auparavant,
+  // rendant les monstres beaucoup trop faciles à mesure que le groupe grandit.
+  const memberCount = members.length;
+  const hpMult  = 1 + (memberCount - 1) * 0.5;  // +50% HP par membre supplémentaire
+  const atkMult = 1 + (memberCount - 1) * 0.25; // +25% ATK par membre supplémentaire
   const monsters = [];
   for (let i = 0; i < mobCount; i++) {
     const base = monsterRows[Math.floor(Math.random() * monsterRows.length)];
-    const rawHp = Math.floor(parseInt(base.hp) * hpScale);
+    const rawHp = Math.floor(parseInt(base.hp) * hpMult);
     monsters.push({
       id: i,
       name: base.name,
       emoji: base.emoji || '👹',
       hp: rawHp,
       maxHp: rawHp,
-      atk: parseInt(base.atk),
+      atk: Math.floor(parseInt(base.atk) * atkMult),
       def: parseInt(base.def),
       alive: true,
       isNamed:      base.is_named || false,
       lootGuaranteed: false,
       variantKey:   null,
-      xpReward:     Math.floor(parseInt(base.xp_reward) * hpScale),
-      goldReward:   Math.floor(((parseInt(base.gold_min) + parseInt(base.gold_max)) / 2) * hpScale),
+      xpReward:     Math.floor(parseInt(base.xp_reward) * hpMult),
+      goldReward:   Math.floor(((parseInt(base.gold_min) + parseInt(base.gold_max)) / 2) * hpMult),
     });
   }
 

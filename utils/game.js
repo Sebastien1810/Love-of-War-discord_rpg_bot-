@@ -347,9 +347,9 @@ export const REPLACEMENT_SKILLS = {
   // ── INVOCATEUR — accessible à toutes les classes via Kael l'Étranger ───────
   invocateur: [
     { id: 'inv_rep1', name: 'Frappe du Pacte',          emoji: '🤝', unlockLevel: 1,  cooldownTurns: 2, desc: 'Attaque directe : 120% ATK + 15% bonus par créature active (max +45% à 3 créatures).' },
-    { id: 'inv_rep2', name: 'Invoquer Loup des Ombres', buttonLabel: 'Invoquer Loup',  emoji: '🐺', unlockLevel: 8,  cooldownTurns: 3, desc: 'Invoque le Loup des Ombres — attaque 2× par tour pour 25% ATK chacune.' },
-    { id: 'inv_rep3', name: 'Invoquer Golem de Pierre', buttonLabel: 'Invoquer Golem', emoji: '🪨', unlockLevel: 15, cooldownTurns: 3, desc: 'Invoque le Golem de Pierre — absorbe TOUS les coups à ta place tant qu\'il est actif.' },
-    { id: 'inv_rep4', name: 'Invoquer Totem de Soin',   buttonLabel: 'Totem de Soin',  emoji: '💚', unlockLevel: 20, cooldownTurns: 3, desc: 'Invoque le Totem de Soin — soigne 8% HP max de l\'invocateur à chaque tour.' },
+    { id: 'inv_rep2', name: 'Invoquer Loup des Ombres', buttonLabel: 'Invoquer Loup',  emoji: '🐺', unlockLevel: 10, cooldownTurns: 3, desc: 'Invoque le Loup des Ombres — attaque 2× par tour pour 25% ATK chacune.' },
+    { id: 'inv_rep3', name: 'Invoquer Golem de Pierre', buttonLabel: 'Invoquer Golem', emoji: '🪨', unlockLevel: 10, cooldownTurns: 3, desc: 'Invoque le Golem de Pierre — absorbe TOUS les coups à ta place tant qu\'il est actif.' },
+    { id: 'inv_rep4', name: 'Invoquer Totem de Soin',   buttonLabel: 'Totem de Soin',  emoji: '💚', unlockLevel: 10, cooldownTurns: 3, desc: 'Invoque le Totem de Soin — soigne 8% HP max de l\'invocateur à chaque tour.' },
   ],
 };
 

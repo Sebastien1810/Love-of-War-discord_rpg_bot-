@@ -41,7 +41,7 @@ import {
   applyPassiveSkillChoices,
   initCooldowns,
   effectiveSkillCooldowns,
-  applyGolemAbsorb,
+  applyInvocationDamageShare,
   applyGolemLethalAbsorb,
 } from './attack.js';
 import { activePvpUsers } from '../utils/pvp.js';
@@ -230,16 +230,16 @@ function buildDungeonEmbed(state, config) {
 
   const conditional = [];
   if (state.necUndeads?.length) {
-    conditional.push(`🧟 **Armée :** ${state.necUndeads.map(u => `${u.role} ATK:${u.atk}`).join(' | ')}`);
+    conditional.push(`🧟 **Armée :** ${state.necUndeads.map(u => `${u.role} ${hpBar(u.hp, u.maxHp, 6)} ${u.hp}/${u.maxHp} ATK:${u.atk}`).join(' | ')}`);
   }
   if (state.forTurrets?.length) {
-    conditional.push(`🔧 **Tourelles (${state.forTurrets.length}/${state.forMaxTurrets}) :** ${state.forTurrets.map((t, i) => `T${i + 1} ATK:${t.atk}`).join(' | ')}`);
+    conditional.push(`🔧 **Tourelles (${state.forTurrets.length}/${state.forMaxTurrets}) :** ${state.forTurrets.map((t, i) => `T${i + 1} ${hpBar(t.hp, t.maxHp, 6)} ${t.hp}/${t.maxHp} ATK:${t.atk}`).join(' | ')}`);
   }
   if (state.wolfActive) {
-    conditional.push(`🐺 **Loup :** ${Math.round((state.wolfAtk || 0.25) * 100)}% ATK/tour`);
+    conditional.push(`🐺 **Loup** ${hpBar(state.wolfHp, state.wolfMaxHp, 8)} ${state.wolfHp}/${state.wolfMaxHp} — ${Math.round((state.wolfAtk || 0.25) * 100)}% ATK/tour`);
   }
   if (state.invActiveCreatures?.length) {
-    conditional.push(`✨ **Créatures :** ${state.invActiveCreatures.map(c => `${c.name} (${c.hp}/${c.maxHp})`).join(' | ')}`);
+    conditional.push(`✨ **Créatures :** ${state.invActiveCreatures.map(c => `${c.name} ${hpBar(c.hp, c.maxHp, 6)} ${c.hp}/${c.maxHp}`).join(' | ')}`);
   }
 
   const logLines = state.combatLog.length ? '\n\n' + state.combatLog.slice(-4).join('\n') : '';
@@ -990,7 +990,7 @@ export async function execute(interaction) {
       forTurrets: [], forBombTicks: [], forMaxTurrets: 5, forMiasmeActive: false, forArmorPlating: false,
       forDoubleShot: false, forSalveThisTurn: false, forSuraTurns: 0,
       // Rôdeur
-      wolfActive: false, wolfAtk: 0.25, wolfExtraTurns: 0, wolfExtraCount: 0,
+      wolfActive: false, wolfAtk: 0.25, wolfHp: 0, wolfMaxHp: 0, wolfExtraTurns: 0, wolfExtraCount: 0,
       wolfFuryTurns: 0, wolfFuryMult: 3, wolfCritThisTurn: false, wolfTripleThisTurn: false,
       // Invocateur
       invActiveCreatures: [], invCollectionCache,
@@ -1480,10 +1480,11 @@ export async function execute(interaction) {
 
         if (state.bossBurnTurns > 0) {
           state.bossBurnTurns--;
-          // Passe par le pipeline tank (Golem de Pierre) au lieu de toucher
-          // state.pHp directement — sinon la brûlure du boss bypassait le Golem.
+          // Passe par le pipeline de partage (toutes invocations actives) au
+          // lieu de toucher state.pHp directement — sinon la brûlure du boss
+          // bypassait les invocations.
           let burnTickDmg = Math.floor(state.maxHp * 0.05);
-          burnTickDmg = applyGolemAbsorb(state, burnTickDmg, state.combatLog, player.username);
+          burnTickDmg = applyInvocationDamageShare(state, burnTickDmg, state.combatLog, player.username);
           if (burnTickDmg > 0) {
             state.pHp = Math.max(0, state.pHp - burnTickDmg);
             state.combatLog.push(`🔥 Brûlure — **${burnTickDmg}** dégâts !`);
@@ -1602,8 +1603,9 @@ export async function execute(interaction) {
           }
         }
 
-        // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
-        mobDmg = applyGolemAbsorb(state, mobDmg, state.combatLog, player.username);
+        // Partage de dégâts — tank (Golem/squelette) 100%, sinon toutes les
+        // invocations actives (tourelles, créatures, loup) absorbent 25% chacune.
+        mobDmg = applyInvocationDamageShare(state, mobDmg, state.combatLog, player.username);
 
         // gold_steal_pct (Royaume de Midas) — vol immédiat en DB de 5-15% de
         // l'or ACTUEL du joueur, distinct du trait gold_steal générique.

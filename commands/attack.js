@@ -769,35 +769,7 @@ export function checkMobDeath(mob, state, combatLog, isNecro = false) {
   return true;
 }
 
-// ─── applyGolemAbsorb — pipeline tank partagé (Golem de Pierre / créature 'tank') ──
-// Tant qu'une créature tank est active, elle absorbe 100% de n'importe quels
-// dégâts destinés au joueur — pas seulement ceux du tour normal des monstres.
-// Utilisée par le tour des monstres ET par tout autre dégât monstre→joueur
-// (contre-attaque, etc.) pour ne jamais laisser un chemin bypasser le Golem.
-// Retourne les dégâts restants à appliquer au joueur (0 si absorbé).
-export function applyGolemAbsorb(state, dmg, combatLog, playerName) {
-  if (dmg <= 0) return dmg;
-  const invTank = state.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
-  if (!invTank) return dmg;
-  invTank.hp = Math.max(0, invTank.hp - dmg);
-  combatLog?.push(`🪨 **${invTank.name}** absorbe **${dmg}** dégâts pour **${playerName}**${invTank.hp <= 0 ? ' — détruit' : ''}`);
-  if (invTank.hp <= 0) {
-    if (state.invResurrectionReady) {
-      invTank.hp = Math.floor(invTank.maxHp * 0.30);
-      invTank.isAlive = true;
-      state.invResurrectionReady = false;
-      combatLog?.push(`💫 **${invTank.name}** ressuscite à 30% HP !`);
-    } else {
-      invTank.isAlive = false;
-      state.invActiveCreatures = state.invActiveCreatures.filter(c => c !== invTank);
-      state.invDeadThisCombat?.add(invTank.name);
-      combatLog?.push(`💀 **${invTank.name}** est détruit !`);
-    }
-  }
-  return 0;
-}
-
-// ─── applyGolemLethalAbsorb — variante instakill de applyGolemAbsorb ───────────
+// ─── applyGolemLethalAbsorb — variante instakill du tank d'invocation ──────────
 // Pour les attaques "instakill" (ex: Annihilation du boss du Vide) qui ne
 // passent pas par un montant de dégâts fini : si un tank est actif, le coup
 // fatal le détruit à sa place au lieu de tuer le joueur. Retourne true si le
@@ -818,6 +790,119 @@ export function applyGolemLethalAbsorb(state, combatLog, playerName, mobName) {
     state.invDeadThisCombat?.add(invTank.name);
   }
   return true;
+}
+
+// ─── applyInvocationDamageShare — partage des dégâts monstre→joueur entre
+// TOUTES les invocations actives (Nécromancien, Forgeur, Rôdeur, Invocateur),
+// pas seulement le Golem de Pierre (remplace l'ancien applyGolemAbsorb(),
+// supprimé — même détection de tank (ability='tank'), mêmes règles de
+// résurrection/destruction, donc rétro-compatible avec le comportement
+// existant du Golem).
+//
+// Priorité 1 — TANK (100% absorbé) : Golem de Pierre (ability='tank') ou
+// squelette Nécromancien basique (shieldReady=true). Les mécaniques dédiées
+// du Nécromancien (chevalier noir 20% fixe, squelette permanent 30% de
+// chance, squelette guerrier + riposte) restent gérées séparément PLUS HAUT
+// dans le tour du monstre en solo (handleCombatTurn) — volontairement pas
+// reproduites ici pour ne jamais les faire absorber deux fois. Comme mobDmg
+// vaut déjà 0 quand elles ont déjà agi, le garde-fou `if (mobDmg <= 0)`
+// ci-dessous empêche de toute façon un double traitement.
+//
+// Priorité 2 — pas de tank : chaque invocation active (tourelles Forgeur,
+// créatures Invocateur non-tank, loup Rôdeur) absorbe 25% des dégâts
+// restants, plafonné à 90% absorbé au total (le joueur reçoit toujours au
+// moins 10%). Les invocations Nécromancien AUTRES QUE le squelette basique
+// (chevalier noir, squelette permanent, lich, archer...) ne participent PAS
+// à ce partage général : elles ont leurs propres mécaniques dédiées gérées
+// plus haut dans handleCombatTurn (solo) — les reprendre ici créerait un
+// double-absorb. Cette exclusion n'a pas d'impact en donjon/groupe puisque
+// ces mécaniques spécifiques n'y existent pas.
+export function applyInvocationDamageShare(state, mobDmg, logs, playerName) {
+  if (mobDmg <= 0) return mobDmg;
+
+  const tank = [
+    ...(state.necUndeads || []),
+    ...(state.invActiveCreatures || []),
+  ].find(c => (c.ability === 'tank' || c.shieldChance >= 1.0 || c.shieldReady === true) && c.isAlive !== false && c.hp > 0);
+
+  if (tank) {
+    tank.hp = Math.max(0, (tank.hp || 0) - mobDmg);
+    logs.push(`🛡️ **${tank.name || 'Squelette'}** absorbe **${mobDmg}** dégâts pour **${playerName}**${tank.hp <= 0 ? ' — détruit' : ''}`);
+
+    if (tank.hp <= 0) {
+      if (state.invResurrectionReady) {
+        tank.hp = Math.floor((tank.maxHp || 100) * 0.30);
+        tank.isAlive = true;
+        state.invResurrectionReady = false;
+        logs.push(`💫 **${tank.name || 'Squelette'}** ressuscite à 30% HP !`);
+      } else {
+        tank.isAlive = false;
+        if (state.necUndeads?.includes(tank)) {
+          state.necUndeads = state.necUndeads.filter(u => u !== tank);
+          if (state.necDeathBonus !== undefined) {
+            state.necDeathBonus = (state.necDeathBonus || 0) + 1;
+            for (const u of state.necUndeads) u.atkMult = (u.atkMult || 1) + 0.12;
+            logs.push(`💀 **${tank.name || 'Squelette'}** tombe... Le Nécromancien gagne +8% ATK !`);
+          }
+        }
+        if (state.invActiveCreatures?.includes(tank)) {
+          state.invActiveCreatures = state.invActiveCreatures.filter(c => c !== tank);
+          state.invDeadThisCombat?.add(tank.name);
+          logs.push(`💀 **${tank.name}** est détruit !`);
+        }
+      }
+    }
+    return 0;
+  }
+
+  const others = [
+    ...(state.forTurrets || []).filter(t => (t.hp ?? 1) > 0),
+    ...(state.invActiveCreatures || []).filter(c => c.isAlive !== false && c.hp > 0),
+    ...(state.wolfActive ? [{ isWolf: true, name: 'Loup' }] : []),
+  ];
+
+  if (!others.length) return mobDmg;
+
+  // Max 90% absorbé — le joueur reçoit toujours au moins 10%.
+  const totalAbsorption = Math.min(0.90, others.length * 0.25);
+  const dmgAbsorbed = Math.floor(mobDmg * totalAbsorption);
+  const dmgPerInvoc = Math.floor(dmgAbsorbed / others.length);
+  const dmgForPlayer = mobDmg - dmgAbsorbed;
+
+  logs.push(`🛡️ Tes invocations absorbent **${dmgAbsorbed}** dégâts !`);
+
+  for (const invoc of others) {
+    if (invoc.isWolf) {
+      state.wolfHp = Math.max(0, (state.wolfHp || 0) - dmgPerInvoc);
+      if (state.wolfHp <= 0) {
+        state.wolfActive = false;
+        logs.push(`💀 **Loup** succombe aux dégâts !`);
+      }
+      continue;
+    }
+
+    invoc.hp = Math.max(0, invoc.hp - dmgPerInvoc);
+
+    if (invoc.hp <= 0) {
+      invoc.isAlive = false;
+      const isTurret = state.forTurrets?.includes(invoc);
+      logs.push(`💀 **${invoc.name || (isTurret ? 'Tourelle' : 'Invocation')}** succombe aux dégâts !`);
+
+      if (state.invActiveCreatures?.includes(invoc)) {
+        state.invActiveCreatures = state.invActiveCreatures.filter(c => c !== invoc);
+        state.invDeadThisCombat?.add(invoc.name);
+      }
+      if (isTurret) {
+        state.forTurrets = state.forTurrets.filter(t => t !== invoc);
+        // Débris récupérés — +5% ATK aux tourelles survivantes (même pattern
+        // que le passif "iron_army" qui boost déjà atkMult sur state.forTurrets).
+        for (const t of state.forTurrets) t.atkMult = (t.atkMult || 1) + 0.05;
+        if (state.forTurrets.length) logs.push(`⚙️ Débris récupérés — +5% ATK tourelles restantes !`);
+      }
+    }
+  }
+
+  return dmgForPlayer;
 }
 
 // ─── ROYAUME DE MIDAS — bonus de victoire (or ×2 + item légendaire) ───────────
@@ -1767,7 +1852,14 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === "ass_ult") { if (pdmg >= state.mHp) desc += `💥 MORT SUBITE INSTAKILL ! `; else desc += `💥 MORT SUBITE x6 ! `; state.assEvadePending = false; }
 
   // ── RÔDEUR ────────────────────────────────────────────────────────────────────
-  if (skillId === "rng_1") { state.wolfActive = true; state.wolfAtk = (pow.wolfAtk || 0.25) * (state.rngWolfBond ? 1.30 : 1); desc += `🐺 Loup invoqué${state.rngWolfBond ? ' [Lien +30%]' : ''} ! `; }
+  if (skillId === "rng_1") {
+    state.wolfActive = true;
+    state.wolfAtk = (pow.wolfAtk || 0.25) * (state.rngWolfBond ? 1.30 : 1);
+    // HP du loup — requis pour qu'il absorbe des dégâts (voir applyInvocationDamageShare).
+    state.wolfHp = Math.floor((state.maxHp || 100) * 0.30);
+    state.wolfMaxHp = state.wolfHp;
+    desc += `🐺 Loup invoqué${state.rngWolfBond ? ' [Lien +30%]' : ''} ! `;
+  }
   if (skillId === "rng_2") { state.monsterSkipTurns = 1; desc += `🪤 Piège ! Monstre skip + ATK +30% ! `; }
   if (skillId === "rng_3") { const h = Math.floor(state.maxHp * 0.1 * (1 + (state.itemHealPower || 0) / 100)); state.pHp = Math.min(state.pHp + h, state.maxHp); desc += `🤝 Lien Sauvage ! +${h} HP ! `; }
   if (skillId === "rng_4") { state.wolfExtraTurns = pow.turns || 3; state.wolfExtraCount = (pow.extraWolves || 2) + (state.rngLargerPack ? 1 : 0); desc += `🐾 Meute ! +${state.wolfExtraCount} loups ! `; }
@@ -1790,7 +1882,10 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === "for_1") {
     if (state.forTurrets.length < (state.forMaxTurrets || 5)) {
       const turretAtk = Math.floor((state.baseAtk || 10) * (pow.turretAtkPct || 0.25) * (1 + (state.itemTurretPower || 0) / 100));
-      state.forTurrets.push({ atk: turretAtk, atkMult: 1 });
+      // HP fixe (60) — requis pour participer au partage de dégâts (voir
+      // applyInvocationDamageShare). Absente jusqu'ici, les tourelles de base
+      // ne pouvaient pas être ciblées par les dégâts ni mourir.
+      state.forTurrets.push({ atk: turretAtk, atkMult: 1, hp: 60, maxHp: 60 });
       desc += `🔧 Tourelle déployée ! (${state.forTurrets.length}/${state.forMaxTurrets || 5}) ATK:${turretAtk} `;
     } else desc += `🔧 Max tourelles atteint ! `;
   }
@@ -1987,7 +2082,13 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === 'ass_r3') desc += `⚔️ Barrage ×3 crits 80% ATK ! `;
   // RÔDEUR
   if (skillId === 'rod_rep1') {
-    if (!state.wolfActive) { state.wolfActive = true; state.wolfAtk = 0.25; desc += `🐺 Loup invoqué (25% ATK/tour permanent) ! `; }
+    if (!state.wolfActive) {
+      state.wolfActive = true;
+      state.wolfAtk = 0.25;
+      state.wolfHp = Math.floor((state.maxHp || 100) * 0.30);
+      state.wolfMaxHp = state.wolfHp;
+      desc += `🐺 Loup invoqué (25% ATK/tour permanent) ! `;
+    }
     else desc += `🐺 Le loup est déjà avec toi ! `;
   }
   if (skillId === 'rod_rep2') {
@@ -2047,7 +2148,7 @@ export function applySkillSideEffects(skillId, pow, state, pdmg, specs = {}) {
   if (skillId === 'for_rep1') {
     if (Array.isArray(state.forTurrets) && state.forTurrets.length < (state.forMaxTurrets || 5)) {
       const tAtk = Math.floor((state.baseAtk || 10) * 0.25 * (1 + (state.itemTurretPower || 0) / 100));
-      state.forTurrets.push({ atk: tAtk, atkMult: 1 });
+      state.forTurrets.push({ atk: tAtk, atkMult: 1, hp: 60, maxHp: 60 });
       desc += `🔧 Tourelle déployée (ATK:${tAtk}) — ${state.forTurrets.length}/5 actives ! `;
     } else desc += `🔧 Maximum de tourelles atteint ! `;
   }
@@ -2386,6 +2487,8 @@ export async function execute(interaction) {
     assEvadePending: false,// assassin disparition
     wolfActive: false,     // ranger wolf
     wolfAtk: 0.25,
+    wolfHp: 0,
+    wolfMaxHp: 0,
     wolfExtraTurns: 0,     // meute
     wolfExtraCount: 0,
     wolfFuryTurns: 0,      // rng_7 fureur animale
@@ -2910,6 +3013,10 @@ async function startCombat(state, msg, player, mode) {
       assEvadePending: false,
       wolfActive: false,
       wolfAtk: 0.25,
+      // HP du loup — 0 tant qu'il n'est pas invoqué (voir rng_1/rod_rep1 dans
+      // applySkillSideEffects), requis pour participer au partage de dégâts.
+      wolfHp: 0,
+      wolfMaxHp: 0,
       wolfExtraTurns: 0,
       wolfExtraCount: 0,
       wolfFuryTurns: 0,
@@ -3712,7 +3819,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
       lord_of_dead:     '👑 Seigneur des Morts',
     };
     const necLines = (state.necUndeads || []).map(u =>
-      `${UNDEAD_LABEL[u.role] || u.role} ATK:${u.atk}${u.shieldReady ? ' 🛡️' : ''}${u.debuffPct ? ` -${Math.round(u.debuffPct * 100)}%` : ''}`
+      `${UNDEAD_LABEL[u.role] || u.role} ${hpBar(u.hp, u.maxHp, 6)} ${u.hp}/${u.maxHp} ATK:${u.atk}${u.shieldReady ? ' 🛡️' : ''}${u.debuffPct ? ` -${Math.round(u.debuffPct * 100)}%` : ''}`
     );
     if ((state.necSouls || 0) > 0) necLines.push(`💀 Âmes ${state.necSouls}/10 +${state.necSouls * 5}% ATK`);
     conditionalSections.push(`🧟 **Armée :** ${necLines.join(' | ')}`);
@@ -3720,7 +3827,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
 
   if ((state.forTurrets?.length || 0) > 0) {
     const parts = state.forTurrets.map((t, i) =>
-      `${t.role === 'colossus' ? '🤖 Golem' : `🔧 T${i + 1}`} ATK:${t.atk}`
+      `${t.role === 'colossus' ? '🤖 Golem' : `🔧 T${i + 1}`} ${hpBar(t.hp, t.maxHp, 6)} ${t.hp}/${t.maxHp} ATK:${t.atk}`
     );
     conditionalSections.push(`🏭 **Tourelles (${state.forTurrets.length}/${state.forMaxTurrets || 5}) :** ${parts.join(' | ')}`);
   }
@@ -3728,7 +3835,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
   if (state.wolfActive) {
     const wolfPct = Math.round((state.wolfAtk || 0.25) * 100);
     const furyStr = state.wolfFuryTurns > 0 ? ` 🔥 Fureur ×${state.wolfFuryMult} (${state.wolfFuryTurns})` : '';
-    conditionalSections.push(`🐺 **Loup :** ${wolfPct}% ATK/tour${furyStr}`);
+    conditionalSections.push(`🐺 **Loup** ${hpBar(state.wolfHp, state.wolfMaxHp, 8)} ${state.wolfHp}/${state.wolfMaxHp} — ${wolfPct}% ATK/tour${furyStr}`);
   }
 
   const eleActive = [
@@ -4665,12 +4772,13 @@ async function handleCombatTurn(btn, state, msg, player) {
     statusTgt.phaseShieldThisTurn = false;
   }
   // Trait counter : le monstre riposte si les dégâts > 30 — passe par le même
-  // pipeline tank que le tour normal des monstres (Golem de Pierre absorbe
-  // en priorité), sinon la riposte touchait pHp directement en bypassant le Golem.
+  // pipeline de partage que le tour normal des monstres (toutes invocations
+  // actives, pas seulement le Golem), sinon la riposte touchait pHp directement
+  // en bypassant les invocations.
   if ((base.trait === 'counter' || extraTraits?.includes('counter')) && pdmgEff > 30 && mHp > 0) {
     let counterDmg = Math.max(1, Math.floor(calcMobDamage(mAtk, pDef) * 0.6));
     const _ctrName = state.monsters?.[state.targetIndex]?.name || base.name || 'Monstre';
-    counterDmg = applyGolemAbsorb(state, counterDmg, combatLog, _player);
+    counterDmg = applyInvocationDamageShare(state, counterDmg, combatLog, _player);
     if (counterDmg > 0) {
       pHp -= counterDmg;
       combatLog.push(`⚔️ **${_ctrName}** contre-attaque → **${_player}** — **${counterDmg}** dégâts`);
@@ -5074,8 +5182,9 @@ async function handleCombatTurn(btn, state, msg, player) {
         }
         mobMdmg = 0;
       }
-      // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
-      mobMdmg = applyGolemAbsorb(state, mobMdmg, combatLog, _player);
+      // Partage de dégâts — tank (Golem/squelette) 100%, sinon toutes les
+      // invocations actives (tourelles, créatures, loup) absorbent 25% chacune.
+      mobMdmg = applyInvocationDamageShare(state, mobMdmg, combatLog, _player);
       // Invocateur — Lien Vital : redirige 20% des dégâts vers les créatures actives ce tour
       if (state.invLienVital && mobMdmg > 0 && state.invActiveCreatures?.length) {
         const redirected = Math.floor(mobMdmg * 0.20);

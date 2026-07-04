@@ -7,7 +7,7 @@ import {
 } from 'discord.js';
 import { pool } from './database.js';
 import { activePvpUsers } from './pvp.js';
-import { activeCombatUsers, rollLootForVictory, computeSkillDamage, applySkillSideEffects, checkMobDeath, processInvocateurPostCombat, applyGolemAbsorb } from '../commands/attack.js';
+import { activeCombatUsers, rollLootForVictory, computeSkillDamage, applySkillSideEffects, checkMobDeath, processInvocateurPostCombat, applyInvocationDamageShare } from '../commands/attack.js';
 import {
   computeStats,
   getPlayerSkillsWithChoices,
@@ -96,7 +96,7 @@ function createPlayerState() {
     forTurrets: [], forBombTicks: [], forMaxTurrets: 5,
     forArmorActive: false, forArmorAbsorbPct: 0, forSalveThisTurn: false, forSuraTurns: 0,
     // Rôdeur
-    wolfActive: false, wolfAtk: 0,
+    wolfActive: false, wolfAtk: 0, wolfHp: 0, wolfMaxHp: 0,
     wolfExtraTurns: 0, wolfExtraCount: 0,
     wolfFuryTurns: 0, wolfFuryMult: 3,
     wolfCritThisTurn: false, wolfTripleThisTurn: false,
@@ -175,6 +175,27 @@ function mobMechanicTag(mob) {
   return allTraits.map(singleTag).filter(Boolean).join(' | ');
 }
 
+// Invocations actives d'un membre (Nécromancien/Forgeur/Rôdeur/Invocateur) —
+// compact, affiché sous sa ligne de HP. Même infos que buildCombatEmbed en
+// solo (voir commands/attack.js), condensées pour tenir à plusieurs joueurs.
+function invocationSummaryLine(ps) {
+  if (!ps) return '';
+  const parts = [];
+  for (const u of (ps.necUndeads || [])) {
+    parts.push(`🧟${hpBar(u.hp, u.maxHp, 4)}${u.hp}/${u.maxHp}`);
+  }
+  (ps.forTurrets || []).forEach((t, i) => {
+    parts.push(`🔧T${i + 1}${hpBar(t.hp, t.maxHp, 4)}${t.hp}/${t.maxHp}`);
+  });
+  for (const c of (ps.invActiveCreatures || [])) {
+    parts.push(`✨${c.name}${hpBar(c.hp, c.maxHp, 4)}${c.hp}/${c.maxHp}`);
+  }
+  if (ps.wolfActive) {
+    parts.push(`🐺${hpBar(ps.wolfHp, ps.wolfMaxHp, 4)}${ps.wolfHp}/${ps.wolfMaxHp}`);
+  }
+  return parts.join(' ');
+}
+
 function buildGroupCombatDisplay(state) {
   const currentMember = state.members[state.currentTurnIndex];
   let display = `⚔️ **Combat de groupe** — Tour ${state.turn}\n`;
@@ -187,6 +208,8 @@ function buildGroupCombatDisplay(state) {
     } else {
       const bar = hpBar(m.hp, m.maxHp, 8);
       display += `**${m.username}** ❤️ \`${bar}\` ${m.hp}/${m.maxHp}${isTurn ? ' **◄**' : ''}\n`;
+      const invocLine = invocationSummaryLine(state.playerStates?.[m.user_id]);
+      if (invocLine) display += `  ↳ ${invocLine}\n`;
     }
   }
 
@@ -343,12 +366,14 @@ async function processMonstersTurn(state, client) {
     // modes de combat, avec le même plancher de 15% ATK garanti.
     let dmg = calcMobDamage(mob.atk, target.def || 0);
 
-    // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant
-    // qu'elle est active. Pipeline partagé avec solo/donjon (applyGolemAbsorb,
-    // attack.js) au lieu d'une logique dupliquée — targetPs a la même forme
-    // que le `state` attendu par la fonction (invActiveCreatures/invResurrectionReady/invDeadThisCombat).
+    // Partage de dégâts — tank (Golem/squelette) 100%, sinon toutes les
+    // invocations actives (tourelles Forgeur, créatures Invocateur, loup
+    // Rôdeur) absorbent 25% chacune. Pipeline partagé avec solo/donjon
+    // (applyInvocationDamageShare, attack.js) — targetPs a la même forme que
+    // le `state` attendu par la fonction (necUndeads/invActiveCreatures/
+    // forTurrets/wolfActive/invResurrectionReady/invDeadThisCombat).
     if (targetPs) {
-      dmg = applyGolemAbsorb(targetPs, dmg, state.logs, target.username);
+      dmg = applyInvocationDamageShare(targetPs, dmg, state.logs, target.username);
     }
 
     target.hp = Math.max(0, target.hp - dmg);

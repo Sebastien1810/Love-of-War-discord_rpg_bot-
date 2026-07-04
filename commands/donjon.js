@@ -947,9 +947,24 @@ export async function execute(interaction) {
     }
     const mobScalingTierDng = applyMobScalingDng(monster, zone, playerStatsFullDng);
 
+    // TODO(temp diagnostic — HP NaN donjon) : à retirer une fois la cause confirmée.
+    console.log('[DONJON NaN] player.hp:', player.hp, typeof player.hp);
+    console.log('[DONJON NaN] player.max_hp:', player.max_hp, typeof player.max_hp);
+    console.log('[DONJON NaN] playerStatsFullDng.maxHp:', playerStatsFullDng?.maxHp, typeof playerStatsFullDng?.maxHp);
+
+    // Filet de sécurité — parseInt(player.hp) peut valoir NaN (valeur absente/
+    // corrompue), et Math.min(NaN, x) retourne toujours NaN quel que soit x.
+    // On ne peut pas utiliser `parseInt(player.hp) || fallback` tel quel : un
+    // joueur à 0 HP ferait basculer sur le fallback à cause du 0 falsy.
+    let safePHp = parseInt(player.hp);
+    if (!Number.isFinite(safePHp)) safePHp = parseInt(player.max_hp) || maxHp || 100;
+    const safeMaxHp = Number.isFinite(maxHp) ? maxHp : (parseInt(player.max_hp) || 100);
+
+    console.log('[DONJON NaN] state.pHp init:', Math.min(safePHp, safeMaxHp), typeof safePHp);
+
     const state = {
       room: 1, totalRooms: config.rooms, isBoss: false,
-      pHp: Math.min(parseInt(player.hp), maxHp), maxHp, pDef, baseAtk,
+      pHp: Math.min(safePHp, safeMaxHp), maxHp: safeMaxHp, pDef, baseAtk,
       mobScalingTier: mobScalingTierDng,
       monsters: [monster], targetIndex: 0, monsterBase: monster,
       skillPage: 0, availSkills, skillSpecs, skillCooldowns: initCooldowns(availSkills),

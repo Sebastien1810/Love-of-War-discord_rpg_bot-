@@ -1342,6 +1342,94 @@ export function computeStats(player, weapon, armor, accessory = null) {
   };
 }
 
+// ─── SCALING DYNAMIQUE DES MONSTRES ────────────────────────────────────────────
+// Ne touche jamais les stats de base en DB — calculé à la volée à chaque combat
+// à partir de la puissance réelle du joueur (équipement inclus). Plus un joueur
+// est fort dans une zone, plus les monstres de cette zone deviennent résistants
+// et dangereux, pour éviter qu'un stuff haut niveau ne trivialise le contenu.
+//
+// playerStats doit être le retour de computeStats() — { atk, maxHp, ... }, PAS
+// { atk, hp } comme le suggérerait une lecture naïve : computeStats() nomme son
+// champ `maxHp`. Fallback sur `.hp` accepté pour tolérer un objet construit à
+// la main (tests, futurs appelants).
+export function computeMobScaling(playerStats, zoneKey) {
+  const atk = playerStats.atk || 0;
+  const hp = playerStats.maxHp ?? playerStats.hp ?? 0;
+
+  // Score de puissance du joueur (combinaison ATK et HP) — actuellement non
+  // utilisé pour la sélection de palier (voir plus bas, comparaison sur `atk`
+  // brut uniquement, conforme aux seuils/tests définis), conservé pour un futur
+  // raffinement qui pondérerait aussi les HP.
+  const powerScore = atk + Math.floor(hp / 10);
+
+  // Seuils et multiplicateurs par zone
+  const ZONE_SCALING = {
+    forest:         { thresholds: [], mults: [] }, // pas de scaling
+    ruins:          { thresholds: [], mults: [] }, // pas de scaling
+    mines:          { thresholds: [], mults: [] }, // pas de scaling
+    castle:         { thresholds: [150], mults: [{ hp: 1.3, atk: 1.2 }] },
+    dragon:         { thresholds: [200], mults: [{ hp: 1.4, atk: 1.3 }] },
+    abyss: {
+      thresholds: [150, 250, 400],
+      mults: [
+        { hp: 1.5, atk: 1.4 },
+        { hp: 2.0, atk: 1.8 },
+        { hp: 2.5, atk: 2.2 },
+      ]
+    },
+    void: {
+      thresholds: [200, 350, 550],
+      mults: [
+        { hp: 1.5, atk: 1.4 },
+        { hp: 2.0, atk: 1.8 },
+        { hp: 3.0, atk: 2.5 },
+      ]
+    },
+    void_primordial: {
+      thresholds: [300, 500, 750],
+      mults: [
+        { hp: 1.5, atk: 1.4 },
+        { hp: 2.5, atk: 2.0 },
+        { hp: 3.5, atk: 3.0 },
+      ]
+    },
+    midas_kingdom: {
+      thresholds: [400, 600, 900],
+      mults: [
+        { hp: 1.5, atk: 1.4 },
+        { hp: 2.5, atk: 2.0 },
+        { hp: 4.0, atk: 3.5 },
+      ]
+    },
+    beyond: {
+      thresholds: [500, 800, 1200],
+      mults: [
+        { hp: 1.5, atk: 1.4 },
+        { hp: 3.0, atk: 2.5 },
+        { hp: 5.0, atk: 4.0 },
+      ]
+    },
+  };
+
+  const zoneConfig = ZONE_SCALING[zoneKey];
+  if (!zoneConfig || !zoneConfig.thresholds.length) {
+    return { hp: 1.0, atk: 1.0, tier: 0 };
+  }
+
+  // Trouve le tier applicable
+  let tier = 0;
+  for (let i = 0; i < zoneConfig.thresholds.length; i++) {
+    if (atk >= zoneConfig.thresholds[i]) {
+      tier = i + 1;
+    }
+  }
+
+  if (tier === 0) return { hp: 1.0, atk: 1.0, tier: 0 };
+
+  const mult = zoneConfig.mults[tier - 1];
+  return { hp: mult.hp, atk: mult.atk, tier };
+}
+
 export function getAvailableSkills(playerClass, level) {
   return (SKILLS[playerClass] || []).filter((s) => s.unlockLevel <= level);
 }

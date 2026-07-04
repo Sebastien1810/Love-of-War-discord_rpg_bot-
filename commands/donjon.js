@@ -17,6 +17,7 @@ import {
   skillPower,
   calcDamage,
   calcMobDamage,
+  computeMobScaling,
   getStatBonus,
   critChance,
   RARITY,
@@ -158,6 +159,26 @@ function buildBossMonster(config) {
   };
 }
 
+// ─── SCALING DYNAMIQUE ────────────────────────────────────────────────────────
+// Ne touche jamais monsters.hp/atk en DB — appliqué sur l'instance générée pour
+// cette salle uniquement. Boss de donjon (isBossMonster) scalés à 70% du
+// multiplicateur (Partie 6) pour rester battables. Retourne le tier atteint.
+function applyMobScalingDng(mob, zone, playerStatsFull) {
+  const scaling = computeMobScaling(playerStatsFull, zone);
+  const effScaling = mob.isBossMonster
+    ? { hp: 1 + (scaling.hp - 1) * 0.7, atk: 1 + (scaling.atk - 1) * 0.7 }
+    : scaling;
+  mob.hp = Math.max(1, Math.floor(mob.hp * effScaling.hp));
+  mob.maxHp = mob.hp;
+  mob.atk = Math.max(1, Math.floor(mob.atk * effScaling.atk));
+  mob.baseAtk = mob.atk;
+  // TODO(temp diagnostic — scaling dynamique) : à retirer une fois confirmé en prod.
+  if (scaling.tier > 0) {
+    console.log(`[SCALING] (donjon) ${mob.name} tier${scaling.tier} — HP: ${mob.hp}, ATK: ${mob.atk}`);
+  }
+  return scaling.tier;
+}
+
 // ─── AFFICHAGE COMBAT ─────────────────────────────────────────────────────────
 function buildDungeonEmbed(state, config) {
   const monster = state.monsters[0];
@@ -215,12 +236,16 @@ function buildDungeonEmbed(state, config) {
 
   const logLines = state.combatLog.length ? '\n\n' + state.combatLog.slice(-4).join('\n') : '';
 
+  // Scaling dynamique (Partie 5) — tier 1 ⚡, tier 2 💀, tier 3 ☠️.
+  const TIER_EMOJI = ['', '⚡', '💀', '☠️'];
+  const tierPrefix = state.mobScalingTier > 0 ? `${TIER_EMOJI[state.mobScalingTier]} ` : '';
+
   return new EmbedBuilder()
     .setTitle(`🏚️ ${config.name} — ${roomLabel}`)
     .setColor(state.isBoss ? 0xe74c3c : 0x8e44ad)
     .setDescription(
       `❤️ **Toi** \`${playerBar}\` ${state.pHp}/${state.maxHp}${playerStates ? `\n${playerStates}` : ''}\n\n` +
-      `${state.isBoss ? '👑' : (monster.emoji || '👹')} **${monster.name}** \`${mobBar}\` ${monster.hp}/${monster.maxHp}${mobStates ? `\n${mobStates}` : ''}` +
+      `${tierPrefix}${state.isBoss ? '👑' : (monster.emoji || '👹')} **${monster.name}** \`${mobBar}\` ${monster.hp}/${monster.maxHp}${mobStates ? `\n${mobStates}` : ''}` +
       bossLine +
       (conditional.length ? '\n\n' + conditional.join('\n') : '') +
       logLines
@@ -853,11 +878,15 @@ export async function execute(interaction) {
 
     // ── PARTIES 1-8 — Mise en place, même moteur que /attack ─────────────────
     const { weapon, armor, accessory } = await fetchEquipped(player);
+    // Capturé en entier (pas seulement déstructuré) pour computeMobScaling(),
+    // qui a besoin de l'objet complet { atk, maxHp } — puissance réelle du
+    // joueur, équipement inclus.
+    const playerStatsFullDng = computeStats(player, weapon, armor, accessory);
     const {
       atk: baseAtk, def: pDef, maxHp,
       poisonBoost, summonPower, elementalAmp, adaptiveArmor, healPower,
       critDevastation, turretPower, rageFuel, soulHarvest, manaShield,
-    } = computeStats(player, weapon, armor, accessory);
+    } = playerStatsFullDng;
     const availSkills = getPlayerSkillsWithChoices(player);
     const skillSpecs = player.skill_specs || {};
 
@@ -908,10 +937,12 @@ export async function execute(interaction) {
       activeCombatUsers.delete(userId);
       return interaction.editReply({ content: '❌ Impossible de générer un monstre pour cette zone.' });
     }
+    const mobScalingTierDng = applyMobScalingDng(monster, zone, playerStatsFullDng);
 
     const state = {
       room: 1, totalRooms: config.rooms, isBoss: false,
       pHp: Math.min(parseInt(player.hp), maxHp), maxHp, pDef, baseAtk,
+      mobScalingTier: mobScalingTierDng,
       monsters: [monster], targetIndex: 0, monsterBase: monster,
       skillPage: 0, availSkills, skillSpecs, skillCooldowns: initCooldowns(availSkills),
       combatLog: [], turn: 0, combatOver: false, processing: false,
@@ -975,6 +1006,10 @@ export async function execute(interaction) {
     };
 
     applyPassiveSkillChoices(player, state);
+    if (mobScalingTierDng > 0) {
+      const tierLabels = ['', '⚡ Monstres renforcés', '💀 Monstres puissants', '☠️ Monstres légendaires'];
+      state.combatLog.push(`${tierLabels[mobScalingTierDng]} — ils ont senti ta puissance !`);
+    }
     activeDungeonStates.set(userId, state);
 
     await interaction.editReply({ content: `🏚️ Tu entres dans **${config.name}**…` });
@@ -1060,6 +1095,12 @@ export async function execute(interaction) {
           return;
         }
         state.combatLog = [`✅ Salle ${state.room - 1} libérée ! Salle ${state.room}/${state.totalRooms}…`];
+      }
+      const roomScalingTier = applyMobScalingDng(nextMonster, zone, playerStatsFullDng);
+      state.mobScalingTier = roomScalingTier;
+      if (roomScalingTier > 0) {
+        const tierLabels = ['', '⚡ Monstres renforcés', '💀 Monstres puissants', '☠️ Monstres légendaires'];
+        state.combatLog.push(`${tierLabels[roomScalingTier]} — ils ont senti ta puissance !`);
       }
       state.monsters = [nextMonster];
       state.monsterBase = nextMonster;

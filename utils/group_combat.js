@@ -16,6 +16,7 @@ import {
   skillPower,
   calcDamage,
   calcMobDamage,
+  computeMobScaling,
   getStatBonus,
   critChance,
   MONSTER_MATERIALS,
@@ -188,7 +189,10 @@ function buildGroupCombatDisplay(state) {
     }
     const bar = hpBar(mob.hp, mob.maxHp, 8);
     const isTarget = mob.id === state.targetIndex ? ' **◄ CIBLE**' : '';
-    display += `${mob.emoji} **${mob.name}** \`${bar}\` ${mob.hp}/${mob.maxHp}${isTarget}\n`;
+    // Scaling dynamique (Partie 5) — tier 1 ⚡, tier 2 💀, tier 3 ☠️.
+    const TIER_EMOJI = ['', '⚡', '💀', '☠️'];
+    const tierPrefix = state.mobScalingTier > 0 ? `${TIER_EMOJI[state.mobScalingTier]} ` : '';
+    display += `${tierPrefix}${mob.emoji} **${mob.name}** \`${bar}\` ${mob.hp}/${mob.maxHp}${isTarget}\n`;
     const mechanicTag = mobMechanicTag(mob);
     if (mechanicTag) display += `  ↳ ${mechanicTag}\n`;
   }
@@ -1185,6 +1189,31 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
     });
   }
 
+  // ── Scaling dynamique — mobs adaptés à la puissance du membre le plus fort
+  // du groupe (pas une moyenne : le combat doit rester dangereux même si le
+  // reste du groupe est plus faible). Boss nommés à 70% du multiplicateur.
+  let mobScalingTier = 0;
+  if (memberStates.length) {
+    const strongestMember = memberStates.reduce((best, m) =>
+      (m.atk || 0) > (best.atk || 0) ? m : best, memberStates[0]
+    );
+    const groupScaling = computeMobScaling({ atk: strongestMember.atk, maxHp: strongestMember.maxHp }, zone);
+    mobScalingTier = groupScaling.tier;
+    for (const mob of monsters) {
+      const effScaling = mob.isNamed
+        ? { hp: 1 + (groupScaling.hp - 1) * 0.7, atk: 1 + (groupScaling.atk - 1) * 0.7 }
+        : groupScaling;
+      mob.hp = Math.max(1, Math.floor(mob.hp * effScaling.hp));
+      mob.maxHp = mob.hp;
+      mob.atk = Math.max(1, Math.floor(mob.atk * effScaling.atk));
+      mob.baseAtk = mob.atk;
+      // TODO(temp diagnostic — scaling dynamique) : à retirer une fois confirmé en prod.
+      if (groupScaling.tier > 0) {
+        console.log(`[SCALING] (groupe) ${mob.name} tier${groupScaling.tier} — HP: ${mob.hp}, ATK: ${mob.atk} — réf: ${strongestMember.username}`);
+      }
+    }
+  }
+
   const playerStates = {};
   for (const m of memberStates) {
     playerStates[m.user_id] = createPlayerState();
@@ -1230,7 +1259,12 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
     victory:          false,
     processing:       false,
     combatMsg:        null,
+    mobScalingTier:   mobScalingTier,
   };
+  if (mobScalingTier > 0) {
+    const tierLabels = ['', '⚡ Monstres renforcés', '💀 Monstres puissants', '☠️ Monstres légendaires'];
+    state.logs.push(`${tierLabels[mobScalingTier]} — ils ont senti votre puissance !`);
+  }
 
   activeGroupCombats.set(groupId, state);
   for (const m of members) activeCombatUsers.add(m.user_id);

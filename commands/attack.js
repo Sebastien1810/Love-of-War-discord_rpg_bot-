@@ -32,6 +32,7 @@ import {
   calcMobDamage,
   critChance,
   computeStats,
+  computeMobScaling,
   getAvailableSkills,
   getPlayerSkills,
   getPlayerSkillsWithChoices,
@@ -2611,6 +2612,10 @@ async function startCombat(state, msg, player, mode) {
     def: Math.floor(base.def * variant.defMult),
   };
 
+  // Capturé en entier (pas seulement déstructuré) pour computeMobScaling(),
+  // qui a besoin de l'objet complet { atk, maxHp } — puissance réelle du
+  // joueur, équipement inclus (contrairement à player.atk/player.max_hp bruts).
+  const playerStatsFull = computeStats(player, weapon, armor, accessory);
   const {
     atk: baseAtk,
     def: baseDef,
@@ -2625,7 +2630,7 @@ async function startCombat(state, msg, player, mode) {
     rageFuel,
     soulHarvest,
     manaShield,
-  } = computeStats(player, weapon, armor, accessory);
+  } = playerStatsFull;
   let pDef = baseDef;
   if (base.trait === "def_reduce" || extraTraits.includes("def_reduce"))
     pDef = Math.floor(pDef * 0.8);
@@ -2742,7 +2747,27 @@ async function startCombat(state, msg, player, mode) {
       }
     }
 
+    // ── Scaling dynamique — mobs adaptés à la puissance réelle du joueur ──────
+    // Ne modifie jamais les stats de base en DB (monsters.hp/atk) : appliqué
+    // uniquement sur les instances générées pour CE combat. Boss nommés
+    // scalés à 70% du multiplicateur (Partie 6) pour rester battables.
+    const mobScaling = computeMobScaling(playerStatsFull, state.zoneKey);
+    for (const mob of generatedMobs) {
+      const effScaling = mob.isNamed
+        ? { hp: 1 + (mobScaling.hp - 1) * 0.7, atk: 1 + (mobScaling.atk - 1) * 0.7 }
+        : mobScaling;
+      mob.hp = Math.max(1, Math.floor(mob.hp * effScaling.hp));
+      mob.maxHp = mob.hp;
+      mob.atk = Math.max(1, Math.floor(mob.atk * effScaling.atk));
+      mob.baseAtk = mob.atk; // référence pour malediction_croissante/midas_king
+      // TODO(temp diagnostic — scaling dynamique) : à retirer une fois confirmé en prod.
+      if (mobScaling.tier > 0) {
+        console.log(`[SCALING] ${mob.name} tier${mobScaling.tier} — HP: ${mob.hp}, ATK: ${mob.atk}`);
+      }
+    }
+
     Object.assign(state, {
+      mobScalingTier: mobScaling.tier,
       phase: "combat_interactive",
       userId,
       username: player.username,
@@ -2971,6 +2996,10 @@ async function startCombat(state, msg, player, mode) {
     applyPassiveSkillChoices(player, state);
     if (generatedMobs.length > 1) {
       state.combatLog.push(`⚠️ ${generatedMobs.length} ennemis apparaissent !`);
+    }
+    if (mobScaling.tier > 0) {
+      const tierLabels = ['', '⚡ Monstres renforcés', '💀 Monstres puissants', '☠️ Monstres légendaires'];
+      state.combatLog.push(`${tierLabels[mobScaling.tier]} — ils ont senti ta puissance !`);
     }
     if (state.npcAlly) {
       const intro = state.npcAlly.dialogue_enter[Math.floor(Math.random() * state.npcAlly.dialogue_enter.length)];
@@ -3576,13 +3605,17 @@ function buildCombatEmbed(state, spriteFilename = null) {
       default: return "";
     }
   };
+  // Scaling dynamique (Partie 5) — indicateur visuel devant le nom du mob :
+  // tier 1 ⚡, tier 2 💀, tier 3 ☠️. S'ajoute à l'émoji du mob, ne le remplace pas.
+  const TIER_EMOJI = ['', '⚡', '💀', '☠️'];
+  const tierPrefix = () => state.mobScalingTier > 0 ? `${TIER_EMOJI[state.mobScalingTier]} ` : '';
 
   if (monsters?.length > 1) {
     for (const mob of monsters) {
       if (mob.alive) {
         const isTarget = mob.id === (targetIndex ?? 0);
         const targetMark = isTarget ? ' **◄ CIBLE**' : '';
-        monsterSection.push(`${mobDisplayEmoji(mob)} **${mob.name}** ${hpBar(mob.hp, mob.maxHp, 8)} ${mob.hp}/${mob.maxHp}${targetMark}${captureTag(mob)}`);
+        monsterSection.push(`${tierPrefix()}${mobDisplayEmoji(mob)} **${mob.name}** ${hpBar(mob.hp, mob.maxHp, 8)} ${mob.hp}/${mob.maxHp}${targetMark}${captureTag(mob)}`);
         const mobStates = [
           mob.bleedTurns > 0 ? `🩸 Saignement (${mob.bleedTurns})` : "",
           mob.cursed ? `🟣 Maudit` : "",
@@ -3602,7 +3635,7 @@ function buildCombatEmbed(state, spriteFilename = null) {
     const hp = monsters?.[0]?.hp ?? mHp;
     const maxH = monsters?.[0]?.maxHp ?? monsterMaxHp;
     if (m.skill_name) monsterSection.push(`⚡ **${m.skill_name}** (CD:${m.skill_cooldown})`);
-    monsterSection.push(`${mobDisplayEmoji(m)}${variantLabel} **${m.name}** ${hpBar(hp, maxH, 8)} ${hp}/${maxH}${captureTag(m)}`);
+    monsterSection.push(`${tierPrefix()}${mobDisplayEmoji(m)}${variantLabel} **${m.name}** ${hpBar(hp, maxH, 8)} ${hp}/${maxH}${captureTag(m)}`);
     const mono = monsters?.[0];
     const mobStates = [
       mono?.bleedTurns > 0 ? `🩸 Saignement (${mono.bleedTurns})` : "",

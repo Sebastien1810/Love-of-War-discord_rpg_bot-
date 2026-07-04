@@ -649,6 +649,11 @@ function generateMonstersForInteractive(zone, dbRows, count, playerLevel) {
   const result = [];
   for (let i = 0; i < count; i++) {
     const base = dbRows[Math.floor(Math.random() * dbRows.length)];
+    // Filet de sécurité — anciennes lignes DB antérieures à la migration
+    // base_atk, ou insert futur sans cette colonne renseignée.
+    if (base.base_atk === null || base.base_atk === undefined) {
+      base.base_atk = parseInt(base.atk);
+    }
     const variant = pickVariantForLevel(playerLevel);
     const isNamed = base.is_named || false;
     const monsterLevel = base.monster_level || 1;
@@ -675,6 +680,7 @@ function generateMonstersForInteractive(zone, dbRows, count, playerLevel) {
       // Zones 30+ — état requis par malediction_croissante/midas_king (ATK de
       // référence pour le calcul cumulatif) et par phase_shield (flag par tour).
       baseAtk: atk,
+      base_atk: parseInt(scaled.base_atk) || atk,
       curseTurns: 0,
       midasTouches: 0,
       phaseShieldThisTurn: false,

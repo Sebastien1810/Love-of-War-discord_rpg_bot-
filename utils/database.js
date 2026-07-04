@@ -955,6 +955,15 @@ export async function initDatabase() {
       )
     `).catch(e => console.warn('[DB] roster nouvelles zones skip:', e.message));
 
+    // ─── MIGRATION 5 — base_atk SUR monsters ─────────────────────────────────
+    // Requis par malediction_croissante/midas_king pour calculer les stacks
+    // d'ATK à partir d'une référence fixe (mob.atk est modifié en combat par
+    // le scaling dynamique et les stacks eux-mêmes — voir attack.js).
+    await client.query(`
+      ALTER TABLE monsters ADD COLUMN IF NOT EXISTS base_atk INTEGER DEFAULT NULL;
+      UPDATE monsters SET base_atk = atk WHERE base_atk IS NULL;
+    `).catch(e => console.warn('[DB] base_atk monsters skip:', e.message));
+
     // ─── SUCCÈS & TITRES ──────────────────────────────────────────────────────
     await client.query(`
       CREATE TABLE IF NOT EXISTS achievements (

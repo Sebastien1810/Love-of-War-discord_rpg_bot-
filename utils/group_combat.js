@@ -26,13 +26,19 @@ import {
   stealRandomEquippedItem,
   generateMidasLegendaryItem,
   sendZoneWarning,
+  MASTERY_MULTIPLIERS,
+  MASTERY_NAMES,
 } from './game.js';
+import { incrementSpellUse } from './mastery.js';
 import { buildSkillButtons, getPageDirection, parseSkillIdFromCustomId } from './skillButtons.js';
 
 // ─── STATE GLOBAL ─────────────────────────────────────────────────────────────
 export const activeGroupCombats = new Map();
 
-const ZONE_MIN_LEVEL = { forest: 1, ruins: 4, mines: 7, castle: 10, dragon: 15, abyss: 20, void: 30 };
+const ZONE_MIN_LEVEL = {
+  forest: 1, ruins: 4, mines: 7, castle: 10, dragon: 15, abyss: 20, void: 30,
+  void_primordial: 35, midas_kingdom: 50, beyond: 75,
+};
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 async function fetchEquipped(member) {
@@ -722,6 +728,9 @@ async function processGroupTurn(state, customId, group, client) {
         // Vrai calcul de dégâts par sort/spé (identique au solo), avec accès à
         // l'état du joueur (tourelles/invocations/loup) pour les sorts qui en dépendent.
         dmg = Math.max(0, computeSkillDamage(skillId, pow, effectiveAtk, target.def, effIgnoreDef, target.hp, target.maxHp, hybridState));
+        // Multiplicateur de maîtrise du sort (même pattern qu'en solo/donjon)
+        const _mastMultGrp = ps.masteryMap?.[skillId]?.multiplier ?? 1.0;
+        if (_mastMultGrp > 1.0 && dmg > 0) dmg = Math.floor(dmg * _mastMultGrp);
         state.skillCooldowns[`${currentMember.user_id}_${skill.id}`] = skill.cooldownTurns || 3;
 
         const specs = currentMember.skill_specs || {};
@@ -730,6 +739,17 @@ async function processGroupTurn(state, customId, group, client) {
         state.logs.push(dmg > 0
           ? `⚡ **${currentMember.username}** utilise **${skill.name}** → **${dmg}** dégâts !${sideDesc ? ' ' + sideDesc : ''}`
           : `⚡ **${currentMember.username}** utilise **${skill.name}** !${sideDesc ? ' ' + sideDesc : ''}`);
+
+        // Tracking maîtrise des sorts — incrémente l'usage et met à jour la
+        // masteryMap de CE membre (même pattern qu'en solo/donjon).
+        incrementSpellUse(currentMember.user_id, skillId).then(({ uses, level: newMastLevel }) => {
+          const prevMastLevel = ps.masteryMap[skillId]?.level ?? 0;
+          ps.masteryMap[skillId] = { uses, level: newMastLevel, multiplier: MASTERY_MULTIPLIERS[newMastLevel] };
+          if (newMastLevel > prevMastLevel) {
+            const _bonusGrp = Math.round(MASTERY_MULTIPLIERS[newMastLevel] * 100 - 100);
+            state.combatMsg?.channel?.send(`✨ **Maîtrise améliorée !** **${currentMember.username}** maîtrise mieux **${skill.name}** — Niveau **${MASTERY_NAMES[newMastLevel]}** ★${newMastLevel + 1} (+${_bonusGrp}% efficacité) !`).catch(() => {});
+          }
+        }).catch(() => {});
       } else {
         dmg = basicAttack();
         state.logs.push(`⚔️ **${currentMember.username}** attaque **${target.name}** → **${dmg}** dégâts !`);
@@ -1174,6 +1194,12 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
     if (!player) continue;
     const { weapon, armor, accessory } = await fetchEquipped(player);
     const stats = computeStats(player, weapon, armor, accessory);
+    // Même garde défensive que le fix NaN HP donjon (solo + groupe) —
+    // Math.min(NaN, x) retourne toujours NaN quel que soit x.
+    const rawHp = parseInt(player.hp);
+    const safeHp = Number.isFinite(rawHp) && rawHp >= 0
+      ? Math.min(rawHp, stats.maxHp)
+      : stats.maxHp;
     memberStates.push({
       user_id:            player.user_id,
       username:           m.username || player.username,
@@ -1185,7 +1211,7 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
       equipped_weapon:    player.equipped_weapon,
       equipped_armor:     player.equipped_armor,
       equipped_accessory: player.equipped_accessory,
-      hp:                 Math.min(parseInt(player.hp), stats.maxHp),
+      hp:                 safeHp,
       maxHp:              stats.maxHp,
       atk:                stats.atk,
       def:                stats.def,
@@ -1218,6 +1244,21 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
   const playerStates = {};
   for (const m of memberStates) {
     playerStates[m.user_id] = createPlayerState();
+    // Maîtrise des sorts — préchargée par membre (comme en solo/donjon). Sans
+    // ceci, masteryMap restait à {} pour toute la partie et le multiplicateur
+    // de maîtrise ne s'appliquait jamais en combat de groupe.
+    const { rows: masteryRowsGrp } = await pool.query(
+      'SELECT skill_id, uses, mastery_level FROM spell_mastery WHERE user_id = $1',
+      [m.user_id]
+    );
+    for (const row of masteryRowsGrp) {
+      const lvl = parseInt(row.mastery_level) - 1;
+      playerStates[m.user_id].masteryMap[row.skill_id] = {
+        uses: parseInt(row.uses),
+        level: lvl,
+        multiplier: MASTERY_MULTIPLIERS[lvl] || 1.0,
+      };
+    }
     // Invocateur — précharge la collection une seule fois ici (comme en solo),
     // pour éviter tout accès DB depuis applySkillSideEffects (synchrone).
     if (m.specialization === 'invocateur') {
@@ -1329,6 +1370,9 @@ export async function launchGroupCombat(interaction, group, members) {
         { label: '🐉 Repaire du Dragon', description: 'Niveau 15+', value: 'dragon' },
         { label: '🌑 Abysses',           description: 'Niveau 20+', value: 'abyss'  },
         { label: '⬛ Le Vide',           description: 'Niveau 30+', value: 'void'   },
+        { label: '🌑 Le Vide Primordial', description: 'Niveau 35+', value: 'void_primordial' },
+        { label: '👑 Royaume de Midas',   description: 'Niveau 50+', value: 'midas_kingdom'   },
+        { label: '✨ L\'Au-delà',         description: 'Niveau 75+', value: 'beyond' },
       ])
   );
 

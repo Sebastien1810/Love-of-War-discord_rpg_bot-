@@ -1258,8 +1258,13 @@ const MAX_CRIT_MULT_DEVASTATION_CAP = 3.0; // plafond absolu, même avec crit_de
 
 export function calcDamage(atk, def, options = {}) {
   const { ignoreDef = 0, isCrit = false, critMult = 1.5, targetCritReduction = 0, bypassCritCap = false, critDevastation = 0 } = options;
-  const effectiveDef = Math.floor(def * (1 - Math.min(ignoreDef, 100) / 100));
-  const base = Math.max(1, atk - Math.floor(effectiveDef / 2));
+  // Garde-fou — un atk/def NaN ou undefined (valeur DB/état corrompue en amont)
+  // se propage silencieusement en NaN dans tout le calcul sans jamais crasher,
+  // affichant des "NaN dégâts" en combat au lieu d'échouer bruyamment.
+  const safeAtk = Number.isFinite(parseInt(atk)) ? parseInt(atk) : 0;
+  const safeDef = Number.isFinite(parseInt(def)) ? parseInt(def) : 0;
+  const effectiveDef = Math.floor(safeDef * (1 - Math.min(ignoreDef, 100) / 100));
+  const base = Math.max(1, safeAtk - Math.floor(effectiveDef / 2));
   const roll = base + Math.floor(Math.random() * Math.ceil(base * 0.3));
   if (isCrit) {
     // crit_devastation (item/enchant) relève le plafond de crit, sans jamais dépasser 3.0×.
@@ -1285,8 +1290,11 @@ export function calcDamage(atk, def, options = {}) {
 // la DEF réduit toujours les dégâts (à 75% de son poids, un peu moins punitif
 // que le def/2 de calcDamage) mais ne les annule jamais.
 export function calcMobDamage(mobAtk, playerDef) {
-  const minDmg = Math.max(1, Math.floor(mobAtk * 0.15));
-  const normalDmg = Math.max(minDmg, mobAtk - Math.floor(playerDef * 0.75));
+  // Garde-fou — voir calcDamage() ci-dessus (même risque de NaN silencieux).
+  const safeMobAtk = Number.isFinite(parseInt(mobAtk)) ? parseInt(mobAtk) : 0;
+  const safePlayerDef = Number.isFinite(parseInt(playerDef)) ? parseInt(playerDef) : 0;
+  const minDmg = Math.max(1, Math.floor(safeMobAtk * 0.15));
+  const normalDmg = Math.max(minDmg, safeMobAtk - Math.floor(safePlayerDef * 0.75));
   const variance = 0.85 + Math.random() * 0.30;
   return Math.max(1, Math.floor(normalDmg * variance));
 }
@@ -1463,12 +1471,21 @@ export function formatMs(ms) {
   return `${m}m ${s}s`;
 }
 export function hpBar(current, max, length = 10) {
-  const f = Math.round((Math.max(0, current) / max) * length);
-  return "█".repeat(Math.max(0, f)) + "░".repeat(Math.max(0, length - f));
+  // Garde-fou — max=0 donnait Infinity (current/0), et "█".repeat(Infinity)
+  // lève RangeError: Invalid count value (crash), pas juste un affichage faux.
+  const safeCurrent = Number.isFinite(current) ? current : 0;
+  const safeMax = Math.max(1, Number.isFinite(max) ? max : 1);
+  const pct = Math.max(0, Math.min(1, safeCurrent / safeMax));
+  const filled = Math.floor(pct * length);
+  return "█".repeat(filled) + "░".repeat(Math.max(0, length - filled));
 }
 export function xpBar(xp, xpNext, length = 10) {
-  const f = Math.round((xp / xpNext) * length);
-  return "▰".repeat(Math.max(0, f)) + "▱".repeat(Math.max(0, length - f));
+  // Même garde-fou que hpBar() — xpNext=0 donnait Infinity et un crash repeat().
+  const safeXp = Number.isFinite(xp) ? xp : 0;
+  const safeXpNext = Math.max(1, Number.isFinite(xpNext) ? xpNext : 1);
+  const pct = Math.max(0, Math.min(1, safeXp / safeXpNext));
+  const filled = Math.floor(pct * length);
+  return "▰".repeat(filled) + "▱".repeat(Math.max(0, length - filled));
 }
 
 export function formatItemEffects(item) {

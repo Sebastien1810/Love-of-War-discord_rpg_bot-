@@ -2791,7 +2791,11 @@ async function startCombat(state, msg, player, mode) {
       monsterMaxHp: generatedMobs[0]?.maxHp ?? mStats.hp,
       mAtk: generatedMobs[0]?.atk ?? mStats.atk,
       mDef: generatedMobs[0]?.def ?? mStats.def,
-      pHp: player.hp,
+      // Même garde défensive que le fix NaN HP donjon — parseInt(player.hp)
+      // peut valoir NaN (valeur absente/corrompue) et se propager tout le combat.
+      pHp: Number.isFinite(parseInt(player.hp)) && parseInt(player.hp) >= 0
+        ? Math.min(parseInt(player.hp), maxHp)
+        : maxHp,
       pDef,
       maxHp,
       baseAtk,
@@ -3048,8 +3052,9 @@ async function runAutoFight(
 ) {
   console.log(`[AUTO] runAutoFight démarré vs ${base.name} HP=${mStats.hp} playerHP=${player.hp}`);
   const userId = player.user_id;
+  const rawPlayerHp = parseInt(player.hp);
   let mHp = mStats.hp,
-    pHp = player.hp,
+    pHp = Number.isFinite(rawPlayerHp) && rawPlayerHp >= 0 ? Math.min(rawPlayerHp, maxHp) : maxHp,
     mAtk = mStats.atk,
     mDef = mStats.def;
   const ignoreDef = getStatBonus(weapon, armor, "ignore_def", accessory);

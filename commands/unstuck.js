@@ -7,9 +7,9 @@ import { activeGroupCombats } from '../utils/group_combat.js';
 
 export const data = new SlashCommandBuilder()
   .setName('unstuck')
-  .setDescription("[ADMIN] Débloque un joueur de tous les combats actifs (combat fantôme).")
+  .setDescription("[ADMIN] Débloque un joueur (toi par défaut) de tous les combats actifs (combat fantôme).")
   .addUserOption(o =>
-    o.setName('joueur').setDescription('Le joueur à débloquer').setRequired(true),
+    o.setName('joueur').setDescription('Le joueur à débloquer (toi par défaut)').setRequired(false),
   );
 
 export async function execute(interaction) {
@@ -17,7 +17,7 @@ export async function execute(interaction) {
     return interaction.reply({ content: '❌ Cette commande est réservée à l\'administrateur.', ephemeral: true });
   }
 
-  const target = interaction.options.getUser('joueur');
+  const target = interaction.options.getUser('joueur') || interaction.user;
   const userId = target.id;
 
   activeCombatUsers.delete(userId);

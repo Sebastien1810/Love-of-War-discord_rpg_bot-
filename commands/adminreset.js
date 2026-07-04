@@ -1,6 +1,10 @@
 import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } from 'discord.js';
 import { pool } from '../utils/database.js';
 import { CLASSES } from '../utils/game.js';
+import { activeCombatUsers } from './attack.js';
+import { activeDungeonStates } from './donjon.js';
+import { activePvpUsers } from '../utils/pvp.js';
+import { activeGroupCombats } from '../utils/group_combat.js';
 
 export const data = new SlashCommandBuilder()
   .setName('adminreset')
@@ -50,6 +54,7 @@ export async function execute(interaction) {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('adminreset_confirm').setLabel('Confirmer le reset global').setStyle(ButtonStyle.Danger),
     new ButtonBuilder().setCustomId('adminreset_cancel').setLabel('Annuler').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('adminreset_unstuck_all').setLabel('🔓 Débloquer tous les combats').setStyle(ButtonStyle.Primary),
   );
 
   const reply = await interaction.reply({ embeds: [warnEmbed], components: [row], ephemeral: true });
@@ -66,6 +71,28 @@ export async function execute(interaction) {
     if (btn.customId === 'adminreset_cancel') {
       collector.stop();
       return interaction.editReply({ content: 'Reset annulé.', embeds: [], components: [] });
+    }
+
+    if (btn.customId === 'adminreset_unstuck_all') {
+      collector.stop();
+      // Purge globale des Maps/Sets de combat en mémoire — n'affecte AUCUNE
+      // stat de personnage, seulement l'état "en combat" bloquant /attack,
+      // /duel, /groupe et /donjon. Filet de secours si /unstuck (ciblé par
+      // joueur) ne suffit pas ou en cas d'incident touchant plusieurs joueurs.
+      const nCombat = activeCombatUsers.size;
+      const nPvp = activePvpUsers.size;
+      const nDungeon = activeDungeonStates.size;
+      const nGroups = activeGroupCombats.size;
+      activeCombatUsers.clear();
+      activePvpUsers.clear();
+      activeDungeonStates.clear();
+      activeGroupCombats.clear();
+      await pool.query("UPDATE groups SET status = 'idle' WHERE status != 'idle'").catch(() => {});
+      await interaction.editReply({
+        content: `✅ Combats débloqués — ${nCombat} joueur(s) solo, ${nPvp} duel(s), ${nDungeon} donjon(s), ${nGroups} groupe(s) purgés. Aucun personnage n'a été modifié.`,
+        embeds: [], components: [],
+      });
+      return;
     }
 
     if (btn.customId === 'adminreset_confirm') {

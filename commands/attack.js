@@ -2575,13 +2575,20 @@ export async function execute(interaction) {
   });
 
   collector.on("end", async (_, reason) => {
+    // Auto-unstuck — retire TOUJOURS le joueur de activeCombatUsers/pendingCombatUsers
+    // quelle que soit la raison de fin (timeout, erreur, stop manuel). Sans ce
+    // nettoyage inconditionnel, un combat interrompu en plein milieu (state.combatOver
+    // resté false) laisserait le joueur bloqué avec "Tu es déjà en combat actif !"
+    // à son prochain /attack, jusqu'au redémarrage du bot.
     pendingCombatUsers.delete(userId);
     activeCombatUsers.delete(userId);
     pendingCollectors.delete(userId);
     if (reason === "superseded") return; // annulé par un nouveau /attack — pas de message
     if (reason === "time") {
       safeEdit(mainMsg, {
-        content: '⏰ Menu expiré — utilise `/attack` pour rejouer.',
+        content: state.combatOver
+          ? '⏰ Menu expiré — utilise `/attack` pour rejouer.'
+          : '⏰ Combat abandonné (inactivité) — utilise `/attack` pour recommencer.',
         embeds: [],
         components: [],
       });

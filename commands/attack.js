@@ -2511,7 +2511,10 @@ export async function execute(interaction) {
         // débloquées, mais un bouton d'un message périmé pourrait pointer vers
         // une zone désormais hors de portée (ex. re-clic tardif).
         if (targetZone?.minLevel && player.level < targetZone.minLevel) {
-          await btn.reply({
+          // followUp (pas reply) — btn.deferUpdate() a déjà acquitté l'interaction
+          // plus haut ; un reply() ici lève silencieusement (avalé par le catch)
+          // et le joueur ne voyait jamais ce message de refus.
+          await btn.followUp({
             content: `❌ Tu dois être niveau **${targetZone.minLevel}** pour accéder à **${targetZone.name}**.\nTu es actuellement niveau **${player.level}**.`,
             ephemeral: true,
           }).catch(() => {});

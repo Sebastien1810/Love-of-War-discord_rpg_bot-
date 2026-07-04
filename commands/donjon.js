@@ -54,7 +54,7 @@ import { checkAndUnlockAchievement, updateServerScore } from '../utils/achieveme
 // userId → state. Le state survit entre les salles d'un même donjon (même
 // combattant qui traverse plusieurs monstres) ; supprimé à la fin (victoire,
 // défaite, fuite ou timeout).
-const activeDungeonStates = new Map();
+export const activeDungeonStates = new Map();
 
 export const data = new SlashCommandBuilder()
   .setName('donjon')

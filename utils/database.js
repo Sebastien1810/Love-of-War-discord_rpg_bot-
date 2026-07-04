@@ -919,6 +919,42 @@ export async function initDatabase() {
         AND (monsters.rebalanced3 = false OR monsters.rebalanced3 IS NULL)
     `).catch(e => console.warn('[DB] rebalanced3 skip:', e.message));
 
+    // ─── MIGRATION 4 — ROSTER DES 3 NOUVELLES ZONES (void_primordial, midas_kingdom, beyond) ──
+    // Pas de contrainte UNIQUE sur `monsters` (seule la PK sur id existe) — donc
+    // pas d'ON CONFLICT possible. Idempotence via WHERE NOT EXISTS (name, zone_key).
+    // extra_traits (colonne existante mais jusqu'ici jamais peuplée) porte les
+    // traits secondaires des monstres "beyond" à mécaniques combinées (trait =
+    // principal, extra_traits = le reste) — voir generateMonstersForInteractive
+    // et les checks mob.trait/mob.extraTraits dans les 3 moteurs de combat.
+    await client.query(`
+      INSERT INTO monsters
+        (name, emoji, min_level, hp, atk, def, xp_reward, gold_min, gold_max, loot_chance, zone_key, trait, is_named, extra_traits)
+      SELECT v.name, v.emoji, v.min_level, v.hp, v.atk, v.def, v.xp_reward, v.gold_min, v.gold_max, v.loot_chance, v.zone_key, v.trait, v.is_named, v.extra_traits
+      FROM (VALUES
+        ('Dévoreur du Vide',       '🕳️', 35, 2800, 240, 95,  220, 88,  143, 0.65, 'void_primordial', 'absorption_invoc',      false, ARRAY[]::text[]),
+        ('Spectre du Néant',       '👻', 36, 3100, 255, 102, 235, 94,  153, 0.65, 'void_primordial', 'malediction_croissante',false, ARRAY[]::text[]),
+        ('Ombre Dévorante',        '🌘', 35, 2900, 245, 98,  225, 90,  147, 0.65, 'void_primordial', 'absorption_invoc',      false, ARRAY[]::text[]),
+        ('Néant Incarné',          '⚫', 37, 3200, 260, 105, 240, 96,  156, 0.65, 'void_primordial', 'malediction_croissante',false, ARRAY[]::text[]),
+        ('Vide Ambulant',          '🌌', 35, 2700, 235, 92,  215, 86,  140, 0.65, 'void_primordial', 'absorption_invoc',      false, ARRAY[]::text[]),
+        ('L''Éradicateur du Vide', '💀', 40, 8000, 380, 150, 600, 280, 455, 0.85, 'void_primordial', 'eradicator',            true,  ARRAY[]::text[]),
+        ('Garde Doré',      '🛡️', 50, 3800, 300, 120, 280, 160, 260, 0.70, 'midas_kingdom', 'gold_steal_pct', false, ARRAY[]::text[]),
+        ('Voleur de Midas', '💰', 51, 3500, 315, 115, 270, 152, 247, 0.70, 'midas_kingdom', 'gold_steal_pct', false, ARRAY[]::text[]),
+        ('Chevalier Doré',  '⚔️', 52, 4200, 295, 128, 290, 168, 273, 0.70, 'midas_kingdom', 'gold_steal_pct', false, ARRAY[]::text[]),
+        ('Golem d''Or',      '🗿', 53, 4500, 290, 135, 300, 176, 286, 0.70, 'midas_kingdom', 'gold_steal_pct', false, ARRAY[]::text[]),
+        ('Sphinx Doré',     '🦁', 50, 4000, 305, 122, 285, 164, 267, 0.70, 'midas_kingdom', 'gold_steal_pct', false, ARRAY[]::text[]),
+        ('Roi de Midas',    '👑', 55, 12000, 480, 200, 900, 480, 780, 0.90, 'midas_kingdom', 'midas_king',    true,  ARRAY[]::text[]),
+        ('Transcendant Mineur',  '✨', 75, 5200, 370, 150, 450, 184, 299, 0.75, 'beyond', 'phase_shield', false, ARRAY['regen_15','reflect_15']::text[]),
+        ('Gardien de l''Au-delà', '🔱', 76, 5600, 385, 158, 470, 192, 312, 0.75, 'beyond', 'regen_15',     false, ARRAY['reflect_15']::text[]),
+        ('Entité Primordiale',   '🌀', 75, 5400, 378, 153, 460, 188, 306, 0.75, 'beyond', 'phase_shield', false, ARRAY['reflect_15']::text[]),
+        ('Ange Déchu',           '🖤', 77, 5800, 392, 162, 480, 196, 319, 0.75, 'beyond', 'regen_15',     false, ARRAY['reflect_15']::text[]),
+        ('Séraphin Corrompu',    '😈', 76, 5500, 382, 156, 465, 190, 309, 0.75, 'beyond', 'phase_shield', false, ARRAY['regen_15']::text[]),
+        ('Le Transcendant',      '🌟', 80, 18000, 600, 250, 1500, 640, 1040, 0.95, 'beyond', 'transcendent_boss', true, ARRAY[]::text[])
+      ) AS v(name, emoji, min_level, hp, atk, def, xp_reward, gold_min, gold_max, loot_chance, zone_key, trait, is_named, extra_traits)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM monsters m WHERE m.name = v.name AND m.zone_key = v.zone_key
+      )
+    `).catch(e => console.warn('[DB] roster nouvelles zones skip:', e.message));
+
     // ─── SUCCÈS & TITRES ──────────────────────────────────────────────────────
     await client.query(`
       CREATE TABLE IF NOT EXISTS achievements (

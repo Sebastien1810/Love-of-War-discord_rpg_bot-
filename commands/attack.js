@@ -532,11 +532,6 @@ export async function processInvocateurPostCombat(player, state, monster) {
   // Mode auto (/attack auto) n'initialise pas l'état Invocateur (pas de créatures
   // possibles hors mode interactif dans ce lot) — sortie sûre si absent.
   if (player.specialization !== 'invocateur' || !state || !Array.isArray(state.invActiveCreatures)) return;
-  // TODO(temp diagnostic) — à retirer une fois la capture confirmée stable en prod.
-  console.log('[CAPTURE] processInvocateurPostCombat appelée — specialization OK');
-  console.log('[CAPTURE] invCaptureMode:', state.invCaptureMode, '| invAutoCapture:', state.invAutoCapture);
-  console.log('[CAPTURE] monster.name:', JSON.stringify(monster?.name), '| monster.zone_key:', monster?.zone_key);
-  console.log('[CAPTURE] monster in CAPTURABLE_MONSTERS:', !!CAPTURABLE_MONSTERS[monster?.name]);
 
   await pool.query(
     'UPDATE players SET summoner_combat_count = summoner_combat_count + 1 WHERE user_id = $1',
@@ -552,11 +547,7 @@ export async function processInvocateurPostCombat(player, state, monster) {
     const strippedName = monster.name?.split(' [')[0];
     const capturable = CAPTURABLE_MONSTERS[lookupName] || CAPTURABLE_MONSTERS[strippedName];
     const resolvedName = CAPTURABLE_MONSTERS[lookupName] ? lookupName : strippedName;
-    console.log('[CAPTURE] monster.name:', JSON.stringify(monster.name), '| baseName:', JSON.stringify(monster.baseName));
-    console.log('[CAPTURE] CAPTURABLE_MONSTERS keys:', JSON.stringify(Object.keys(CAPTURABLE_MONSTERS)));
-    console.log('[CAPTURE] found via lookupName:', !!CAPTURABLE_MONSTERS[lookupName], '| via strippedName:', !!CAPTURABLE_MONSTERS[strippedName]);
     const roll = Math.random();
-    console.log(`[CAPTURE] roll=${roll.toFixed(3)} < ${chance} ? capturable=${!!capturable}`);
     if (!capturable || roll >= chance) {
       state.combatLog?.push(`💨 L'âme de **${monster.name}** s'échappe...`);
       return;
@@ -592,7 +583,6 @@ export async function processInvocateurPostCombat(player, state, monster) {
           capturable.ability,
         ]
       );
-      console.log('[CAPTURE] INSERT result:', insertRows);
       // ON CONFLICT DO NOTHING ne retourne aucune ligne quand cette créature
       // est déjà dans la collection — sans ce check, le message annonçait une
       // capture réussie alors que l'INSERT n'avait rien fait (bug silencieux).
@@ -678,7 +668,10 @@ function generateMonstersForInteractive(zone, dbRows, count, playerLevel) {
       hp, maxHp: hp, atk, def,
       alive: true,
       trait: scaled.trait || null,
-      extraTraits: [],
+      // extra_traits (colonne DB) — traits secondaires pour les monstres à
+      // mécaniques combinées (ex: "beyond" zone : phase_shield + regen_15 +
+      // reflect_15 sur un même monstre). Zéro par défaut sur les 7 zones d'origine.
+      extraTraits: scaled.extra_traits || [],
       // Zones 30+ — état requis par malediction_croissante/midas_king (ATK de
       // référence pour le calcul cumulatif) et par phase_shield (flag par tour).
       baseAtk: atk,
@@ -2486,7 +2479,19 @@ export async function execute(interaction) {
       const { phase } = state;
 
       if (phase === "zone" && btn.customId.startsWith("zone_")) {
-        state.zoneKey = btn.customId.replace("zone_", "");
+        const targetZoneKey = btn.customId.replace("zone_", "");
+        const targetZone = ZONES[targetZoneKey];
+        // Garde-fou défensif : zoneMenuEmbed() ne montre déjà que les zones
+        // débloquées, mais un bouton d'un message périmé pourrait pointer vers
+        // une zone désormais hors de portée (ex. re-clic tardif).
+        if (targetZone?.minLevel && player.level < targetZone.minLevel) {
+          await btn.reply({
+            content: `❌ Tu dois être niveau **${targetZone.minLevel}** pour accéder à **${targetZone.name}**.\nTu es actuellement niveau **${player.level}**.`,
+            ephemeral: true,
+          }).catch(() => {});
+          return;
+        }
+        state.zoneKey = targetZoneKey;
         state.phase = "mode";
         const { embed: mEmbed, row } = modeMenuEmbed(state.zoneKey);
         await safeEdit(mainMsg, { embeds: [mEmbed], components: [row] });
@@ -2570,9 +2575,9 @@ async function startCombat(state, msg, player, mode) {
   // Zones 30+ — avertissement à la première entrée (sendTutorialTip est
   // verrouillé < niveau 10, inapplicable ici — voir sendZoneWarning).
   const ZONE_WARNINGS = {
-    void_primordial: ['entered_void_primordial', "🌑 **Le Vide Primordial** — Tes invocations seront dévorées ici. Nécromancien, Forgeur, Invocateur : soyez vigilants."],
-    midas_kingdom:   ['entered_midas_kingdom', "👑 **Royaume de Midas** — Les monstres volent ton or. Si tu perds contre le Roi, il prendra un de tes items équipés pour toujours."],
-    beyond:          ['entered_beyond', "✨ **L'Au-delà** — La zone finale. Les monstres se régénèrent, renvoient tes dégâts et ignorent parfois tes attaques. Seuls les meilleurs survivent."],
+    void_primordial: ['entered_void_primordial', "🌑 **Le Vide Primordial** — Tes invocations seront dévorées ici. Nécromancien, Forgeur, Rôdeur, Invocateur : soyez vigilants."],
+    midas_kingdom:   ['entered_midas_kingdom', "👑 **Royaume de Midas** — Les monstres volent ton or à chaque attaque. Si tu perds contre le Roi de Midas, il s'empare d'un de tes items équipés pour toujours."],
+    beyond:          ['entered_beyond', "✨ **L'Au-delà** — La zone finale. Les monstres se régénèrent, renvoient tes dégâts et ignorent parfois tes attaques. Seuls les meilleurs survivent ici."],
   };
   if (ZONE_WARNINGS[state.zoneKey]) {
     const [flag, message] = ZONE_WARNINGS[state.zoneKey];
@@ -2760,10 +2765,6 @@ async function startCombat(state, msg, player, mode) {
       mob.maxHp = mob.hp;
       mob.atk = Math.max(1, Math.floor(mob.atk * effScaling.atk));
       mob.baseAtk = mob.atk; // référence pour malediction_croissante/midas_king
-      // TODO(temp diagnostic — scaling dynamique) : à retirer une fois confirmé en prod.
-      if (mobScaling.tier > 0) {
-        console.log(`[SCALING] ${mob.name} tier${mobScaling.tier} — HP: ${mob.hp}, ATK: ${mob.atk}`);
-      }
     }
 
     Object.assign(state, {
@@ -3592,18 +3593,24 @@ function buildCombatEmbed(state, spriteFilename = null) {
     if (!isCapturableMob(mob)) return '';
     return captureModeOn ? ' *(capturable — MODE CAPTURE)*' : ' *(capturable)*';
   };
-  // Zones 30+ — indicateur de mécanique active sous les HP du mob.
+  // Zones 30+ — indicateur de mécanique active sous les HP du mob. Vérifie le
+  // trait principal ET extraTraits (monstres "beyond" à mécaniques combinées,
+  // ex: phase_shield + regen_15 + reflect_15 sur un même monstre).
   const mobMechanicTag = (mob) => {
     if (!mob) return "";
-    switch (mob.trait) {
-      case 'gold_steal_pct':          return "💰 Vol d'or actif";
-      case 'malediction_croissante':  return `😈 Malédiction ×${mob.curseTurns || 0} (+${(mob.curseTurns || 0) * 10}% ATK)`;
-      case 'midas_king':              return `👑 Toucher ×${mob.midasTouches || 0} (+${(mob.midasTouches || 0) * 5}% ATK)`;
-      case 'regen_15':                return "💚 Regen 15%/tour";
-      case 'reflect_15':              return "🔄 Renvoi 15%";
-      case 'phase_shield':            return mob.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
-      default: return "";
-    }
+    const singleTag = (t) => {
+      switch (t) {
+        case 'gold_steal_pct':          return "💰 Vol d'or actif";
+        case 'malediction_croissante':  return `😈 Malédiction ×${mob.curseTurns || 0} (+${(mob.curseTurns || 0) * 10}% ATK)`;
+        case 'midas_king':              return `👑 Toucher ×${mob.midasTouches || 0} (+${(mob.midasTouches || 0) * 5}% ATK)`;
+        case 'regen_15':                return "💚 Regen 15%/tour";
+        case 'reflect_15':              return "🔄 Renvoi 15%";
+        case 'phase_shield':            return mob.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
+        default: return "";
+      }
+    };
+    const allTraits = [...new Set([mob.trait, ...(mob.extraTraits || [])])];
+    return allTraits.map(singleTag).filter(Boolean).join(' | ');
   };
   // Scaling dynamique (Partie 5) — indicateur visuel devant le nom du mob :
   // tier 1 ⚡, tier 2 💀, tier 3 ☠️. S'ajoute à l'émoji du mob, ne le remplace pas.
@@ -4630,7 +4637,9 @@ async function handleCombatTurn(btn, state, msg, player) {
   }
   mHp -= pdmgEff;
   // reflect_15 (Au-delà) — renvoie 15% des dégâts encaissés directement au joueur.
-  if (statusTgt?.trait === 'reflect_15' && pdmgEff > 0) {
+  // Vérifie trait ET extraTraits — certains monstres "beyond" cumulent
+  // plusieurs mécaniques (ex: phase_shield + regen_15 + reflect_15).
+  if ((statusTgt?.trait === 'reflect_15' || statusTgt?.extraTraits?.includes('reflect_15')) && pdmgEff > 0) {
     const reflected = Math.floor(pdmgEff * 0.15);
     pHp = Math.max(0, pHp - reflected);
     combatLog.push(`🔄 **${statusTgt.name}** renvoie **${reflected}** dégâts !`);
@@ -4823,13 +4832,13 @@ async function handleCombatTurn(btn, state, msg, player) {
           if (destroyed.length) combatLog.push(`💀 **${_mName}** annihile : ${destroyed.join(', ')} !`);
         }
 
-        if (mob.trait === 'regen_15' && mob.hp > 0) {
+        if ((mob.trait === 'regen_15' || mob.extraTraits?.includes('regen_15')) && mob.hp > 0) {
           const regenAmt = Math.floor(mob.maxHp * 0.15);
           mob.hp = Math.min(mob.maxHp, mob.hp + regenAmt);
           combatLog.push(`💚 **${_mName}** régénère **${regenAmt}** HP !`);
         }
 
-        if (mob.trait === 'phase_shield' && Math.random() < 0.30) {
+        if ((mob.trait === 'phase_shield' || mob.extraTraits?.includes('phase_shield')) && Math.random() < 0.30) {
           mob.phaseShieldThisTurn = true;
           combatLog.push(`🛡️ **${_mName}** entre en phase — ta prochaine attaque sera annulée !`);
         }
@@ -4862,11 +4871,6 @@ async function handleCombatTurn(btn, state, msg, player) {
           mob.currentSkillCd = mob.skillCooldown || 3;
         } else { mobMdmg = Math.max(1, calcMobDamage(mobAtk, effectivePDef)); }
         if (mob.currentSkillCd > 0) mob.currentSkillCd--;
-      }
-      // TODO(temp diagnostic — audit dégâts monstres) : à retirer une fois confirmé en prod.
-      console.log('[MOB TURN]', _mName, 'atk:', mobAtk, 'playerDef:', effectivePDef, 'dmg brut:', mobAtk - effectivePDef, 'dmg final:', mobMdmg);
-      if (variant?.atkMult && variant.atkMult !== 1) {
-        console.log('[MOB VARIANT]', variant.key, 'atkMult:', variant.atkMult, 'atk après mult:', mobAtk);
       }
       // Bonus de dégâts (variante élite doubleAtk / trait double_attack) — repliés
       // dans mobMdmg AVANT le pipeline d'absorb/tank (golem, immunité, etc.) au

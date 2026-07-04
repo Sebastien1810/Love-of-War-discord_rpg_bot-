@@ -154,15 +154,19 @@ function getNextAliveIndex(state) {
 // que buildCombatEmbed en solo, voir commands/attack.js).
 function mobMechanicTag(mob) {
   if (!mob) return "";
-  switch (mob.trait) {
-    case 'gold_steal_pct':          return "💰 Vol d'or actif";
-    case 'malediction_croissante':  return `😈 Malédiction ×${mob.curseTurns || 0} (+${(mob.curseTurns || 0) * 10}% ATK)`;
-    case 'midas_king':              return `👑 Toucher ×${mob.midasTouches || 0} (+${(mob.midasTouches || 0) * 5}% ATK)`;
-    case 'regen_15':                return "💚 Regen 15%/tour";
-    case 'reflect_15':              return "🔄 Renvoi 15%";
-    case 'phase_shield':            return mob.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
-    default: return "";
-  }
+  const singleTag = (t) => {
+    switch (t) {
+      case 'gold_steal_pct':          return "💰 Vol d'or actif";
+      case 'malediction_croissante':  return `😈 Malédiction ×${mob.curseTurns || 0} (+${(mob.curseTurns || 0) * 10}% ATK)`;
+      case 'midas_king':              return `👑 Toucher ×${mob.midasTouches || 0} (+${(mob.midasTouches || 0) * 5}% ATK)`;
+      case 'regen_15':                return "💚 Regen 15%/tour";
+      case 'reflect_15':              return "🔄 Renvoi 15%";
+      case 'phase_shield':            return mob.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
+      default: return "";
+    }
+  };
+  const allTraits = [...new Set([mob.trait, ...(mob.extraTraits || [])])];
+  return allTraits.map(singleTag).filter(Boolean).join(' | ');
 }
 
 function buildGroupCombatDisplay(state) {
@@ -310,13 +314,13 @@ async function processMonstersTurn(state, client) {
       if (destroyed.length) state.logs.push(`💀 **${mob.name}** annihile (${target.username}) : ${destroyed.join(', ')} !`);
     }
 
-    if (mob.trait === 'regen_15' && mob.hp > 0) {
+    if ((mob.trait === 'regen_15' || mob.extraTraits?.includes('regen_15')) && mob.hp > 0) {
       const regenAmt = Math.floor(mob.maxHp * 0.15);
       mob.hp = Math.min(mob.maxHp, mob.hp + regenAmt);
       state.logs.push(`💚 **${mob.name}** régénère **${regenAmt}** HP !`);
     }
 
-    if (mob.trait === 'phase_shield' && Math.random() < 0.30) {
+    if ((mob.trait === 'phase_shield' || mob.extraTraits?.includes('phase_shield')) && Math.random() < 0.30) {
       mob.phaseShieldThisTurn = true;
       state.logs.push(`🛡️ **${mob.name}** entre en phase — sa prochaine attaque reçue sera annulée !`);
     }
@@ -776,7 +780,7 @@ async function processGroupTurn(state, customId, group, client) {
       // attaquant. Écrit dans hybridState.pHp (pas currentMember.hp directement)
       // — currentMember.hp est réassigné juste en dessous depuis hybridState.pHp,
       // une écriture directe ici serait silencieusement écrasée.
-      if (target.trait === 'reflect_15' && dmg > 0) {
+      if ((target.trait === 'reflect_15' || target.extraTraits?.includes('reflect_15')) && dmg > 0) {
         const reflected = Math.floor(dmg * 0.15);
         hybridState.pHp = Math.max(0, hybridState.pHp - reflected);
         state.logs.push(`🔄 **${target.name}** renvoie **${reflected}** dégâts sur **${currentMember.username}** !`);
@@ -1155,6 +1159,7 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
       // pour les mécaniques zones 30+ (absorption_invoc, malediction_croissante,
       // eradicator, gold_steal_pct, phase_shield, regen_15, reflect_15, midas_king).
       trait: base.trait || null,
+      extraTraits: base.extra_traits || [],
       baseAtk: mobAtk,
       curseTurns: 0,
       midasTouches: 0,
@@ -1207,10 +1212,6 @@ async function startGroupFight(interaction, group, members, playerCache, zone) {
       mob.maxHp = mob.hp;
       mob.atk = Math.max(1, Math.floor(mob.atk * effScaling.atk));
       mob.baseAtk = mob.atk;
-      // TODO(temp diagnostic — scaling dynamique) : à retirer une fois confirmé en prod.
-      if (groupScaling.tier > 0) {
-        console.log(`[SCALING] (groupe) ${mob.name} tier${groupScaling.tier} — HP: ${mob.hp}, ATK: ${mob.atk} — réf: ${strongestMember.username}`);
-      }
     }
   }
 

@@ -774,6 +774,9 @@ export const ZONES = {
   dragon: { name: "Antre du Dragon",    emoji: "🌋", minLevel: 15, lootRarities: ["epic", "legendary", "legendary"] },
   abyss:  { name: "Les Abysses",        emoji: "🌊", minLevel: 20, lootRarities: ["epic", "epic", "legendary"] },
   void:   { name: "Le Néant Éternel",   emoji: "🌑", minLevel: 30, lootRarities: ["legendary", "legendary"] },
+  void_primordial: { name: "Le Vide Primordial", emoji: "🌑", minLevel: 35, description: "Niveau 35+ — Tes invocations sont en danger", lootTier: "legendary", lootRarities: ["epic", "legendary"] },
+  midas_kingdom:   { name: "Royaume de Midas",   emoji: "👑", minLevel: 50, description: "Niveau 50+ — Attention à ton or", lootTier: "legendary", lootRarities: ["epic", "legendary"] },
+  beyond:          { name: "L'Au-delà",          emoji: "✨", minLevel: 75, description: "Niveau 75+ — La zone finale", lootTier: "legendary", lootRarities: ["legendary", "legendary"] },
 };
 
 // ─── MULTI-MOBS ───────────────────────────────────────────────────────────────
@@ -785,6 +788,9 @@ export const MULTI_MOB_CHANCES = {
   dragon: { 1: 0.40, 2: 0.35, 3: 0.25 },
   abyss:  { 1: 0.30, 2: 0.40, 3: 0.30 },
   void:   { 1: 0.20, 2: 0.40, 3: 0.40 },
+  void_primordial: { 1: 0.60, 2: 0.30, 3: 0.10 },
+  midas_kingdom:   { 1: 0.65, 2: 0.25, 3: 0.10 },
+  beyond:          { 1: 0.70, 2: 0.20, 3: 0.10 },
 };
 
 export function rollMobCount(zone) {
@@ -800,6 +806,7 @@ export function rollMobCount(zone) {
 
 export const LEGENDARY_DROP_CHANCE = {
   forest: 0, ruins: 0, mines: 0.01, castle: 0.03, dragon: 0.06, abyss: 0.1, void: 0.2,
+  void_primordial: 0.25, midas_kingdom: 0.30, beyond: 0.35,
 };
 
 // ─── ZONE DROP RATES ─────────────────────────────────────────────────────────
@@ -811,6 +818,9 @@ export const ZONE_DROP_RATES = {
   dragon: { drop_chance: 0.30, weights: { common: 40, rare: 40, epic: 16, legendary: 4  } },
   abyss:  { drop_chance: 0.28, weights: { common: 25, rare: 40, epic: 28, legendary: 7  } },
   void:   { drop_chance: 0.25, weights: { common: 10, rare: 33, epic: 43, legendary: 14 } },
+  void_primordial: { drop_chance: 0.22, weights: { common: 5, rare: 30, epic: 45, legendary: 20 } },
+  midas_kingdom:   { drop_chance: 0.20, weights: { common: 2, rare: 18, epic: 40, legendary: 40 } },
+  beyond:          { drop_chance: 0.18, weights: { common: 0, rare: 10, epic: 35, legendary: 55 } },
 };
 
 const _RARITY_ORDER     = ['common', 'rare', 'epic', 'legendary'];
@@ -901,6 +911,9 @@ export const NAMED_BOSS_CAPS = {
   dragon: { maxLevel: 25, hpMult: 1.5 },
   abyss:  { maxLevel: 35, hpMult: 1.5 },
   void:   { maxLevel: 50, hpMult: 1.5 },
+  void_primordial: { maxLevel: 15, hpMult: 1.5 },
+  midas_kingdom:   { maxLevel: 20, hpMult: 1.5 },
+  beyond:          { maxLevel: 25, hpMult: 1.5 },
 };
 
 export function getNamedMonsterStats(base, monsterLevel) {
@@ -1597,6 +1610,33 @@ export const DUNGEON_CONFIG = {
     exclusive_item: 'Fragment d\'Éternité',
     xp_mult: 6.0,
     min_level: 30,
+  },
+  void_primordial: {
+    name: 'Abîsse du Vide',
+    zone_key: 'void_primordial',
+    rooms: 5,
+    boss: { name: "L'Éradicateur du Vide", hp: 8000,  atk: 380, def: 150, skill: 'Éradication — détruit toutes les invocations actives' },
+    exclusive_item: 'Noyau du Vide Primordial',
+    xp_mult: 7.0,
+    min_level: 35,
+  },
+  midas_kingdom: {
+    name: 'Palais de Midas',
+    zone_key: 'midas_kingdom',
+    rooms: 5,
+    boss: { name: 'Roi de Midas',          hp: 12000, atk: 480, def: 200, skill: 'Toucher Doré — vole un item équipé en cas de victoire' },
+    exclusive_item: 'Couronne du Roi de Midas',
+    xp_mult: 8.0,
+    min_level: 50,
+  },
+  beyond: {
+    name: 'Le Sanctuaire Final',
+    zone_key: 'beyond',
+    rooms: 5,
+    boss: { name: 'Le Transcendant',       hp: 18000, atk: 600, def: 250, skill: 'Transcendance — régénère 15% HP et renvoie 15% des dégâts chaque tour' },
+    exclusive_item: 'Éclat de Transcendance',
+    xp_mult: 9.0,
+    min_level: 75,
   },
 };
 

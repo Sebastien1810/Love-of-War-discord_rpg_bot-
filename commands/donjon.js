@@ -76,7 +76,10 @@ export const data = new SlashCommandBuilder()
         { name: '🏰 Trône des Condamnés (Château — Niv.10+)', value: 'castle' },
         { name: '🐉 Antre du Dragon Ancien (Niv.15+)',         value: 'dragon' },
         { name: '🌑 Abîme Sans Fond (Niv.20+)',                value: 'abyss'  },
-        { name: '⬛ Cœur du Néant (Niv.30+)',                  value: 'void'   }
+        { name: '⬛ Cœur du Néant (Niv.30+)',                  value: 'void'   },
+        { name: '🌑 Le Vide Primordial (Niv. 35+)',            value: 'void_primordial' },
+        { name: '👑 Royaume de Midas (Niv. 50+)',              value: 'midas_kingdom'   },
+        { name: '✨ L\'Au-delà (Niv. 75+)',                    value: 'beyond' }
       )));
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
@@ -128,6 +131,9 @@ async function generateRoomMonster(zone, hpMult = 1.3, atkMult = 1.2) {
     // mécaniques zones 30+ (absorption_invoc, malediction_croissante,
     // eradicator, gold_steal_pct, phase_shield, regen_15, reflect_15, midas_king).
     trait: base.trait || null,
+    // extra_traits (colonne DB) — traits secondaires pour les monstres à
+    // mécaniques combinées (ex: "beyond" zone).
+    extraTraits: base.extra_traits || [],
     baseAtk: mobAtk,
     curseTurns: 0,
     midasTouches: 0,
@@ -152,6 +158,7 @@ function buildBossMonster(config) {
     // Boss de donjon endgame (Roi de Midas, Le Transcendant, L'Éradicateur...)
     // — trait optionnel défini dans DUNGEON_CONFIG[zone].boss.trait.
     trait: config.boss.trait || null,
+    extraTraits: config.boss.extraTraits || [],
     baseAtk: config.boss.atk,
     curseTurns: 0,
     midasTouches: 0,
@@ -172,10 +179,6 @@ function applyMobScalingDng(mob, zone, playerStatsFull) {
   mob.maxHp = mob.hp;
   mob.atk = Math.max(1, Math.floor(mob.atk * effScaling.atk));
   mob.baseAtk = mob.atk;
-  // TODO(temp diagnostic — scaling dynamique) : à retirer une fois confirmé en prod.
-  if (scaling.tier > 0) {
-    console.log(`[SCALING] (donjon) ${mob.name} tier${scaling.tier} — HP: ${mob.hp}, ATK: ${mob.atk}`);
-  }
   return scaling.tier;
 }
 
@@ -201,16 +204,21 @@ function buildDungeonEmbed(state, config) {
   ].filter(Boolean).join(' | ');
 
   // Zones 30+ — indicateur de mécanique active (même liste qu'en solo/groupe).
+  // Vérifie trait ET extraTraits (monstres à mécaniques combinées, ex. Au-delà).
   const mobMechanicTag = (() => {
-    switch (monster.trait) {
-      case 'gold_steal_pct':          return "💰 Vol d'or actif";
-      case 'malediction_croissante':  return `😈 Malédiction ×${monster.curseTurns || 0} (+${(monster.curseTurns || 0) * 10}% ATK)`;
-      case 'midas_king':              return `👑 Toucher ×${monster.midasTouches || 0} (+${(monster.midasTouches || 0) * 5}% ATK)`;
-      case 'regen_15':                return "💚 Regen 15%/tour";
-      case 'reflect_15':              return "🔄 Renvoi 15%";
-      case 'phase_shield':            return monster.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
-      default: return "";
-    }
+    const singleTag = (t) => {
+      switch (t) {
+        case 'gold_steal_pct':          return "💰 Vol d'or actif";
+        case 'malediction_croissante':  return `😈 Malédiction ×${monster.curseTurns || 0} (+${(monster.curseTurns || 0) * 10}% ATK)`;
+        case 'midas_king':              return `👑 Toucher ×${monster.midasTouches || 0} (+${(monster.midasTouches || 0) * 5}% ATK)`;
+        case 'regen_15':                return "💚 Regen 15%/tour";
+        case 'reflect_15':              return "🔄 Renvoi 15%";
+        case 'phase_shield':            return monster.phaseShieldThisTurn ? "🛡️ Phase shield" : "";
+        default: return "";
+      }
+    };
+    const allTraits = [...new Set([monster.trait, ...(monster.extraTraits || [])])];
+    return allTraits.map(singleTag).filter(Boolean).join(' | ');
   })();
 
   const mobStates = [
@@ -1210,7 +1218,8 @@ export async function execute(interaction) {
             }
             target.hp = Math.max(0, target.hp - pdmg);
             // reflect_15 (Au-delà) — renvoie 15% des dégâts encaissés au joueur.
-            if (target.trait === 'reflect_15' && pdmg > 0) {
+            // Vérifie trait ET extraTraits (monstres à mécaniques combinées).
+            if ((target.trait === 'reflect_15' || target.extraTraits?.includes('reflect_15')) && pdmg > 0) {
               const reflected = Math.floor(pdmg * 0.15);
               state.pHp = Math.max(0, state.pHp - reflected);
               state.combatLog.push(`🔄 **${target.name}** renvoie **${reflected}** dégâts !`);
@@ -1507,13 +1516,13 @@ export async function execute(interaction) {
           if (destroyed.length) state.combatLog.push(`💀 **${target.name}** annihile : ${destroyed.join(', ')} !`);
         }
 
-        if (target.trait === 'regen_15' && target.hp > 0) {
+        if ((target.trait === 'regen_15' || target.extraTraits?.includes('regen_15')) && target.hp > 0) {
           const regenAmt = Math.floor(target.maxHp * 0.15);
           target.hp = Math.min(target.maxHp, target.hp + regenAmt);
           state.combatLog.push(`💚 **${target.name}** régénère **${regenAmt}** HP !`);
         }
 
-        if (target.trait === 'phase_shield' && Math.random() < 0.30) {
+        if ((target.trait === 'phase_shield' || target.extraTraits?.includes('phase_shield')) && Math.random() < 0.30) {
           target.phaseShieldThisTurn = true;
           state.combatLog.push(`🛡️ **${target.name}** entre en phase — ta prochaine attaque sera annulée !`);
         }
@@ -1562,7 +1571,6 @@ export async function execute(interaction) {
           }
         } else if (state.pHp > 0) {
           mobDmg = Math.max(1, Math.floor(calcMobDamage(target.atk, effectivePDef) * (0.85 + Math.random() * 0.3)));
-          console.log('[MOB TURN]', target.name, 'atk:', target.atk, 'playerDef:', effectivePDef, 'dmg brut:', target.atk - effectivePDef, 'dmg final:', mobDmg);
           state.combatLog.push(`👹 **${target.name}** attaque → **${mobDmg}** dégâts.`);
         }
 

@@ -1103,7 +1103,12 @@ export function getLevelUpStats(cls) {
 // Utilisée pour harmoniser le level-up entre combat de groupe, donjon, daily et
 // quêtes avec la logique déjà en place en solo (même xpForNextLevel/statGainOnLevelUp).
 export function processLevelUp(player, xpGained) {
-  let currentXp = parseInt(player.xp, 10) + parseInt(xpGained, 10);
+  // Garde-fou — un xpGained NaN (calcul de récompense cassé en amont) sinon
+  // se propage dans currentXp et corrompt xp/atk/def/max_hp jusqu'à l'UPDATE DB.
+  const safeXpGained = Number.isFinite(parseInt(xpGained))
+    ? Math.max(0, parseInt(xpGained))
+    : 0;
+  let currentXp = parseInt(player.xp, 10) + safeXpGained;
   let currentLevel = parseInt(player.level, 10);
   let currentAtk = parseInt(player.atk, 10);
   let currentDef = parseInt(player.def, 10);

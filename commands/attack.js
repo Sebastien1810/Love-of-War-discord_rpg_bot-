@@ -1081,24 +1081,44 @@ export function computeSkillDamage(
       d += calcDamage(Math.floor(atk * pow.atkMult), mDef, { ignoreDef });
     return d;
   }
-  if (skillId === "w5")
-    return mHp / monsterMaxHp < pow.threshold
-      ? Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult)
-      : calcDamage(atk, mDef, { ignoreDef });
+  if (skillId === "w5") {
+    // Garde — arithmétique directe sur mHp/atk (pas de passage par calcDamage()).
+    const safeMHp = Number.isFinite(parseInt(mHp)) ? Math.max(0, parseInt(mHp)) : 0;
+    const safeAtk = Number.isFinite(parseInt(atk)) ? Math.max(0, parseInt(atk)) : 0;
+    return safeMHp / monsterMaxHp < pow.threshold
+      ? Math.floor(calcDamage(safeAtk, mDef, { ignoreDef }) * pow.mult)
+      : calcDamage(safeAtk, mDef, { ignoreDef });
+  }
   if (skillId === "w6")
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
-  if (skillId === "w_ult")
-    return mHp / monsterMaxHp < pow.threshold
-      ? mHp
-      : Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
+  if (skillId === "w_ult") {
+    // Garde — mHp est directement retourné comme dégâts dans une des branches.
+    const safeMHp = Number.isFinite(parseInt(mHp)) ? Math.max(0, parseInt(mHp)) : 0;
+    const safeAtk = Number.isFinite(parseInt(atk)) ? Math.max(0, parseInt(atk)) : 0;
+    return safeMHp / monsterMaxHp < pow.threshold
+      ? safeMHp
+      : Math.floor(calcDamage(safeAtk, mDef, { ignoreDef }) * pow.mult);
+  }
   if (skillId === "m1")
     return calcDamage(atk, mDef, { ignoreDef: ignoreDef + pow.ignoreDef });
-  if (skillId === "m2") return Math.floor((mHp * pow.drain) / 100);
+  if (skillId === "m2") {
+    // Garde — arithmétique directe sur mHp (pas de passage par calcDamage()).
+    const safeMHp = Number.isFinite(parseInt(mHp)) ? Math.max(0, parseInt(mHp)) : 0;
+    return Math.floor((safeMHp * pow.drain) / 100);
+  }
   if (skillId === "m3")
     return Math.floor(calcDamage(atk, mDef, { ignoreDef }) * pow.mult);
   if (skillId === "m4") return calcDamage(atk, mDef, { ignoreDef });
-  if (skillId === "m5") return Math.floor(atk * pow.familiarAtk) * pow.turns;
-  if (skillId === "m6") return Math.floor(mHp * pow.drainPct);
+  if (skillId === "m5") {
+    // Garde — arithmétique directe sur atk (pas de passage par calcDamage()).
+    const safeAtk = Number.isFinite(parseInt(atk)) ? Math.max(0, parseInt(atk)) : 0;
+    return Math.floor(safeAtk * pow.familiarAtk) * pow.turns;
+  }
+  if (skillId === "m6") {
+    // Garde — arithmétique directe sur mHp (pas de passage par calcDamage()).
+    const safeMHp = Number.isFinite(parseInt(mHp)) ? Math.max(0, parseInt(mHp)) : 0;
+    return Math.floor(safeMHp * pow.drainPct);
+  }
   if (skillId === "m_ult")
     return Math.floor(calcDamage(atk, mDef, { ignoreDef: 100 }) * pow.mult);
   if (skillId === "a1")

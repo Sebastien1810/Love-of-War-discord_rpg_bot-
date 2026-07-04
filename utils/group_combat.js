@@ -7,7 +7,7 @@ import {
 } from 'discord.js';
 import { pool } from './database.js';
 import { activePvpUsers } from './pvp.js';
-import { activeCombatUsers, rollLootForVictory, computeSkillDamage, applySkillSideEffects, checkMobDeath, processInvocateurPostCombat } from '../commands/attack.js';
+import { activeCombatUsers, rollLootForVictory, computeSkillDamage, applySkillSideEffects, checkMobDeath, processInvocateurPostCombat, applyGolemAbsorb } from '../commands/attack.js';
 import {
   computeStats,
   getPlayerSkillsWithChoices,
@@ -343,23 +343,12 @@ async function processMonstersTurn(state, client) {
     // modes de combat, avec le même plancher de 15% ATK garanti.
     let dmg = calcMobDamage(mob.atk, target.def || 0);
 
-    // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant qu'elle est active
-    const invTank = targetPs?.invActiveCreatures?.find(c => c.isAlive && c.ability === 'tank');
-    if (invTank) {
-      invTank.hp = Math.max(0, invTank.hp - dmg);
-      state.logs.push(`🪨 **${invTank.name}** absorbe **${dmg}** dégâts pour **${target.username}** !${invTank.hp <= 0 ? ' — détruit' : ''}`);
-      if (invTank.hp <= 0) {
-        if (targetPs.invResurrectionReady) {
-          invTank.hp = Math.floor(invTank.maxHp * 0.30);
-          targetPs.invResurrectionReady = false;
-          state.logs.push(`💫 **${invTank.name}** ressuscite à 30% HP !`);
-        } else {
-          invTank.isAlive = false;
-          targetPs.invActiveCreatures = targetPs.invActiveCreatures.filter(c => c !== invTank);
-          targetPs.invDeadThisCombat?.add(invTank.name);
-        }
-      }
-      dmg = 0;
+    // Invocateur — créature tank (Golem de Pierre) absorbe TOUS les dégâts tant
+    // qu'elle est active. Pipeline partagé avec solo/donjon (applyGolemAbsorb,
+    // attack.js) au lieu d'une logique dupliquée — targetPs a la même forme
+    // que le `state` attendu par la fonction (invActiveCreatures/invResurrectionReady/invDeadThisCombat).
+    if (targetPs) {
+      dmg = applyGolemAbsorb(targetPs, dmg, state.logs, target.username);
     }
 
     target.hp = Math.max(0, target.hp - dmg);

@@ -487,8 +487,23 @@ async function runGroupDungeon(interaction, config, zone, group, members) {
     if (!p) continue;
     const { weapon, armor, accessory } = await fetchEquipped(p);
     const stats = computeStats(p, weapon, armor, accessory);
+
+    // TODO(temp diagnostic — HP NaN donjon groupe) : à retirer une fois la cause confirmée.
+    console.log('[DONJON NaN] (groupe)', m.username, 'p.hp:', p.hp, typeof p.hp);
+    console.log('[DONJON NaN] (groupe)', m.username, 'p.max_hp:', p.max_hp, typeof p.max_hp);
+    console.log('[DONJON NaN] (groupe)', m.username, 'stats.maxHp:', stats?.maxHp, typeof stats?.maxHp);
+
+    // Même garde défensive qu'en solo — parseInt(p.hp) peut valoir NaN, et
+    // Math.min(NaN, x) retourne toujours NaN quel que soit x.
+    const rawHp = parseInt(p.hp);
+    const memberHp = Number.isFinite(rawHp) && rawHp >= 0
+      ? Math.min(rawHp, stats.maxHp)
+      : stats.maxHp;
+
+    console.log('[DONJON NaN] (groupe)', m.username, 'memberHp init:', memberHp, typeof memberHp);
+
     memberStates[m.user_id] = {
-      hp:       Math.min(parseInt(p.hp), stats.maxHp),
+      hp:       memberHp,
       maxHp:    stats.maxHp,
       stats,
       alive:    true,

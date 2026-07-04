@@ -47,12 +47,20 @@ client.on('interactionCreate', async (interaction) => {
     await command.execute(interaction);
   } catch (error) {
     console.error(`Error in command ${interaction.commandName}:`, error);
-    const msg = { content: '❌ Une erreur est survenue. Réessayez dans quelques instants.', ephemeral: true };
-    if (interaction.deferred || interaction.replied) {
-      await interaction.editReply(msg).catch(() => {});
-    } else {
-      await interaction.reply(msg).catch(() => {});
-    }
+    const msg = { content: '❌ Une erreur est survenue. Réessaie dans quelques secondes.', ephemeral: true };
+    try {
+      if (interaction.replied) {
+        // La commande avait déjà envoyé une réponse complète avant de planter
+        // (ex. erreur dans du nettoyage post-reply) — editReply() écraserait
+        // silencieusement ce message réussi par l'erreur ; followUp() ajoute
+        // un message séparé sans toucher à la réponse déjà envoyée.
+        await interaction.followUp(msg);
+      } else if (interaction.deferred) {
+        await interaction.editReply(msg);
+      } else {
+        await interaction.reply(msg);
+      }
+    } catch (e) {}
   }
 });
 
